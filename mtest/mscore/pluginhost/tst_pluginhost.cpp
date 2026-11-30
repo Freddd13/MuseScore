@@ -169,6 +169,9 @@ class TestPluginHost : public QObject {
       void documentToolState171();
       void workspaceToolbarRestore173();
       void sharedEditorSelection172();
+      void velocityFocusAndSelection174();
+      void velocityBoxPadding174();
+      void scoreReleaseAcrossVelocityBand174();
       void scoreMixCalibration172();
       void referencePanelsAfterPlayback120();
       void resizePanelsAfterPlayback121();
@@ -1659,5 +1662,6 @@ class TestPluginHost : public QObject {
 #include "timing_161_tests.inc"
 #include "editor_172_tests.inc"
 #include "workspace_173_tests.inc"
+#include "input_174_tests.inc"
 QTEST_MAIN(TestPluginHost)
 #include "tst_pluginhost.moc"

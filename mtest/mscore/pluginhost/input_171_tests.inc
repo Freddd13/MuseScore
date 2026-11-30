@@ -67,7 +67,7 @@ bool nativeDrag171(QWidget* widget, QPoint from, QPoint to)
     SendMessageW(window,WM_MOUSEMOVE,0,start);
     SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,start);
     QCoreApplication::processEvents();
-    const bool captured=QWidget::mouseGrabber()==widget;
+    const bool captured=implicitOwner171()==widget || QWidget::mouseGrabber()==widget;
     qInfo()<<"drag began"<<widget<<"explicit owner"<<QWidget::mouseGrabber()<<"implicit owner"<<implicitOwner171();
     const auto global=widget->mapToGlobal(to);POINT end{global.x(),global.y()};ScreenToClient(window,&end);
     keyboard.apply();
@@ -87,6 +87,8 @@ void TestPluginHost::wholeWindowInput171()
     QSKIP("Windows native input check");
 #else
     auto main=Ms::mscore;
+    QScopedValueRollback<bool> guiMode(MScore::noGui,false);
+    QScopedValueRollback<bool> convertMode(converterMode,false);
     guiScaling=1.; MuseScore::updateUiStyleAndTheme();
     if(!WorkspacesManager::currentWorkspace()) WorkspacesManager::initCurrentWorkspace();
     std::unique_ptr<MasterSynthesizer> synth(synthesizerFactory());
@@ -103,6 +105,8 @@ void TestPluginHost::wholeWindowInput171()
     auto driver=new PalettePlaybackDriver093(sequence);
     sequence->setDriver(driver);sequence->setMasterSynthesizer(synth.get());
     QVERIFY(sequence->init());
+    QObject::connect(sequence,SIGNAL(started()),main,SLOT(seqStarted()));
+    QObject::connect(sequence,SIGNAL(stopped()),main,SLOT(seqStopped()));
     auto score=performanceScore123(_settings.filePath("two-note-input171.mscx"),8);
     QFile::copy(_settings.filePath("two-note-input171.mscx"),qEnvironmentVariable("HARMONY_TEST_ARTIFACTS")+"/two-note-input171.mscx");
     QVERIFY(score); main->setCurrentScoreView(main->appendScore(score));
@@ -111,6 +115,7 @@ void TestPluginHost::wholeWindowInput171()
     main->showPerformanceEditor(true);showReferencePanel(true);
     main->showPerformanceEditor(true);
     auto editor=main->performanceEditor();
+    editor->setScoreBandEnabled(false);
     editor->findChild<QToolButton*>("performanceWheelVelocity")->setChecked(true);
     auto audition=editor->findChild<QToolButton*>("performanceAudition");
     if(!audition) for(auto button:editor->findChildren<QToolButton*>())
@@ -118,6 +123,24 @@ void TestPluginHost::wholeWindowInput171()
     QVERIFY(audition);
     auto playback=editor->findChild<QToolButton*>("performancePlay");
     QVERIFY(playback);QTest::qWait(200);
+    if(!main->getPaletteWidget()||main->getPaletteWidget()->isHidden())getAction("toggle-palette")->trigger();
+    auto paletteWindow=const_cast<QQuickView*>(main->getPaletteWidget()->view());QVERIFY(paletteWindow&&paletteWindow->rootObject());
+    const auto paletteClick=[paletteWindow]{
+        QList<QQuickItem*> pending{paletteWindow->rootObject()};QQuickItem* header=nullptr;
+        while(!pending.isEmpty()) {
+            auto item=pending.takeFirst();pending.append(item->childItems());
+            if(QByteArray(item->metaObject()->className()).startsWith("TreePaletteHeader")&&item->isVisible()&&item->width()>40
+               &&paletteWindow->rootObject()->contains(item->mapToItem(paletteWindow->rootObject(),QPointF(10,item->height()/2)))) {header=item;break;}
+        }
+        if(!header)return false;
+        const bool before=header->property("expanded").toBool();
+        const auto point=header->mapToScene(QPointF(10,header->height()/2)).toPoint();
+        const auto native=reinterpret_cast<HWND>(paletteWindow->winId());NativeModifiers171 modifiers;
+        SendMessageW(native,WM_MOUSEMOVE,0,MAKELPARAM(point.x(),point.y()));
+        SendMessageW(native,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(point.x(),point.y()));
+        SendMessageW(native,WM_LBUTTONUP,0,MAKELPARAM(point.x(),point.y()));QTest::qWait(15);
+        return header->property("expanded").toBool()!=before;
+    };
     auto view=main->currentScoreView();
     InputSpy171 inputSpy;
     auto noteAt=[score](int tick){return toChord(score->tick2segment(Fraction::fromTicks(tick),false,SegmentType::ChordRest)->element(0))->upNote();};
@@ -203,6 +226,7 @@ void TestPluginHost::wholeWindowInput171()
                <<"flags"<<state.flags<<"Qt grab"<<QWidget::mouseGrabber()<<"buttons"<<QGuiApplication::mouseButtons();
         const bool before=audition->isChecked();nativeClick171(audition);
         QTRY_COMPARE(audition->isChecked(),!before);
+        QVERIFY2(paletteClick(),"The native QML palette stays clickable after manual stop and velocity adjustment");
         QVERIFY(!(state.flags&GUI_INMOVESIZE));
         QVERIFY(main->isEnabled());
     }

@@ -59,7 +59,6 @@ void PerformanceEditor::endBandResize(bool cancel)
             if (cancel) _bandHeight = _bandResizeHeight;
             else DocumentSettings().setValue("performanceEditor/bandHeight", _bandHeight);
             syncInputTracking();
-            if (_view && QWidget::mouseGrabber() == _view) _view->releaseMouse();
             }
       _bandResizeHover = false;
       if (_view) { if (_view->cursor().shape() == Qt::SizeVerCursor) _view->unsetCursor(); _view->update(); }
@@ -84,7 +83,7 @@ bool PerformanceEditor::overlayEvent(QEvent* event)
                   _scoreViewport.panRange(rangeKind(), (mouse->y() - _last.y()) * (r.maximum - r.minimum) / _scoreLane.height());
                   _last = mouse->pos(); invalidateOverlay(); return true;
                   }
-            if (event->type() == QEvent::MouseButtonRelease) { _scoreRangePanning = false; syncInputTracking(); _view->releaseMouse(); _view->unsetCursor(); return true; }
+            if (event->type() == QEvent::MouseButtonRelease) { _scoreRangePanning = false; syncInputTracking(); _view->unsetCursor(); return true; }
             }
       if (event->type() == QEvent::MouseButtonPress && _band->isChecked() && !_dirty && !_geometryDirty && !_scoreLane.isEmpty()) {
             auto mouse = static_cast<QMouseEvent*>(event);
@@ -93,7 +92,7 @@ bool PerformanceEditor::overlayEvent(QEvent* event)
                         finishWheel();cancelGesture();_bandResizing=true;_bandResizeDown=growDown;
                         _bandResizeAnchor=growDown?_scoreLane.top():_scoreLane.bottom();
                         _bandResizeHeight=_bandHeight;_press=mouse->pos();syncInputTracking();
-                        _view->setCursor(Qt::SizeVerCursor);_view->grabMouse();return true;
+                        _view->setCursor(Qt::SizeVerCursor);return true;
                         }
                   for (int i = 0; i < 6; ++i) if (_scoreControls[i].contains(mouse->pos())) {
                         if(i==2 && _scoreFrame.width()<400) {
@@ -110,7 +109,7 @@ bool PerformanceEditor::overlayEvent(QEvent* event)
                         else scoreRangeControl(i);
                         return true;
                         }
-                  if (_scoreAxis.contains(mouse->pos()) && rangeKind() != 3) { finishWheel(); cancelGesture(); _scoreRangePanning = true; _last = mouse->pos(); syncInputTracking(); _view->setCursor(Qt::ClosedHandCursor); _view->grabMouse(); return true; }
+                  if (_scoreAxis.contains(mouse->pos()) && rangeKind() != 3) { finishWheel(); cancelGesture(); _scoreRangePanning = true; _last = mouse->pos(); syncInputTracking(); _view->setCursor(Qt::ClosedHandCursor);  return true; }
                   }
             }
       if (event->type() == QEvent::Wheel && _band->isChecked() && !_dirty) {
@@ -387,6 +386,7 @@ void PerformanceEditor::paintOverlay(QPainter& painter)
             painter.restore(); damage |= frame.toAlignedRect();
             }
       paintWheelBadge(painter, _view);
+      paintBoxSelection(painter, _view);
       if (_wheelIndex >= 0 && _wheelSurface == _view) damage |= wheelBadge(_view).adjusted(-2, -2, 2, 2).toAlignedRect();
       _overlayDamage = damage; _overlayMatrix = _view->matrix(); painter.restore();
       }

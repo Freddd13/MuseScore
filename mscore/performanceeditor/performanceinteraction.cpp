@@ -422,7 +422,7 @@ void PerformanceEditor::cancelSurfaceGesture()
       {
       if (!_marquee && !_seeking && !_rangePanning) return;
       _marquee = _seeking = _rangePanning = false; _selectionBefore.clear(); _marqueeSurface.clear(); if (_canvas) _canvas->unsetCursor();
-      syncInputTracking(); if (_noteCanvas) _noteCanvas->releaseMouse(); if (_ruler) _ruler->releaseMouse(); if(_seekingSurface)_seekingSurface->releaseMouse();_seekingSurface=nullptr; if (_canvas) _canvas->releaseMouse(); updateSurfaces();
+      _seekingSurface=nullptr; syncInputTracking(); updateSurfaces(); invalidateOverlay();
       }
 void PerformanceEditor::queueGesture(QPointF point)
       { _queuedPoint = point; _moveQueued = true; if (!_moveTimer.isActive()) _moveTimer.start(); }
@@ -544,10 +544,10 @@ bool PerformanceEditor::surfaceEvent(QObject* object, QEvent* event)
                   beginGesture(mouse->pos(),laneRect(),false);if(_dragging)queueGesture(mouse->pos());return _dragging;
                   }
             if (parameter && mouse->button() == Qt::LeftButton && mouse->x() < PerformanceViewport::gutter && rangeKind() != 3) {
-                  pauseFollow(); _rangePanning = true; _last = mouse->pos(); _canvas->setCursor(Qt::ClosedHandCursor); _canvas->grabMouse(); syncInputTracking(); return true;
+                  pauseFollow(); _rangePanning = true; _last = mouse->pos(); _canvas->setCursor(Qt::ClosedHandCursor); syncInputTracking(); return true;
                   }
             if (ruler && mouse->button() == Qt::LeftButton && mouse->x() >= PerformanceViewport::gutter) {
-                  pauseFollow(); _seeking = true; _seekTick = tickForX(mouse->x(), false); _seekingSurface=static_cast<QWidget*>(object); _seekingSurface->grabMouse(); syncInputTracking(); updateSurfaces(); return true;
+                  pauseFollow(); _seeking = true; _seekTick = tickForX(mouse->x(), false); _seekingSurface=static_cast<QWidget*>(object); syncInputTracking(); updateSurfaces(); return true;
                   }
             if (notes || (parameter && _parameter->currentIndex() == 0)) {
                   buildGeometry(); const auto candidates = hits(mouse->pos(), parameter);
@@ -564,12 +564,12 @@ bool PerformanceEditor::surfaceEvent(QObject* object, QEvent* event)
                               if (mouse->modifiers() & Qt::AltModifier && _parameter->currentIndex() == 0) {
                                     selectIndices({candidates.front()}, mouse->modifiers() & ~Qt::AltModifier, true);
                                     beginGesture(mouse->pos(), laneRect(), false, candidates.front());
-                                    if (_dragging) { _noteGesture = true; _canvas->releaseMouse(); _noteCanvas->grabMouse(); }
+                                    if (_dragging) _noteGesture = true;
                                     }
                               else if (candidates.size() > 1 && _notes[candidates.front()].selected && _selectedIndices.size() == 1 && mouse->modifiers() == Qt::NoModifier) cycleHit(candidates);
                               else { selectIndices({candidates.front()}, mouse->modifiers()); updateHover(candidates.front()); audition(candidates.front()); }
                               }
-                        else if (mouse->x() >= PerformanceViewport::gutter) { _marquee = true; _marqueeButton = Qt::LeftButton; _marqueeStart = _marqueeEnd = mouse->pos(); _selectionModifiers = mouse->modifiers(); _selectionBefore.clear(); for (auto note : _score->selection().noteList()) _selectionBefore.append(note); _noteCanvas->grabMouse(); syncInputTracking(); }
+                        else if (mouse->x() >= PerformanceViewport::gutter) { _marquee = true; _marqueeButton = Qt::LeftButton; _marqueeSurface=_noteCanvas; _marqueeStart = _marqueeEnd = mouse->pos(); _selectionModifiers = mouse->modifiers(); _selectionBefore.clear(); for (auto note : _score->selection().noteList()) _selectionBefore.append(note); syncInputTracking(); }
                         return true;
                         }
                   if (!candidates.isEmpty()) {
@@ -579,7 +579,7 @@ bool PerformanceEditor::surfaceEvent(QObject* object, QEvent* event)
                         if (mouse->modifiers() & Qt::ControlModifier) return true;
                         beginGesture(mouse->pos(), laneRect(), false, target); _cycleOnClick = cycle; _pressedCandidates = candidates; return _dragging;
                         }
-                  if (parameter && _tool->currentIndex() == 0 && laneRect().contains(mouse->pos())) { pauseFollow(); _seeking = true; _seekTick = tickForX(mouse->x(), false); _seekingSurface = _canvas; _canvas->grabMouse(); syncInputTracking(); return true; }
+                  if (parameter && _tool->currentIndex() == 0 && laneRect().contains(mouse->pos())) { pauseFollow(); _seeking = true; _seekTick = tickForX(mouse->x(), false); _seekingSurface = _canvas; syncInputTracking(); return true; }
                   }
             }
       if (event->type() == QEvent::MouseButtonDblClick) {

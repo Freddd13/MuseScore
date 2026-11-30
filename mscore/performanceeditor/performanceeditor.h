@@ -46,6 +46,7 @@ class PerformanceEditor : public QWidget, public MuseScoreView {
       Q_OBJECT
       friend class PerformanceCanvas;
       friend class PerformancePlayhead;
+      friend class PerformanceInputObserver;
       PerformancePlayhead* _continuousPlayhead = nullptr;
       friend class WorkflowLanes;
       friend class SpectrumPane;
@@ -290,8 +291,9 @@ class PerformanceEditor : public QWidget, public MuseScoreView {
       int _voiceMask = 15, _playTick = -1, _seekTick = -1;
       Qt::MouseButton _marqueeButton = Qt::LeftButton;
       QPointer<QWidget> _marqueeSurface;
+      QPointer<QWidget> _boxContextSurface;
       bool boxSelectionEvent(QObject*, QEvent*);
-      QVector<int> boxSelectionNotes(const QRectF&, bool parameter);
+      QVector<int> boxSelectionNotes(const QRectF&, bool parameter, bool onScore = false);
       void paintBoxSelection(QPainter&, QWidget*) const;
       QPointF _marqueeStart, _marqueeEnd;
       Qt::KeyboardModifiers _selectionModifiers;
@@ -393,6 +395,10 @@ class PerformanceEditor : public QWidget, public MuseScoreView {
       void cancelGesture();
       void completePointerGesture();
       void syncInputTracking();
+      bool _observingInput = false;
+      Qt::MouseButtons _nativeScoreButtons = Qt::NoButton;
+      bool observeInput(QObject*, QEvent*);
+      bool filterEditorEvent(QObject*, QEvent*);
       void applyPending();
       void paintLane(QPainter&, const QRectF&, bool onScore);
 

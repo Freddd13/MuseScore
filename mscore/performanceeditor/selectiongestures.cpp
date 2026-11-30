@@ -3,6 +3,8 @@
 #include "mscore/scoreview.h"
 #include <QApplication>
 #include <QComboBox>
+#include <QCheckBox>
+#include <QContextMenuEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -14,7 +16,7 @@
 #endif
 
 namespace Ms {
-QVector<int> PerformanceEditor::boxSelectionNotes(const QRectF& box, bool parameter)
+QVector<int> PerformanceEditor::boxSelectionNotes(const QRectF& box, bool parameter, bool onScore)
 {
     QVector<int> result;
     if (!parameter) {
@@ -26,19 +28,21 @@ QVector<int> PerformanceEditor::boxSelectionNotes(const QRectF& box, bool parame
             if (_notes[item.index].enabled && item.rect.intersects(box)) result.append(item.index);
         return result;
     }
-    const int from=tickForX(box.left()-8,false),until=tickForX(box.right()+8,false);
-    for(int index:comparisonVisible(from,until)) {
+    const int from=tickForX(box.left()-8,onScore),until=tickForX(box.right()+8,onScore);
+    const auto indices=onScore?_systemIndices:comparisonVisible(from,until);
+    const auto plot=onScore?_scoreLane:laneRect();
+    for(int index:indices) {
         const auto& note=_notes[index];
         if (!noteEditable(note)) continue;
         if (_parameter->currentIndex()!=0) {
             if (note.tick>=from&&note.tick<=until) result.append(index);
             continue;
         }
-        const auto lane=velocityLane(index,laneRect(),false);if(lane.isEmpty())continue;
-        const double base=yForValue(rangeKind()==1?0:1,lane,false);
+        const auto lane=velocityLane(index,plot,onScore);if(lane.isEmpty())continue;
+        const double base=yForValue(rangeKind()==1?0:1,lane,onScore);
         const auto bar=[&](double x,double y){return QRectF(x-4,qMin(base,y)-3,8,qMax(6.,qAbs(base-y)+6));};
-        bool inside=bar(xForNote(index,false),velocityY(index,lane,false)).intersects(box);
-        if(comparisonActive()&&_comparisonValues.contains(index))
+        bool inside=bar(xForNote(index,onScore),velocityY(index,lane,onScore)).intersects(box);
+        if(!onScore&&comparisonActive()&&_comparisonValues.contains(index))
             inside=inside||bar(xForTick(comparisonDisplayTick(index),false)+4,yForValue(comparisonValue(index),lane)).intersects(box);
         if(inside)result.append(index);
     }
@@ -46,35 +50,45 @@ QVector<int> PerformanceEditor::boxSelectionNotes(const QRectF& box, bool parame
 }
 bool PerformanceEditor::boxSelectionEvent(QObject* object,QEvent* event)
 {
-    const bool parameter=object==_canvas,notes=object==_noteCanvas;
+    const bool onScore=object==_view&&_band->isChecked()&&overlayAllowed();
+    const bool parameter=object==_canvas||onScore,notes=object==_noteCanvas;
     if(!parameter&&!notes)return false;
 #ifdef SCRIPT_INTERFACE
-    if(_midiTracks&&_midiTracks->active())return false;
+    if(!onScore&&_midiTracks&&_midiTracks->active())return false;
 #endif
-    if(event->type()==QEvent::ContextMenu)return true; // Right-click menus are opened once, on release.
+    if(event->type()==QEvent::ContextMenu) {
+        if(onScore) { const bool ours=_boxContextSurface==object;_boxContextSurface.clear();return ours; }
+        return true; // Right-click menus are opened once, on release.
+    }
     if(event->type()!=QEvent::MouseButtonPress&&event->type()!=QEvent::MouseMove&&event->type()!=QEvent::MouseButtonRelease)return false;
     const auto mouse=static_cast<QMouseEvent*>(event);
     const auto boxModifiers=(_selectionModifiers&Qt::AltModifier)?Qt::AltModifier
         :(_selectionModifiers&(Qt::ControlModifier|Qt::ShiftModifier))?Qt::ShiftModifier:Qt::NoModifier;
     if(event->type()==QEvent::MouseButtonPress&&mouse->button()==Qt::RightButton) {
-        if(!_score||_dirty||mouse->x()<PerformanceViewport::gutter)return false;
-        if(parameter&&!laneRect().contains(mouse->pos()))return false;
+        _boxContextSurface.clear();
+        if(!_score)return false;
+        if(_dirty||_geometryDirty)refresh();
+        if(_dirty)return false;
+        if(onScore) {
+            if(!_scoreLane.adjusted(0,-2,0,5).contains(mouse->pos()))return false;
+        } else if(mouse->x()<PerformanceViewport::gutter||!static_cast<QWidget*>(object)->rect().contains(mouse->pos()))return false;
         finishWheel();cancelGesture();pauseFollow();
         _marquee=true;_marqueeButton=Qt::RightButton;_marqueeSurface=static_cast<QWidget*>(object);
+        _boxContextSurface=_marqueeSurface;
         _marqueeStart=_marqueeEnd=mouse->pos();_selectionModifiers=mouse->modifiers();
         _selectionBefore.clear();for(auto note:_score->selection().noteList())_selectionBefore.append(note);
-        _marqueeSurface->grabMouse();syncInputTracking();return true;
+        _marqueeSurface->setFocus(Qt::MouseFocusReason);syncInputTracking();return true;
     }
     if(!_marquee||_marqueeButton!=Qt::RightButton||object!=_marqueeSurface)return false;
     if(event->type()==QEvent::MouseMove) {
         _marqueeEnd=mouse->pos();
         if(QLineF(_marqueeStart,_marqueeEnd).length()>=QApplication::startDragDistance())
-            selectIndices(boxSelectionNotes(QRectF(_marqueeStart,_marqueeEnd).normalized(),parameter),boxModifiers);
-        updateSurfaces();return true;
+            selectIndices(boxSelectionNotes(QRectF(_marqueeStart,_marqueeEnd).normalized(),parameter,onScore),boxModifiers);
+        updateSurfaces();if(onScore)invalidateOverlay();return true;
     }
     if(event->type()!=QEvent::MouseButtonRelease||mouse->button()!=Qt::RightButton)return true;
     const bool click=QLineF(_marqueeStart,mouse->pos()).length()<QApplication::startDragDistance();
-    const auto indices=boxSelectionNotes(QRectF(_marqueeStart,mouse->pos()).normalized(),parameter);
+    const auto indices=boxSelectionNotes(QRectF(_marqueeStart,mouse->pos()).normalized(),parameter,onScore);
     if(!click)selectIndices(indices,boxModifiers);
     cancelSurfaceGesture();
     if(!click)return true;
@@ -85,8 +99,8 @@ bool PerformanceEditor::boxSelectionEvent(QObject* object,QEvent* event)
         if(_spectrum->overlayEvent(&press))return true;
     }
 #endif
-    if(parameter&&_parameter->currentIndex()!=0&&tempoCurveMenu(mouse->pos(),false))return true;
-    buildGeometry();const auto candidates=hits(mouse->pos(),parameter);
+    if(parameter&&_parameter->currentIndex()!=0&&tempoCurveMenu(mouse->pos(),onScore))return true;
+    buildGeometry();const auto candidates=hits(mouse->pos(),parameter,onScore);
     if(candidates.isEmpty())return true;
     QMenu menu;
     for(int index:candidates) {

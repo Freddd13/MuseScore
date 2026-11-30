@@ -66,6 +66,18 @@
 
 namespace Ms {
 extern bool graceNotesMerged(Chord*);
+// Global observation only ends an existing action or handles its cancel key.
+// Canvas mouse events are dispatched once through that canvas's own filter.
+class PerformanceInputObserver final : public QObject {
+      PerformanceEditor* editor;
+      bool eventFilter(QObject* object, QEvent* event) override {
+            return editor->_observingInput && editor->observeInput(object, event);
+            }
+   public:
+      explicit PerformanceInputObserver(PerformanceEditor* value):QObject(value),editor(value) {
+            qApp->installEventFilter(this);
+            }
+      };
 namespace {
 QVector<PerformanceEditor*> editors;
 const QColor accent("#3199ce"), pendingColor("#e99d32");
@@ -84,6 +96,7 @@ QSize PerformanceEditor::minimumSizeHint() const {
 PerformanceEditor::PerformanceEditor(QWidget* parent) : QWidget(parent)
       {
       _score = nullptr;
+      new PerformanceInputObserver(this);
       _appearance.load();
       _noteTips = DocumentSettings().value("performanceEditor/noteTooltips", true).toBool();
       _keyboardNames = DocumentSettings().value("performanceEditor/keyboardNames", true).toBool();
@@ -394,6 +407,7 @@ void PerformanceEditor::resizeEvent(QResizeEvent* event)
 PerformanceEditor::~PerformanceEditor()
       {
       setProperty("kumoEditorClosing",true);
+      syncInputTracking();
       cancelPedalPreview(true);
 #ifdef SCRIPT_INTERFACE
       if(_midiTracks)_midiTracks->shutdown();
@@ -419,7 +433,7 @@ void PerformanceEditor::setView(ScoreView* view)
       if (_view) { invalidateOverlay(); if (_trackingOwned) _view->setMouseTracking(_trackingBefore || _view->noteEntryMode() || _view->fotoMode()); _trackingOwned = false; _view->removeEventFilter(this); }
       if (_score) _score->removeViewer(this);
       disconnect(_scoreDestroyed);
-      _view = view; _score = next; _selectedPedal = _pedalTarget = nullptr; syncPedalSelection();
+      _view = view; _nativeScoreButtons = Qt::NoButton; _score = next; _selectedPedal = _pedalTarget = nullptr; syncPedalSelection();
       _velocityReferences.clear();
       for (auto& boundaries : _pedalBoundaries) boundaries.clear();
       _selectedTempoTick = _tempoPointTick = _unlockedTempo = -1;
@@ -1161,11 +1175,11 @@ void PerformanceEditor::beginGesture(QPointF point, QRectF rect, bool onScore, i
                   QSignalBlocker blocker(_number); _number->setValue(tempo.bpm); break;
                   }
             }
-      // The host's application filter dispatches Escape directly to QWidget::event.
-      // Observe the application only for our active gesture, ahead of that filter.
       syncInputTracking();
-      if (onScore) { _view->setFocus(Qt::MouseFocusReason); _view->grabMouse(); }
-      else { _canvas->setFocus(Qt::MouseFocusReason); _canvas->grabMouse(); }
+      // Qt keeps a press paired with its widget until release, including outside
+      // the canvas. Avoid a second, explicit grab surviving a reentrant reflow.
+      if (onScore) _view->setFocus(Qt::MouseFocusReason);
+      else _canvas->setFocus(Qt::MouseFocusReason);
       }
 
 void PerformanceEditor::moveGesture(QPointF point)
@@ -1276,7 +1290,6 @@ void PerformanceEditor::finishGesture()
             cancelGesture();if(cycle)cycleHit(candidates);else{selectIndices({target},Qt::NoModifier);updateHover(target);}return;
             }
       _dragging = false; syncInputTracking();
-      if (_view) _view->releaseMouse(); _canvas->releaseMouse(); _noteCanvas->releaseMouse();
       if (_parameter->currentIndex() == 0) applyPending();
       else {
             QString error;
@@ -1308,7 +1321,7 @@ void PerformanceEditor::finishGesture()
 void PerformanceEditor::cancelGesture()
       {
       endBandResize(true);
-      if (_scoreRangePanning) { _scoreRangePanning = false; syncInputTracking(); if (_view) { _view->releaseMouse(); _view->unsetCursor(); } }
+      if (_scoreRangePanning) { _scoreRangePanning = false; syncInputTracking(); if (_view) _view->unsetCursor(); }
       _moveTimer.stop(); _moveQueued = false;
       if (!_dragging) return;
       if (_curveIndex >= 0 && _curveIndex < _tempoCurves.size()) {
@@ -1317,15 +1330,12 @@ void PerformanceEditor::cancelGesture()
             }
       _curveIndex = -1;
       _pending = _gestureBefore; _gestureBefore.clear(); _tempoDraft.clear(); _dragging = false; syncInputTracking();
-      if (_view) _view->releaseMouse(); if (_canvas) _canvas->releaseMouse(); if (_noteCanvas) _noteCanvas->releaseMouse();
       }
 
 void PerformanceEditor::syncInputTracking()
       {
-      const bool active = !property("kumoEditorClosing").toBool() && (_wheelIndex >= 0 || _dragging
+      _observingInput = !property("kumoEditorClosing").toBool() && (_wheelIndex >= 0 || _dragging
             || _marquee || _seeking || _rangePanning || _bandResizing || _scoreRangePanning || _comparisonDragging);
-      if (active) qApp->installEventFilter(this);
-      else qApp->removeEventFilter(this);
       }
 
 void PerformanceEditor::completePointerGesture()
@@ -1341,23 +1351,20 @@ void PerformanceEditor::completePointerGesture()
       cancelSurfaceGesture();
       if (_scoreRangePanning) {
             _scoreRangePanning = false;
-            if (_view) { _view->releaseMouse(); _view->unsetCursor(); }
+            if (_view) _view->unsetCursor();
             }
       syncInputTracking();
       }
 
-bool PerformanceEditor::eventFilter(QObject* object, QEvent* event)
+bool PerformanceEditor::observeInput(QObject* object, QEvent* event)
       {
       if (!personalFeaturesEnabled()) return false;
-      // Native QWidgetWindow events must reach Qt's widget dispatcher. It owns
-      // the implicit press target and clears it when the release is delivered.
-      // Our gesture handlers operate on the receiving QWidget afterwards.
-      if (!object->isWidgetType()) switch (event->type()) {
-            case QEvent::MouseButtonPress: case QEvent::MouseButtonRelease:
-            case QEvent::MouseButtonDblClick: case QEvent::MouseMove: return false;
-            default: break;
+      if (event->type() == QEvent::ApplicationDeactivate) {
+            completePointerGesture(); finishWheel(); return false;
             }
-      if (pedalKeyEvent(object, event)) return true;
+      if (!object->isWidgetType()) return false;
+      if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)
+            return filterEditorEvent(object, event);
       QWidget* gestureOwner = nullptr;
       if (_comparisonDragging) gestureOwner = _canvas;
       else if (_bandResizing || _scoreRangePanning || (_dragging && _scoreGesture)) gestureOwner = _view;
@@ -1369,7 +1376,7 @@ bool PerformanceEditor::eventFilter(QObject* object, QEvent* event)
       // The next pointer event can arrive through a native child window after
       // Windows has already released the button. End the old gesture before
       // dispatching this new input to another tool.
-      const bool releasedBeforeMove = gestureOwner && event->type() == QEvent::MouseMove
+      const bool releasedBeforeMove = object == gestureOwner && event->type() == QEvent::MouseMove
             && !(static_cast<QMouseEvent*>(event)->buttons() & gestureButton);
       const bool nextPress = gestureOwner && event->type() == QEvent::MouseButtonPress
             && static_cast<QMouseEvent*>(event)->button() == gestureButton;
@@ -1378,16 +1385,46 @@ bool PerformanceEditor::eventFilter(QObject* object, QEvent* event)
       if (releasedBeforeMove || releasedBeforeWheel || nextPress) {
             completePointerGesture(); updateSurfaces();
             }
-      if (_bandResizing && object != _view && event->type() == QEvent::MouseButtonRelease
-            && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton) endBandResize();
       const bool leavingGestureWindow = gestureOwner && event->type() == QEvent::WindowDeactivate
             && (object == gestureOwner || object == gestureOwner->window()
                 || object == gestureOwner->window()->windowHandle());
       if (event->type() == QEvent::ApplicationDeactivate || leavingGestureWindow ||
           (event->type() == QEvent::UngrabMouse && object == gestureOwner)) {
-            cancelSurfaceGesture(); cancelGesture(); cancelComparisonDrag(); updateSurfaces();
+            completePointerGesture(); finishWheel(); updateSurfaces();
             return false;
             }
+      if (_wheelIndex >= 0 && event->type() == QEvent::MouseButtonPress) {
+            if (object->objectName() == "performanceCancelPreview") cancelWheel();
+            else { finishWheel(); refresh(); }
+            }
+      return false;
+      }
+
+bool PerformanceEditor::eventFilter(QObject* object, QEvent* event)
+      {
+      const bool onScore = object == _view;
+      if (onScore && event->type() == QEvent::MouseButtonRelease) {
+            const auto button = static_cast<QMouseEvent*>(event)->button();
+            if (_nativeScoreButtons & button) {
+                  _nativeScoreButtons &= ~Qt::MouseButtons(button);
+                  return false;
+                  }
+            }
+      // A native score drag keeps its move/release even when crossing the strip.
+      if (onScore && _nativeScoreButtons && event->type() == QEvent::MouseMove) return false;
+      const bool handled = filterEditorEvent(object, event);
+      if (onScore && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)) {
+            const auto button = static_cast<QMouseEvent*>(event)->button();
+            if (handled) _nativeScoreButtons &= ~Qt::MouseButtons(button);
+            else _nativeScoreButtons |= button;
+            }
+      return handled;
+      }
+
+bool PerformanceEditor::filterEditorEvent(QObject* object, QEvent* event)
+      {
+      if (!personalFeaturesEnabled() || !object->isWidgetType()) return false;
+      if (pedalKeyEvent(object, event)) return true;
 #ifdef SCRIPT_INTERFACE
       if(object==_noteCanvas && _spectrum && _spectrum->overlayEvent(event))return true;
 #endif
@@ -1405,7 +1442,6 @@ bool PerformanceEditor::eventFilter(QObject* object, QEvent* event)
             const auto key = static_cast<QKeyEvent*>(event);
             if (key->matches(QKeySequence::Undo) || key->matches(QKeySequence::Redo)) finishWheel();
             }
-      if (_wheelIndex >= 0 && event->type() == QEvent::MouseButtonPress) { if (object->objectName() == "performanceCancelPreview") cancelWheel(); else { finishWheel(); refresh(); } }
       if (surfaceEvent(object, event)) return true;
       if (_dragging && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)
             && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
