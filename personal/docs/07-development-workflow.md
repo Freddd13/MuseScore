@@ -85,3 +85,11 @@ git log --oneline --left-right HEAD...origin/3.x
 ## 0.16 并行变更
 
 本轮演奏编辑器与钢琴演奏核心任务共用检出，使用独立构建树；只暂存本任务文件与共享测试入口中的对应行。USER_GUIDE 的既有 MCP 工作区段落保留且不纳入本任务提交。提交前复核最新版本、HEAD、上游远端和源码索引，继承另一任务已经完成的提交。Kumo/Freddd13 启动与关于身份仍从 personal/VERSION 自动生成。
+
+## 新版 GitHub Release
+
+从 2026-11-30 起，每次完成新版后，在 `Freddd13/MuseScore` 发布 `personal-v<版本>` 对应的 Release。发布完整 Windows x64 程序包、SHA256 和使用说明，交付时提供 Release 下载链接。
+
+先使用插件仓库的 `P2/package_stable_release.py` 整理完整目录和压缩包，再以 `gh release create` 上传该版本资产。发布说明使用临时 UTF-8 文件和 `--notes-file`，写清具体改动和入口。发布后核对标签、下载文件与实际程序版本。
+
+程序包仅包含运行、许可和说明所需材料；个人谱子、录音、设置、凭据和调试资料留在本机。已有 Release 保留，修正使用新的版本号。
