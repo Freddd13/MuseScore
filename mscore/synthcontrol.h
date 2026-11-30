@@ -22,6 +22,7 @@
 
 #include "ui_synthcontrol.h"
 #include "enableplayforwidget.h"
+#include <QPointer>
 
 namespace Ms {
 
@@ -34,7 +35,7 @@ class Score;
 class SynthControl : public QWidget, Ui::SynthControl {
       Q_OBJECT
 
-      Score* _score;
+      QPointer<Score> _score;
       EnablePlayForWidget* enablePlay;
       bool _dirty    { false };
 
@@ -44,6 +45,8 @@ class SynthControl : public QWidget, Ui::SynthControl {
       virtual void keyPressEvent(QKeyEvent*) override;
       void updateGui();
       void readSettings();
+      void captureDocumentSettings();
+      void restoreDocumentSettings();
       void updateExpressivePatches();
       void updateMixer();
       void setAllUserBankController(bool val);
@@ -86,4 +89,3 @@ class SynthControl : public QWidget, Ui::SynthControl {
 }
 
 #endif
-

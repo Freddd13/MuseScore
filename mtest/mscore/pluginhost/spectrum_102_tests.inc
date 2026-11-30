@@ -12,7 +12,7 @@ void TestPluginHost::spectrumListeningKeepsLoopPosition()
     auto pane=editor->findChild<QWidget*>("transcriptionSpectrumPane");QVERIFY(pane);
     auto choice=pane->findChild<QComboBox*>("transcriptionClips");QVERIFY(choice);QTRY_COMPARE(choice->count(),2);choice->setCurrentIndex(0);
     auto display=pane->findChild<QComboBox*>("transcriptionDisplay");QVERIFY(display);display->setCurrentIndex(0);
-    editor->findChild<QAction*>("editorArea/float/transcriptionSpectrumPane")->trigger();
+    floatAreaTest175("transcriptionSpectrumPane")->trigger();
     auto dock=main->findChild<QDockWidget*>("kumoEditorArea/transcriptionSpectrumPane");QVERIFY(dock);dock->resize(920,700);
     struct Restore {
         QObject* media;PerformanceEditor* editor;QTabBar* tabs;
@@ -77,7 +77,7 @@ void TestPluginHost::spectrumTuningTransposeAndComparison()
     auto pane=editor->findChild<Ms::SpectrumPane*>("transcriptionSpectrumPane");QVERIFY(pane);
     auto choice=pane->findChild<QComboBox*>("transcriptionClips");QVERIFY(choice);QTRY_COMPARE(choice->count(),2);choice->setCurrentIndex(0);
     auto display=pane->findChild<QComboBox*>("transcriptionDisplay");QVERIFY(display);const auto oldDisplay=display->currentIndex();display->setCurrentIndex(0);
-    editor->findChild<QAction*>("editorArea/float/transcriptionSpectrumPane")->trigger();auto dock=main->findChild<QDockWidget*>("kumoEditorArea/transcriptionSpectrumPane");QVERIFY(dock);dock->resize(920,700);
+    floatAreaTest175("transcriptionSpectrumPane")->trigger();auto dock=main->findChild<QDockWidget*>("kumoEditorArea/transcriptionSpectrumPane");QVERIFY(dock);dock->resize(920,700);
     QDoubleSpinBox* tuning=nullptr;for(auto number:pane->findChildren<QDoubleSpinBox*>())if(number->prefix().startsWith("A4"))tuning=number;QVERIFY(tuning);
     QSpinBox* transpose=nullptr;for(auto number:pane->findChildren<QSpinBox*>())if(number->minimum()==-24&&number->maximum()==24)transpose=number;QVERIFY(transpose);
     auto notes=pane->findChild<QCheckBox*>("spectrumShowNotes");auto gain=pane->findChild<QSlider*>("spectrumDisplay_gain");QVERIFY(notes&&gain);

@@ -1,0 +1,31 @@
+{
+  "nnlsChroma": {
+    "repository": "https://github.com/c4dm/nnls-chroma",
+    "commit": "4c5f214a75cb354f8d8c933e161377c5b4d83713"
+  },
+  "vampSdk": {
+    "repository": "https://github.com/vamp-plugins/vamp-plugin-sdk",
+    "commit": "44c2487763eb248a933e9eff9169cfadee375009"
+  },
+  "changes": "Use the upstream built-in chord dictionary consistently; remove Boost and external dictionary file parsing. Analysis, NNLS and Viterbi code retain upstream behavior.",
+  "files": {
+    "Chordino.cpp": "92b212e8dbe0c044273ad797dc96da9389d56d30ca1db84ef8a8dec898797005",
+    "Chordino.h": "f9c83579bb32f5f7e27277380dbb8d3ad5c577edefc76dd3df42577d48c22681",
+    "chromamethods.cpp": "3c137bb32969013443f76764cffaf0dd197de2643e86cbd4f1858992893078ad",
+    "chromamethods.h": "30ac888fec953fbe0c895ac9177ee22269423f0fb4bb1474eb33fc7e45d89498",
+    "COPYING": "67f82e045cf7acfef853ea0f426575a8359161a0a325e19f02b529a87c4b6c34",
+    "COPYING.VAMP": "3795c8af1f90fdef80c4e24e84bf708790acf7ed374950904872445ea86216ca",
+    "nnls.c": "15d687e019bf0f09baf3d2643905b0c01d2cc6cfb72799a4e97a95fb3ae2b9f8",
+    "nnls.h": "3ec29d6aae6ba0adf0bf9c82ec6284b3b6846f56298097458d0d19342808cae5",
+    "NNLSBase.cpp": "b8e4d169fed528d24db0de7239be3e61292e1b81f25979baec3e7c2e05a7e962",
+    "NNLSBase.h": "3785d521d8258bceb7b88334eb27b54d5ec6631f880da4f297011e9595c0bc9d",
+    "README": "d0b25c9ec533a2159e865b43ee1dccac7141fce93efdffea58e043cac39c2ade",
+    "RealTime.cpp": "adceccb755c5299f6e9248fb758e43857b9e385f27a8b31a2284487c8ed8ca63",
+    "viterbi.cpp": "2ef53e9f8325dcf59bce9fe46bf4948d1803125d6786f0a37a80790660932ccd",
+    "viterbi.h": "ef810f529154217a308c0575594b7459a9ed542346ec4de37b55d56808178674",
+    "vamp-sdk/plugguard.h": "ad2e7065b3545f00c842fd5177b183bb2b2a476b3a82d828e4f0db24ac9a0333",
+    "vamp-sdk/Plugin.h": "315628a9a6fc30a97256af4aa7dd258223661c3c1973d8531fe8d835e8776a7a",
+    "vamp-sdk/PluginBase.h": "67890612511ca0c00b977a0e7e0c38d53ad060c5e5c14537a572baa3f07bb5db",
+    "vamp-sdk/RealTime.h": "c6fedb2ccc4a9991458013b2e9fed65059dd2a074f11b5582602236706c41ad9"
+  }
+}

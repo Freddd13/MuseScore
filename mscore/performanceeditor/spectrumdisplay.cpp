@@ -28,6 +28,7 @@ SpectrumDisplayControls::SpectrumDisplayControls(QWidget *parent) : QWidget(pare
                                {"opacity", .55},
                                {"showNotes", true},
                                {"showMidi",true},
+                               {"pitchHint",0},
                                {"harmonicCount",10},
                                {"harmonicOpacity",.85},
                                {"harmonicColor",QString("#ffdd88")},
@@ -130,6 +131,14 @@ SpectrumDisplayControls::SpectrumDisplayControls(QWidget *parent) : QWidget(pare
     connect(lineColor,&QToolButton::clicked,this,[this]{const auto color=QColorDialog::getColor(QColor(_values["harmonicColor"].toString()),this,tr("基音与倍频参考线"));if(color.isValid())save("harmonicColor",color.name());});
     auto action=new QWidgetAction(menu);action->setDefaultWidget(body);menu->addAction(action);grid->addWidget(reference,6,0,1,3,Qt::AlignLeft);
     grid->addWidget(help, 7, 0, 1, 3);
+    auto hint = new QComboBox;
+    hint->setObjectName("spectrumPitchHint");
+    hint->setProperty("documentPreference","pitchHint");
+    hint->addItems({tr("跟随鼠标"),tr("左上角"),tr("仅信息栏"),tr("关闭")});
+    hint->setCurrentIndex(qBound(0,_values["pitchHint"].toInt(),3));
+    grid->addWidget(new QLabel(tr("音名提示")),8,0);
+    grid->addWidget(hint,8,1,1,2,Qt::AlignLeft);
+    connect(hint,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int mode){save("pitchHint",mode);});
     grid->setColumnStretch(1, 1);
 }
 void SpectrumDisplayControls::save(const QString &key, const QVariant &value) {

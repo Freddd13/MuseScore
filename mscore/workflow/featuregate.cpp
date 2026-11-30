@@ -60,6 +60,7 @@ QString personalFeatureStatus() {
 }
 bool personalAction(const QString &key) {
   static const QSet<QString> keys{
+"editor-float-notes", "editor-float-parameters", "editor-float-workflow", "editor-float-expression", "editor-float-spectrum", "editor-float-rhythm", "editor-float-window", "editor-float-reference",
       "performance-editor",     "performance-score-band",
       "performance-expression", "harmony-assistant",
       "reference-player",       "reference-audio-play",

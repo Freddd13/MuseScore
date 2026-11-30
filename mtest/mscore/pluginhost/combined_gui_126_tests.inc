@@ -170,7 +170,7 @@ void TestPluginHost::combinedPlaybackGui126()
         }
         auto spectrumDock=main->findChild<QDockWidget*>("kumoEditorArea/transcriptionSpectrumPane");
         if(round%4==0){
-            editor->findChild<QAction*>("editorArea/float/transcriptionSpectrumPane")->trigger();
+            floatAreaTest175("transcriptionSpectrumPane")->trigger();
             spectrumDock=main->findChild<QDockWidget*>("kumoEditorArea/transcriptionSpectrumPane");QVERIFY(spectrumDock);
             spectrumDock->resize(760,760);spectrumDock->move(available.left()+10,available.top()+10);spectrumDock->show();
         }else if(spectrumDock&&spectrumDock->isVisible()){

@@ -132,7 +132,7 @@ void TestPluginHost::combinedToolsKeepWorkspaceAndScreenBounds() {
   for (const auto &tool : tools) {
     tabs->setCurrentIndex(tool.second);
     QTest::qWait(100);
-    auto action = editor->findChild<QAction *>("editorArea/float/" + tool.first);
+    auto action = floatAreaTest175(tool.first);
     QVERIFY(action);
     action->trigger();
     auto dock = main->findChild<QDockWidget *>("kumoEditorArea/" + tool.first);

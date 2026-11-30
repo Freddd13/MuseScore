@@ -28,9 +28,11 @@ class ControlFlowLayout;
 class SpectrumDisplayControls;
 class SpectrumListenControls;
 class SpectrumBeatControls;
+class SpectrumChordControls;
 class SpectrumPane : public QWidget {
     Q_OBJECT
     friend class SpectrumCanvas;
+    friend class SpectrumChordControls;
     PerformanceEditor *_editor;
     QPointer<Score> _documentScore;
     bool _hasPick = false, _metadataCancelled = false;
@@ -52,6 +54,11 @@ class SpectrumPane : public QWidget {
     QSplitter *_marksSplitter = nullptr, *_workspaceSplitter = nullptr;
     int _hoverKey = -1;
     bool _hoverOnRoll = false;
+    bool _standalone = false, _rollSeeking = false;
+    int _embeddedDisplay = 0;
+    QPointF _rollPress, _hoverPoint;
+    QRect _hoverHintRect;
+    double _hoverFrequency = 0, _hoverTime = 0, _hoverCents = 0;
     bool _sourceWasPlaying = false;
     bool _followSuspended = false;
     bool _gridDragging = false, _selectingGridPoints = false;
@@ -68,6 +75,7 @@ class SpectrumPane : public QWidget {
     SpectrumDisplayControls *_displayControls = nullptr;
     SpectrumListenControls *_listenControls = nullptr;
     SpectrumBeatControls *_beatControls = nullptr;
+    SpectrumChordControls *_chordControls = nullptr;
     QVariantMap _grids;
     QTimer _listenTimer;
     QScrollBar *_timeScroll = nullptr, *_pitchScroll = nullptr;
@@ -103,6 +111,8 @@ class SpectrumPane : public QWidget {
     void selectGridPoints(bool start);
     void paintGrid(QPainter &, const QRectF &);
     void hoverChanged(QPointF,bool);
+    void paintHoverInfo(QPainter&,const QRectF&,bool);
+    void seekFromRoll(double);
     void clearHover();
     void paintReferences(QPainter&,const QRectF&,bool);
     void paintMidi(QPainter&,const QRectF&,bool);

@@ -6,6 +6,9 @@
 #include "libmscore/undo.h"
 #include "mscore/musescore.h"
 #include "mscore/shortcut.h"
+#include "mscore/seq.h"
+#include "libmscore/instrument.h"
+#include "audio/midi/synthesizer.h"
 #include <QAction>
 namespace Ms {
 SynthesizerState replaceScoreMix(SynthesizerState saved,const SynthesizerState& mix)
@@ -23,7 +26,11 @@ void captureScoreMix(Score* score)
        ||mscore->currentScore()->masterScore()!=score->masterScore())return;
     auto master=score->masterScore();auto saved=master->synthesizerState();
     if(saved.isDefault())saved=synti->state();
-    master->setSynthesizerState(replaceScoreMix(saved,synti->mixState()));
+    auto state=replaceScoreMix(saved,synti->mixState());
+    if(auto fluid=synti->synthesizer("Fluid")) {
+        SynthesizerState bank;bank.push_back(fluid->state());state=replaceScoreMix(state,bank);
+    }
+    master->setSynthesizerState(state);
 }
 void restoreScoreMix(MasterSynthesizer* synth,Score* score)
 {
@@ -52,12 +59,33 @@ class ChangeMasterGain final : public UndoCommand {
     ChangeMasterGain(MasterScore* owner,float value):score(owner),gain(value){}
     UNDO_NAME("ChangeMasterGain")
 };
+class ChangeInstrumentVolume final : public UndoCommand {
+    MasterScore* score;int channelId,volume;
+    void flip(EditData*) override {
+        for(auto& mapping:score->midiMapping()) {
+            auto channel=mapping.articulation();if(channel->channel()!=channelId)continue;
+            const int old=int(channel->volume());channel->setVolume(char(volume));
+            if(seq&&seq->score()==score)seq->setController(channelId,CTRL_VOLUME,volume);
+            volume=old;break;
+        }
+    }
+public:
+    ChangeInstrumentVolume(MasterScore* owner,int channel,int value):score(owner),channelId(channel),volume(value){}
+    UNDO_NAME("ChangeInstrumentVolume")
+};
 }
 void applyScoreMasterGain(Score* score,float gain)
 {
     if(!score||!synti)return;
     captureScoreMix(score);
     score->startCmd();score->undo(new ChangeMasterGain(score->masterScore(),gain));score->endCmd();
+    getAction("undo")->setEnabled(score->undoStack()->canUndo());
+    getAction("redo")->setEnabled(score->undoStack()->canRedo());
+}
+void applyScoreInstrumentVolume(Score* score,int channel,int volume)
+{
+    if(!score)return;
+    score->startCmd();score->undo(new ChangeInstrumentVolume(score->masterScore(),channel,qBound(0,volume,127)));score->endCmd();
     getAction("undo")->setEnabled(score->undoStack()->canUndo());
     getAction("redo")->setEnabled(score->undoStack()->canRedo());
 }

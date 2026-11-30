@@ -131,7 +131,7 @@ void TestPluginHost::spectrumLinkedZoomAndScroll()
     auto choice=pane->findChild<QComboBox*>("transcriptionClips");QVERIFY(choice);
     QTRY_COMPARE(choice->count(),2);choice->setCurrentIndex(1);
     auto display=pane->findChild<QComboBox*>("transcriptionDisplay");QVERIFY(display);display->setCurrentIndex(0);
-    editor->findChild<QAction*>("editorArea/float/transcriptionSpectrumPane")->trigger();
+    floatAreaTest175("transcriptionSpectrumPane")->trigger();
     auto dock=main->findChild<QDockWidget*>("kumoEditorArea/transcriptionSpectrumPane");QVERIFY(dock);
     dock->resize(900,640);QTest::qWait(200);
     auto canvas=pane->findChild<QWidget*>("transcriptionSpectrumCanvas");QVERIFY(canvas);

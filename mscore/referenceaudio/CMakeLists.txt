@@ -14,6 +14,23 @@ if(Qt5Multimedia_FOUND AND HAS_AUDIOFILE)
  add_dependencies(mscoreapp kumo_referenceaudio)
  install(FILES vendor/kissfft/COPYING vendor/kissfft/LICENSES/BSD-3-Clause vendor/kissfft/SOURCES.json DESTINATION ${Mscore_SHARE_NAME}${Mscore_INSTALL_NAME}/licenses/kissfft)
  install(TARGETS kumo_referenceaudio LIBRARY DESTINATION bin RUNTIME DESTINATION bin)
+ add_executable(KumoChordAnalyzer chordscan_main.cpp audioreader.cpp
+   vendor/chordino/Chordino.cpp vendor/chordino/NNLSBase.cpp vendor/chordino/chromamethods.cpp
+   vendor/chordino/viterbi.cpp vendor/chordino/nnls.c vendor/chordino/RealTime.cpp
+   vendor/kissfft/kiss_fft.c vendor/kissfft/kiss_fftr.c ${SOUND_TOUCH_SRC})
+ target_include_directories(KumoChordAnalyzer PRIVATE ${PROJECT_SOURCE_DIR}/dependencies/include
+   vendor/chordino vendor/soundtouch/include vendor/soundtouch/source/SoundTouch)
+ target_compile_definitions(KumoChordAnalyzer PRIVATE SOUNDTOUCH_FLOAT_SAMPLES _USE_MATH_DEFINES)
+ target_link_libraries(KumoChordAnalyzer Qt5::Core)
+ if(MSVC OR MINGW)
+  target_link_libraries(KumoChordAnalyzer sndfiledll)
+ else()
+  target_link_libraries(KumoChordAnalyzer ${SNDFILE_LIB})
+ endif()
+ add_dependencies(kumo_referenceaudio KumoChordAnalyzer)
+ install(TARGETS KumoChordAnalyzer RUNTIME DESTINATION bin)
+ install(FILES vendor/chordino/COPYING vendor/chordino/COPYING.VAMP vendor/chordino/SOURCES.json
+   DESTINATION ${Mscore_SHARE_NAME}${Mscore_INSTALL_NAME}/licenses/chordino)
  if(WIN32)
   get_target_property(KUMO_MULTIMEDIA_DLL Qt5::Multimedia IMPORTED_LOCATION_RELEASE)
   get_filename_component(KUMO_QT_BIN "${KUMO_MULTIMEDIA_DLL}" DIRECTORY)

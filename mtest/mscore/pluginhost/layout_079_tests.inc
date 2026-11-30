@@ -214,7 +214,7 @@ void TestPluginHost::rhythmControlsFitNarrowPanel()
     auto audition=pane->findChild<QPushButton*>("rhythm-audition");QVERIFY(audition);
     qInfo("rhythm action width %d, preferred %d",audition->width(),audition->sizeHint().width());
     QVERIFY2(audition->width()<=audition->sizeHint().width()+1,"试听按钮采用文字所需宽度，保留画面空间");
-    editor->findChild<QAction*>("editorArea/float/rhythmWritingPane")->trigger();
+    floatAreaTest175("rhythmWritingPane")->trigger();
     auto dock=main->findChild<QDockWidget*>("kumoEditorArea/rhythmWritingPane");QVERIFY(dock);
     QCOMPARE(pane->palette().color(QPalette::Window),qApp->palette().color(QPalette::Window));
     QCOMPARE(pane->palette().color(QPalette::WindowText),qApp->palette().color(QPalette::WindowText));
@@ -242,7 +242,7 @@ void TestPluginHost::detachedToolsKeepEditorWorking()
     auto editor=main->performanceEditor();auto tabs=editor->findChild<QTabBar*>("workflowExpressionTabs");QVERIFY(tabs);
     for(const auto& tool:QList<QPair<QString,int>>{{"rhythmWritingPane",3},{"transcriptionSpectrumPane",2},{"embeddedExpressionPage",1}}){
         tabs->setCurrentIndex(tool.second);QTest::qWait(100);
-        editor->findChild<QAction*>("editorArea/float/"+tool.first)->trigger();QTest::qWait(100);
+        floatAreaTest175(tool.first)->trigger();QTest::qWait(100);
         auto dock=main->findChild<QDockWidget*>("kumoEditorArea/"+tool.first);QVERIFY(dock&&dock->isVisible());
         QCOMPARE(tabs->currentIndex(),0);
         auto toolbar=editor->findChild<QWidget*>("performanceControlScroll");QVERIFY(toolbar&&toolbar->isVisible());

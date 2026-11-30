@@ -3,12 +3,14 @@
 #include "mscore/musescore.h"
 #include "mscore/scoreview.h"
 #include "mscore/seq.h"
+#include "mscore/shortcut.h"
 #include <QApplication>
 #include "mscore/performanceeditor/performanceeditor.h"
 #include "mscore/performanceeditor/performanceview.h"
 #include "mscore/performanceeditor/spectrumpane.h"
 #include "panelwindowcontrols.h"
 #include "workspaceviews.h"
+#include "featuregate.h"
 #include <QDockWidget>
 #include <QDynamicPropertyChangeEvent>
 #include <QEvent>
@@ -145,7 +147,9 @@ class EditorAreas : public QObject {
     QSignalBlocker block(area.shown);
     area.shown->setChecked(visible);
     area.restore->setEnabled(outside);
-    area.floating->setEnabled(!outside || !area.dock->isFloating());
+    area.floating->setEnabled(true);
+    area.floating->setText(outside?tr("放回编辑器"):
+        area.widget->objectName()=="transcriptionSpectrumPane"?tr("独立频谱"):tr("独立%1").arg(area.title));
     area.right->setEnabled(!outside || area.dock->isFloating());
   }
   void applyPage() {
@@ -206,6 +210,7 @@ class EditorAreas : public QObject {
         !area.widget->property("kumoDetachedArea").toBool())
       return;
     area.widget->setProperty("kumoAreaMoving", true);
+    installPanelWindowControls(area.dock)->fullscreenAction()->setChecked(false);
     if (geometry)
       DocumentSettings().setValue(key(area) + "/geometry", area.dock->saveGeometry());
     if (remember)
@@ -364,16 +369,20 @@ public:
       area.shown = sub->addAction(tr("显示这个区域"));
       area.shown->setObjectName("editorArea/show/" + widget->objectName());
       area.shown->setCheckable(true);
-      area.floating = sub->addAction(tr("悬浮显示"));
+      const QHash<QString,QString> actionKeys{{"performanceNotesArea","editor-float-notes"},
+          {"performanceParametersArea","editor-float-parameters"},{"performanceWorkflowPanel","editor-float-workflow"},
+          {"embeddedExpressionPage","editor-float-expression"},{"transcriptionSpectrumPane","editor-float-spectrum"},
+          {"rhythmWritingPane","editor-float-rhythm"}};
+      area.floating = getAction(actionKeys.value(widget->objectName()).toLatin1().constData());
+      markPersonalAction(area.floating);
+      sub->addAction(area.floating);
       area.right = sub->addAction(tr("放到右侧"));
       area.restore = sub->addAction(tr("放回编辑器"));
-      area.floating->setObjectName("editorArea/float/" + widget->objectName());
+      area.floating->setProperty("editorAreaLegacyName","editorArea/float/"+widget->objectName());
       area.right->setObjectName("editorArea/right/" + widget->objectName());
       area.restore->setObjectName("editorArea/restore/" + widget->objectName());
       const int index = areas.size();
       areas.append(area);
-      connect(area.floating, &QAction::triggered, this,
-              [this, index] { detach(index, true); });
       connect(area.right, &QAction::triggered, this,
               [this, index] { detach(index, false); });
       connect(area.restore, &QAction::triggered, this,
@@ -469,6 +478,17 @@ public:
   }
 
   void settleLayout() { applyPage(); }
+  bool toggleFloating(const QString& name) {
+    for (int index = 0; index < areas.size(); ++index)
+      if (areas[index].widget && areas[index].widget->objectName() == name) {
+        if (areas[index].widget->property("kumoDetachedArea").toBool())
+          restore(index);
+        else
+          detach(index, true);
+        return true;
+      }
+    return false;
+  }
   void saveLayout() {
     if (updating)
       return;
@@ -478,8 +498,10 @@ public:
     for (const auto &area : areas)
       if (area.widget && area.dock &&
           area.widget->property("kumoDetachedArea").toBool()) {
-        DocumentSettings().setValue(key(area) + "/geometry",
-                             area.dock->saveGeometry());
+        const auto controls = installPanelWindowControls(area.dock)->documentState();
+        const auto geometry = controls.value("fullscreen").toBool()
+                                  ? controls.value("baseGeometry").toByteArray() : area.dock->saveGeometry();
+        DocumentSettings().setValue(key(area) + "/geometry", geometry);
         DocumentSettings().setValue(key(area) + "/position",
                              area.dock->isFloating() ? "floating" : "right");
         if (mscore && !area.dock->isFloating())
@@ -632,6 +654,10 @@ namespace Ms {
 bool openEditorArea(PerformanceEditor *editor, const QString &name) {
   auto controller = controllers.value(editor);
   return controller && controller->openArea(name);
+}
+bool toggleEditorAreaFloating(PerformanceEditor* editor, const QString& name) {
+  auto controller = controllers.value(editor);
+  return controller && controller->toggleFloating(name);
 }
 void ensureEditorDockContent(PerformanceEditor *editor) {
   if (!editor || !editor->isVisible() || !editor->layout() || !mscore)

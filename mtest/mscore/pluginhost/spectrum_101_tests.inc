@@ -11,7 +11,7 @@ void TestPluginHost::spectrumLongBrowseAndMark()
     auto pane=editor->findChild<QWidget*>("transcriptionSpectrumPane");QVERIFY(pane);
     auto choice=pane->findChild<QComboBox*>("transcriptionClips");QVERIFY(choice);QTRY_COMPARE(choice->count(),2);choice->setCurrentIndex(0);
     auto display=pane->findChild<QComboBox*>("transcriptionDisplay");QVERIFY(display);display->setCurrentIndex(0);
-    editor->findChild<QAction*>("editorArea/float/transcriptionSpectrumPane")->trigger();
+    floatAreaTest175("transcriptionSpectrumPane")->trigger();
     auto separate=main->findChild<QDockWidget*>("kumoEditorArea/transcriptionSpectrumPane");QVERIFY(separate);separate->resize(920,700);
     auto canvas=pane->findChild<QWidget*>("transcriptionSpectrumCanvas");QVERIFY(canvas);
     auto session=pane->findChild<QObject*>("transcriptionSpectrumSession");QVERIFY(session);

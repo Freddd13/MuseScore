@@ -13,6 +13,7 @@ void updateDetachedRulers(const PerformanceEditor *);
 bool showDetachedEditorArea(QWidget *);
 bool setEditorAreaVisible(PerformanceEditor *, const QString &, bool);
 bool openEditorArea(PerformanceEditor *, const QString &);
+bool toggleEditorAreaFloating(PerformanceEditor *, const QString &);
 void saveEditorAreaLayout(PerformanceEditor *);
 void settleEditorAreaLayout(PerformanceEditor *);
 void ensureEditorDockContent(PerformanceEditor *);

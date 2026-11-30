@@ -20,6 +20,9 @@
 #include "spectrumbeat.h"
 #include "spectrumdisplay.h"
 #include "spectrumlisten.h"
+#include "spectrumchords.h"
+#include "../shortcut.h"
+#include <QStyle>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -333,6 +336,8 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     addOptionsPage(_listenControls, tr("听辨"), "spectrumListenScroll");
     _beatControls = new SpectrumBeatControls(this);
     addOptionsPage(_beatControls, tr("节拍"), "spectrumBeatScroll");
+    _chordControls=new SpectrumChordControls(this);
+    addOptionsPage(_chordControls,tr("和弦"),"spectrumChordScroll");
     tools->removeWidget(_preset);
     tools->removeWidget(cacheButton);
     tools->removeWidget(rebuild);
@@ -365,6 +370,12 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
         tools->removeWidget(control);
     _controls = {referenceButton, _tracks, _clips, _display, _tool, inputButton,
                  displayButton, speedControl, _tuning, _transpose, _harmonics};
+    auto detachButton = new QToolButton;
+    detachButton->setObjectName("spectrumDetach");
+    detachButton->setDefaultAction(getAction("editor-float-spectrum"));
+    detachButton->setIcon(style()->standardIcon(QStyle::SP_TitleBarNormalButton));
+    detachButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    _controls.insert(1,detachButton);
     for (auto control : _controls) {
         control->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
         control->setMinimumWidth(0);
@@ -633,6 +644,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
             restoreGrid();
         refreshMarks();
         updateActions();
+        if(_chordControls)_chordControls->setContext(_editor->score(),_track,_path);
         viewChanged();
     });
     connect(_clips, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] {
@@ -644,7 +656,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
         viewChanged();
     });
     connect(_display, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int n) {
-        DocumentSettings().setValue("spectrum/display", n);
+        if (!_standalone) DocumentSettings().setValue("spectrum/display", n);
         updateMarksVisibility();
         recolor();
         setMinimumHeight(n == 1 ? 126 : 180);
@@ -1023,6 +1035,15 @@ void SpectrumPane::ensureSessions() {
     }
 }
 void SpectrumPane::applyAppearance() {
+    const bool outside = property("kumoDetachedArea").toBool();
+    if (outside != _standalone && _display) {
+        if (outside) _embeddedDisplay = _display->currentIndex();
+        _standalone = outside;
+        _display->setCurrentIndex(outside ? 0 : _embeddedDisplay);
+        _display->setVisible(!outside);
+    }
+    if (auto button=findChild<QToolButton*>("spectrumDetach"))
+        button->setText(outside?tr("放回编辑器"):tr("独立频谱"));
     if (property("kumoDetachedArea").toBool()) {
         setStyleSheet(QString());
         setPalette(QApplication::palette());
@@ -1030,8 +1051,9 @@ void SpectrumPane::applyAppearance() {
         return;
     }
     const auto &colors = _editor->_appearance.colors;
+    setPalette(QPalette());
     setAttribute(Qt::WA_StyledBackground, true);
-    setStyleSheet(QString("QWidget#transcriptionSpectrumPane {background:%1;} QListWidget,QSpinBox "
+    setStyleSheet(QString("QWidget#transcriptionSpectrumPane {background:%1;} QListWidget,QTreeWidget,QLineEdit,QSpinBox "
                           "{background:%1;color:%2;border:1px solid %3;} QListWidget::item:selected "
                           "{background:%4;color:%2;}")
                       .arg(colors[PerformanceAppearance::Background].name(),
@@ -1121,7 +1143,7 @@ bool SpectrumPane::controlsPlaybackViewport() const {
     return isVisible() && _sourceWasPlaying && usesScoreTimeline();
 }
 bool SpectrumPane::sourceTransportActive() const {
-    return ownsPlayback() && _media->property("playing").toBool();
+    return sourceInPlayback() && _media->property("playing").toBool();
 }
 void SpectrumPane::stopSourceTransport() {
     if (!sourceTransportActive())
@@ -1281,11 +1303,8 @@ void SpectrumPane::showEvent(QShowEvent *) {
 }
 void SpectrumPane::hideEvent(QHideEvent *) {
     clearHover();
-    bool minimized = false;
     for (auto owner = static_cast<QWidget*>(this); owner; owner = owner->parentWidget())
-        if (owner->property("kumoPanelMinimized").toBool())
-            minimized = true;
-        else if (owner->property("kumoAreaMoving").toBool() || owner->property("kumoWindowTransition").toBool())
+        if (owner->property("kumoAreaMoving").toBool() || owner->property("kumoWindowTransition").toBool())
             return;
     _drawingMark = false;
     _gridDragging = false;
@@ -1295,8 +1314,8 @@ void SpectrumPane::hideEvent(QHideEvent *) {
     _request.clear();
     if (_session)
         QMetaObject::invokeMethod(_session, "cancel");
-    if (!minimized && ownsPlayback())
-        QMetaObject::invokeMethod(_media, "stop");
+    // This widget presents a shared reference session. Visibility changes,
+    // including changing editor pages, leave that session playing.
     if (_audio && !_audioLoaded && _session && _session->property("available").toBool()) {
         _metadataCancelled = true;
         QMetaObject::invokeMethod(_audio, "cancelRead");
@@ -1305,12 +1324,14 @@ void SpectrumPane::hideEvent(QHideEvent *) {
 }
 void SpectrumPane::scoreChanged() {
     const auto score = _editor->score();
+    if(_chordControls)_chordControls->setContext(score,_track,_path);
     const auto text = score ? score->masterScore()->metaTag("kumo.transcription") : QString();
     if (score != _documentScore) {
         _documentScore = score;
         DocumentSettings settings(score);
         _pendingNavigation=settings.value("spectrum/navigation").toMap();
-        _display->setCurrentIndex(qBound(0,settings.value("spectrum/display",0).toInt(),1));
+        _embeddedDisplay=qBound(0,settings.value("spectrum/display",0).toInt(),1);
+        _display->setCurrentIndex(_standalone?0:_embeddedDisplay);
         _preset->setCurrentIndex(qBound(0,settings.value("spectrum/preset",0).toInt(),_preset->count()-1));
         _follow->setCurrentIndex(qBound(0,settings.value("spectrum/playbackFollow",0).toInt(),2));
         _tuning->setValue(settings.value("spectrum/tuning",440.).toDouble());
@@ -1674,6 +1695,8 @@ void SpectrumPane::paint(QPainter &p, const QRectF &bounds, bool overlay) {
             p.drawText(QPointF(left, _beatControls->values().value("visible").toBool() ? 26 : 13), text);
         }
     }
+    if(_chordControls)_chordControls->paint(p,bounds,overlay);
+    paintHoverInfo(p,bounds,overlay);
     p.restore();
 }
 void SpectrumPane::paintOverlay(QPainter &p, const QRectF &rect) {
@@ -1878,7 +1901,7 @@ void SpectrumPane::pointer(QMouseEvent *e, bool release) {
                       .arg(qMin(_a, _b) / 1000., 0, 'f', 3)
                       .arg(qMax(_a, _b) / 1000., 0, 'f', 3));
     } else {
-        QString text = tr("鼠标 %1 秒 · %2 Hz · %3")
+        QString text = _displayControls->values().value("pitchHint",0).toInt()==3 ? QString() : tr("鼠标 %1 秒 · %2 Hz · %3")
                            .arg(ms / 1000., 0, 'f', 3)
                            .arg(frequency, 0, 'f', 1)
                            .arg(pitchName(qBound(0, qRound(pitch) + _transpose->value(), 127)));

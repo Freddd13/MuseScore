@@ -121,6 +121,12 @@ static void releaseHostPanels(){
  for(auto panel:panels)if(panel)panel->disposePanelForReload();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
 }
 
+static QAction* floatAreaTest175(const QString& name) {
+    const QHash<QString,QString> actions{{"performanceNotesArea","editor-float-notes"},{"performanceParametersArea","editor-float-parameters"},
+        {"performanceWorkflowPanel","editor-float-workflow"},{"embeddedExpressionPage","editor-float-expression"},
+        {"transcriptionSpectrumPane","editor-float-spectrum"},{"rhythmWritingPane","editor-float-rhythm"}};
+    return getAction(actions.value(name).toLatin1().constData());
+}
 class TestPluginHost : public QObject {
       Q_OBJECT
       QTemporaryDir _settings;
@@ -173,6 +179,8 @@ class TestPluginHost : public QObject {
       void velocityBoxPadding174();
       void scoreReleaseAcrossVelocityBand174();
       void scoreMixCalibration172();
+      void spectrumPlaybackAndChords175();
+      void instrumentCalibration175();
       void referencePanelsAfterPlayback120();
       void resizePanelsAfterPlayback121();
       void personalToolbarIcons121();
@@ -398,7 +406,7 @@ class TestPluginHost : public QObject {
             auto scope=[root]{auto v=root->property("retainedScope");return v.userType()==qMetaTypeId<QJSValue>()?v.value<QJSValue>().toVariant().toMap():v.toMap();};
             QCOMPARE(scope().value("start").toInt(),480);QCOMPARE(scope().value("end").toInt(),960);QCOMPARE(scope().value("firstBeat").toDouble(),2.);QCOMPARE(scope().value("endBeat").toDouble(),3.);
             score->deselectAll();QVERIFY(QMetaObject::invokeMethod(root,"updateScoreContext"));QCOMPARE(scope().value("start").toInt(),480);
-            editor->findChild<QAction*>("editorArea/float/embeddedExpressionPage")->trigger();QTRY_VERIFY(!root->property("withinEditor").toBool());
+            floatAreaTest175("embeddedExpressionPage")->trigger();QTRY_VERIFY(!root->property("withinEditor").toBool());
             auto click=[root](const char* name){auto item=root->findChild<QQuickItem*>(name);if(!item||!item->isVisible()||!item->isEnabled())return false;QTest::mouseClick(item->window(),Qt::LeftButton,Qt::NoModifier,item->mapToScene(QPointF(item->width()/2,item->height()/2)).toPoint());return true;};
             QTest::qWait(150);QVERIFY(click("expressionTargetWhole"));QCOMPARE(scope().value("start").toInt(),0);QCOMPARE(scope().value("end").toInt(),1920);
             const bool enabled=main->isMidiInEnabled();QVERIFY(click("expressionMidiInput"));QTRY_COMPARE(main->isMidiInEnabled(),!enabled);QVERIFY(click("expressionMidiInput"));QTRY_COMPARE(main->isMidiInEnabled(),enabled);
@@ -432,14 +440,14 @@ class TestPluginHost : public QObject {
             auto main=Ms::mscore;auto score=main->readScore(QString(TESTROOT)+"/mtest/mscore/scoreobserver/piano.mscx");QVERIFY(score);
             main->setCurrentScoreView(main->appendScore(score));main->resize(1280,960);main->show();main->showPerformanceEditor(true);auto editor=main->performanceEditor();
             auto notes=editor->findChild<QWidget*>("performanceNotesArea");QVERIFY(notes);
-            auto action=editor->findChild<QAction*>("editorArea/float/performanceNotesArea");QVERIFY(action);action->trigger();
+            auto action=floatAreaTest175("performanceNotesArea");QVERIFY(action);action->trigger();
             auto dock=main->findChild<QDockWidget*>("kumoEditorArea/performanceNotesArea");QVERIFY(dock);QTRY_VERIFY(dock->isVisible());QVERIFY(dock->isFloating());QCOMPARE(notes->parentWidget(),dock);
             main->showPerformanceEditor(false);QVERIFY(dock->isVisible());
             auto ruler=notes->findChild<QWidget*>("performanceDetachedNotesRuler");QVERIFY(ruler);QTRY_VERIFY(ruler->isVisible());QTest::qWait(100);
             QTest::mouseClick(ruler,Qt::LeftButton,Qt::NoModifier,QPoint(150,ruler->height()/2));QTRY_VERIFY(score->masterScore()->playPos().ticks()>0);
             editor->findChild<QAction*>("editorArea/restore/performanceNotesArea")->trigger();QTRY_VERIFY(!dock->isVisible());QTRY_VERIFY(notes->isVisible());
             auto expression=editor->findChild<QWidget*>("embeddedExpressionPage");QVERIFY(expression);
-            editor->findChild<QAction*>("editorArea/float/embeddedExpressionPage")->trigger();
+            floatAreaTest175("embeddedExpressionPage")->trigger();
             auto root=expression->property("root").value<QObject*>();QVERIFY(root);QTRY_VERIFY(!root->property("withinEditor").toBool());QVERIFY(root->property("embeddedWorkflow").toBool());
             auto theme=root->findChild<QObject*>("workflowUiTheme");QVERIFY(theme);QTRY_COMPARE(theme->property("background").value<QColor>(),qApp->palette().color(QPalette::Window));
             editor->findChild<QAction*>("editorArea/restore/embeddedExpressionPage")->trigger();QTRY_VERIFY(root->property("withinEditor").toBool());
@@ -459,11 +467,11 @@ class TestPluginHost : public QObject {
             auto editor=main->performanceEditor();
             auto notes=main->findChild<QWidget*>("performanceNotesArea");
             auto parameters=main->findChild<QWidget*>("performanceParametersArea");QVERIFY(notes);QVERIFY(parameters);
-            editor->findChild<QAction*>("editorArea/float/performanceNotesArea")->trigger();
+            floatAreaTest175("performanceNotesArea")->trigger();
             QTRY_VERIFY(notes->property("kumoDetachedArea").toBool());
             main->findChild<QAction*>("kumo-workspace-daw")->trigger();
             QTRY_VERIFY(!notes->property("kumoDetachedArea").toBool());
-            editor->findChild<QAction*>("editorArea/float/performanceParametersArea")->trigger();
+            floatAreaTest175("performanceParametersArea")->trigger();
             QTRY_VERIFY(parameters->property("kumoDetachedArea").toBool());
             main->findChild<QAction*>("kumo-workspace-arrange")->trigger();
             QTRY_VERIFY(notes->property("kumoDetachedArea").toBool());
@@ -743,7 +751,7 @@ class TestPluginHost : public QObject {
             auto page=editor->findChild<QWidget*>("embeddedExpressionPage");QVERIFY(page);QVERIFY(page->isVisible());QVERIFY(page->property("loaded").toBool());
             auto root=qobject_cast<QmlPlugin*>(page->property("root").value<QObject*>());QVERIFY(root);QVERIFY(root->property("embeddedWorkflow").toBool());
             auto loaded=root;tabs->setCurrentIndex(0);QVERIFY(!page->isVisible());showExpressionPanel();QCOMPARE(page->property("root").value<QObject*>(),static_cast<QObject*>(loaded));QVERIFY(page->isVisible());
-            editor->findChild<QAction*>("editorArea/float/embeddedExpressionPage")->trigger();QTest::qWait(100);
+            floatAreaTest175("embeddedExpressionPage")->trigger();QTest::qWait(100);
             // Use the real import button and file picker, then adopt through the page.
             QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
             root->window()->requestActivate();QTest::qWait(100);
@@ -807,7 +815,7 @@ class TestPluginHost : public QObject {
             struct SettingsRestore{QVariantMap values;SettingsRestore(){QSettings settings;for(auto key:settings.allKeys())values[key]=settings.value(key);}~SettingsRestore(){QSettings settings;settings.clear();for(auto i=values.cbegin();i!=values.cend();++i)settings.setValue(i.key(),i.value());}} restoreSettings;
             auto main=Ms::mscore;auto score=main->readScore(QString(TESTROOT)+"/mtest/mscore/scoreobserver/piano.mscx");QVERIFY(score);main->setCurrentScoreView(main->appendScore(score));main->resize(1280,1000);main->show();score->select(score->findCR(Fraction(),0));main->showPerformanceEditor(true);QTest::qWait(100);
             auto editor=main->performanceEditor();auto bar=editor->findChild<RollWritingBar*>("rollWritingBar");auto canvas=editor->findChild<QWidget*>("performanceNoteCanvas");auto toggle=editor->findChild<QToolButton*>("rollWriteToggle");QVERIFY(bar&&canvas&&toggle);QVERIFY(!toggle->isChecked());
-            editor->findChild<QAction*>("editorArea/float/performanceNotesArea")->trigger();auto area=qobject_cast<QDockWidget*>(canvas->parentWidget()->property("kumoDetachedDock").value<QObject*>());QVERIFY(area);area->resize(1000,720);QTest::qWait(120);QTest::mouseClick(toggle,Qt::LeftButton);QTRY_VERIFY_WITH_TIMEOUT(bar->state()["ready"].toBool(),5000);
+            floatAreaTest175("performanceNotesArea")->trigger();auto area=qobject_cast<QDockWidget*>(canvas->parentWidget()->property("kumoDetachedDock").value<QObject*>());QVERIFY(area);area->resize(1000,720);QTest::qWait(120);QTest::mouseClick(toggle,Qt::LeftButton);QTRY_VERIFY_WITH_TIMEOUT(bar->state()["ready"].toBool(),5000);
             const auto scope=bar->state()["scope"].toMap();const auto original=rollNotationIdentity(score,scope);const int before=score->undoStack()->getCurIdx();const auto geometry=bar->state();const double step=geometry["quarterPixels"].toDouble(),x=geometry["fromX"].toDouble();const QPoint start(qRound(x+.5*step),canvas->height()/2),end(qRound(x+1.5*step),start.y());
             QTest::mousePress(canvas,Qt::LeftButton,Qt::NoModifier,start);QTest::mouseMove(canvas,end,30);QTest::mouseRelease(canvas,Qt::LeftButton,Qt::NoModifier,end);QTRY_VERIFY_WITH_TIMEOUT(!bar->state()["busy"].toBool()&&bar->state()["ready"].toBool(),5000);QTRY_COMPARE(score->undoStack()->getCurIdx(),before+1);QVERIFY(rollNotationIdentity(score,scope)!=original);QVERIFY(!bar->state()["selected"].toList().isEmpty());
             const auto afterDirect=rollNotationIdentity(score,scope);EditData edit;score->undoRedo(true,&edit);QTRY_COMPARE(rollNotationIdentity(score,scope),original);score->undoRedo(false,&edit);QTRY_COMPARE(rollNotationIdentity(score,scope),afterDirect);QTRY_VERIFY(bar->state()["ready"].toBool());
@@ -857,7 +865,7 @@ class TestPluginHost : public QObject {
       void floatingEditorShutdown(){
             struct SettingsRestore{QVariantMap values;SettingsRestore(){QSettings settings;for(auto key:settings.allKeys())values[key]=settings.value(key);}~SettingsRestore(){QSettings settings;settings.clear();for(auto i=values.cbegin();i!=values.cend();++i)settings.setValue(i.key(),i.value());}} restoreSettings;
             auto main=Ms::mscore;main->show();auto editor=new PerformanceEditor;
-            auto pane=editor->findChild<QWidget*>("transcriptionSpectrumPane");QVERIFY(pane);editor->resize(900,600);editor->show();auto action=editor->findChild<QAction*>("editorArea/float/transcriptionSpectrumPane");QVERIFY(action);action->trigger();QTest::qWait(80);
+            auto pane=editor->findChild<QWidget*>("transcriptionSpectrumPane");QVERIFY(pane);editor->resize(900,600);editor->show();auto action=floatAreaTest175("transcriptionSpectrumPane");QVERIFY(action);action->trigger();QTest::qWait(80);
             QPointer<QDockWidget> dock=qobject_cast<QDockWidget*>(pane->property("kumoDetachedDock").value<QObject*>());QVERIFY(dock&&dock->isFloating());delete editor;QVERIFY(dock.isNull());
       }
       void spectrumMarkExtentAndDuration(){
@@ -876,7 +884,7 @@ class TestPluginHost : public QObject {
             auto pane=editor->findChild<QWidget*>("transcriptionSpectrumPane");QVERIFY(pane&&pane->isVisible());auto session=pane->findChild<QObject*>("transcriptionSpectrumSession");QVERIFY(session);QVERIFY(session->property("available").toBool());
             QTRY_VERIFY_WITH_TIMEOUT(!qvariant_cast<QImage>(session->property("image")).isNull(),10000);
             auto playback=pane->findChild<QToolButton*>("transcriptionPlay");QVERIFY(playback);QTRY_VERIFY(playback->isEnabled());const auto oldVolume=media->property("volume");media->setProperty("volume",0.);QSignalSpy playbackChanged(media,SIGNAL(changed()));QTest::mouseClick(playback,Qt::LeftButton);QVERIFY(playbackChanged.count()>0);QTRY_VERIFY_WITH_TIMEOUT(!media->property("playing").toBool()||media->property("diagnostics").toMap().value("outputFrames").toLongLong()>0,4000);if(media->property("playing").toBool()) {
-                editor->findChild<QAction*>("editorArea/float/transcriptionSpectrumPane")->trigger();
+                floatAreaTest175("transcriptionSpectrumPane")->trigger();
                 auto floating = main->findChild<QDockWidget*>("kumoEditorArea/transcriptionSpectrumPane");QVERIFY(floating);
                 QTRY_VERIFY(floating->isVisible());QVERIFY(media->property("playing").toBool());
                 auto full = floating->findChild<QAction*>("kumoPanelFullscreen");QVERIFY(full);
@@ -903,7 +911,7 @@ class TestPluginHost : public QObject {
             QFile savedInput(info.absoluteFilePath());QVERIFY(savedInput.open(QIODevice::ReadOnly));QFile savedOutput(out.filePath("transcription-compat-059.mscz"));QVERIFY(savedOutput.open(QIODevice::WriteOnly));QCOMPARE(savedOutput.write(savedInput.readAll()),savedInput.size());savedOutput.close();
             QVERIFY(pane->grab().save(out.filePath("transcription-separate-059.png")));
             auto display=pane->findChild<QComboBox*>("transcriptionDisplay");QVERIFY(display);display->setCurrentIndex(1);QTest::qWait(100);QVERIFY(editor->grab().save(out.filePath("transcription-overlay-059.png")));display->setCurrentIndex(0);
-            editor->findChild<QAction*>("editorArea/float/transcriptionSpectrumPane")->trigger();auto separate=main->findChild<QDockWidget*>("kumoEditorArea/transcriptionSpectrumPane");QVERIFY(separate);separate->resize(920,700);QTest::qWait(180);
+            floatAreaTest175("transcriptionSpectrumPane")->trigger();auto separate=main->findChild<QDockWidget*>("kumoEditorArea/transcriptionSpectrumPane");QVERIFY(separate);separate->resize(920,700);QTest::qWait(180);
             if(!marksToggle->isChecked())QTest::mouseClick(marksToggle,Qt::LeftButton);
             QTRY_VERIFY(markList->isVisible());auto markSplit=pane->findChild<QSplitter*>("spectrumMarksSplitter");QVERIFY(markSplit);
             const int oldMarkHeight=markList->height();auto handle=markSplit->handle(1);QVERIFY(handle&&handle->isVisible());
@@ -1663,5 +1671,6 @@ class TestPluginHost : public QObject {
 #include "editor_172_tests.inc"
 #include "workspace_173_tests.inc"
 #include "input_174_tests.inc"
+#include "workflow_175_tests.inc"
 QTEST_MAIN(TestPluginHost)
 #include "tst_pluginhost.moc"

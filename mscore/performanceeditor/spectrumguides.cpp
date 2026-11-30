@@ -3,6 +3,8 @@
 #include "performanceeditor.h"
 #include "spectrumdisplay.h"
 #include "miditrackpane.h"
+#include "timingeditor.h"
+#include "rollwriting.h"
 #include "mscore/seq.h"
 #include "libmscore/tempo.h"
 #include <QComboBox>
@@ -14,6 +16,8 @@
 #include <QSpinBox>
 #include <QTabBar>
 #include <QToolButton>
+#include <QApplication>
+#include <QAction>
 #include <cmath>
 namespace Ms
 {
@@ -45,6 +49,20 @@ int SpectrumPane::timelineEndTick() const
 }
 void SpectrumPane::hoverChanged(QPointF point, bool overlay)
 {
+    _hoverPoint = point;
+    const double fractional = pitchAtY(point.y(), overlay);
+    _hoverFrequency = _tuning->value() * std::pow(2., (fractional - 69.) / 12.);
+    _hoverCents = (fractional - std::round(fractional)) * 100.;
+    _hoverTime = timeAtX(point.x());
+    if(_displayControls->values().value("pitchHint",0).toInt()<2) {
+        auto surface=overlay?static_cast<QWidget*>(_editor->_noteCanvas):_canvas;
+        surface->update(_hoverHintRect);
+        const auto at=_displayControls->values().value("pitchHint",0).toInt()==1
+            ?QPoint(PerformanceViewport::gutter+8,30):point.toPoint()+QPoint(14,16);
+        const QPoint corner(qBound(PerformanceViewport::gutter,at.x()-8,qMax(PerformanceViewport::gutter,surface->width()-370)),
+                            qBound(0,at.y()-5,qMax(0,surface->height()-75)));
+        surface->update(QRect(corner,QSize(370,75)).intersected(surface->rect()));
+    }
     const int height = overlay ? _editor->_noteCanvas->height() : _canvas->height();
     int pitch = -1;
     if (point.y() >= 0 && point.y() < height) {
@@ -70,6 +88,7 @@ void SpectrumPane::clearHover()
         return;
     _hoverKey = -1;
     _hoverOnRoll = false;
+    _canvas->update(_hoverHintRect);_editor->_noteCanvas->update(_hoverHintRect);_hoverHintRect={};
     _canvas->setProperty("hoverPitch", -1);
     _canvas->update();
     _editor->_noteCanvas->update();
@@ -201,6 +220,23 @@ bool SpectrumPane::rollEvent(QEvent* event, bool ruler)
     const bool active = tabs ? tabs->currentIndex() == 2 : _display->currentIndex() == 1;
     if (!active)
         return false;
+    if (!ruler && _display->currentIndex() == 0 && !_path.isEmpty() &&
+        (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease)) {
+        const auto mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton) {
+            if (event->type() == QEvent::MouseButtonPress) {
+                _rollSeeking = mouse->modifiers() == Qt::NoModifier && mouse->x() >= PerformanceViewport::gutter
+                    && (!_editor->_timingEditor || !_editor->_timingEditor->active())
+                    && (!_editor->_midiTracks || !_editor->_midiTracks->active())
+                    && (!rollWritingAction() || !rollWritingAction()->isChecked());
+                _rollPress = mouse->localPos();
+            } else {
+                const bool click = _rollSeeking && QLineF(_rollPress,mouse->localPos()).length() < QApplication::startDragDistance();
+                _rollSeeking = false;
+                if (click) seekFromRoll(mouse->x());
+            }
+        }
+    }
     if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
         const auto key = static_cast<QKeyEvent*>(event);
         if(key->key()==Qt::Key_Home&&key->modifiers()==Qt::NoModifier&&!_path.isEmpty()) {
@@ -227,21 +263,45 @@ bool SpectrumPane::rollEvent(QEvent* event, bool ruler)
         const auto mouse = static_cast<QMouseEvent*>(event);
         if (mouse->button() == Qt::LeftButton && mouse->modifiers() == Qt::NoModifier &&
             _editor->_score) {
-            const int tick = _editor->tickForX(mouse->x(), false);
-            const double time = _clip.isEmpty()
-                                    ? _editor->_score->tempomap()->tick2time(tick) * 1000.
-                                    : timeAtX(mouse->x());
-            seekSource(qMax(0., time));
-            _editor->seek(tick);
-            if (_clip.isEmpty() && _display->currentIndex() == 0 &&
-                (time < _from || time > _from + _span))
-                _from = qMax(0., time - _span * .2);
-            viewChanged();
+            seekFromRoll(mouse->x());
             event->accept();
             return true;
         }
     }
     return !ruler && overlayEvent(event);
+}
+void SpectrumPane::seekFromRoll(double x)
+{
+    if (!_editor->_score) return;
+    const int tick = _editor->tickForX(x,false);
+    const double time = _clip.isEmpty() ? _editor->_score->tempomap()->tick2time(tick)*1000. : timeAtX(x);
+    seekSource(qMax(0.,time));
+    _editor->seek(tick);
+    if (_clip.isEmpty() && _display->currentIndex()==0 && (time<_from || time>_from+_span))
+        _from=qMax(0.,time-_span*.2);
+    viewChanged();
+}
+void SpectrumPane::paintHoverInfo(QPainter& painter,const QRectF& bounds,bool overlay)
+{
+    const int mode=_displayControls->values().value("pitchHint",0).toInt();
+    if(mode>=2||_hoverKey<0||_hoverOnRoll!=overlay||_hoverPoint.x()<PerformanceViewport::gutter)
+        return;
+    static const char* names[]={"C","C♯","D","E♭","E","F","F♯","G","A♭","A","B♭","B"};
+    const auto note=QString::fromUtf8(names[_hoverKey%12])+QString::number(_hoverKey/12-1);
+    const QString text=tr("%1 · %2 Hz · %3%4 音分\n%5 秒")
+        .arg(note).arg(_hoverFrequency,0,'f',1).arg(_hoverCents>=0?"+":"")
+        .arg(_hoverCents,0,'f',0).arg(_hoverTime/1000.,0,'f',3);
+    painter.save();
+    auto rect=painter.fontMetrics().boundingRect(QRect(0,0,300,80),Qt::AlignLeft,text).adjusted(-6,-4,6,4);
+    const QPointF at=mode==1?QPointF(PerformanceViewport::gutter+8,30):_hoverPoint+QPointF(14,16);
+    rect.moveTopLeft(QPoint(qBound(PerformanceViewport::gutter+3,qRound(at.x()),qMax(PerformanceViewport::gutter+3,int(bounds.right())-rect.width()-3)),
+                           qBound(0,qRound(at.y()),qMax(0,int(bounds.bottom())-rect.height()-3))));
+    painter.setPen(palette().color(QPalette::ToolTipText));
+    painter.setBrush(palette().color(QPalette::ToolTipBase));
+    painter.drawRoundedRect(rect,3,3);
+    _hoverHintRect=rect.adjusted(-2,-2,2,2);
+    painter.drawText(rect.adjusted(6,4,-6,-4),Qt::AlignLeft|Qt::AlignVCenter,text);
+    painter.restore();
 }
 bool SpectrumPane::paintRollPlayhead(QPainter& p, QWidget* widget) const
 {

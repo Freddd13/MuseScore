@@ -19,7 +19,7 @@ bool documentKey(const QString& key)
 {
     for (const auto& prefix : {"personalWorkspaceViews/", "performanceEditor/", "kumoPanels/",
                               "spectrum/", "rhythmWriting/", "regionalVariants/",
-                              "arrangementSuggestions/", "toolProjects/", "rollWriting/", "scoreVideoPanel/", "audioCalibration/"})
+                              "arrangementSuggestions/", "toolProjects/", "rollWriting/", "scoreVideoPanel/", "audioCalibration/", "synthControl/"})
         if (key.startsWith(QLatin1String(prefix))) return true;
     return key == "kumo/vst/commonPianoDetails";
 }

@@ -3,11 +3,14 @@
 #include <QWidget>
 #include <QPointer>
 #include <QProcess>
+#include <QElapsedTimer>
+#include <QTimer>
 #include <memory>
 #include "libmscore/score.h"
-class QDoubleSpinBox;class QToolButton;class QLabel;class QProgressBar;class QTemporaryDir;
+class QDoubleSpinBox;class QToolButton;class QLabel;class QProgressBar;class QTemporaryDir;class QComboBox;class QSlider;class QSpinBox;
 namespace Ms {
 class Score;
+class Channel;
 bool writeAudioPeak(Score*,const QString&);
 class AudioCalibrationPanel final : public QWidget {
     Q_OBJECT
@@ -17,6 +20,21 @@ class AudioCalibrationPanel final : public QWidget {
     QDoubleSpinBox* target;
     QLabel* message;QProgressBar* progress;
     QWidget* contents;
+    QComboBox* scope;
+    QLabel* explanation;
+    QWidget* volumeRow;
+    QSlider* volumeSlider;
+    QSpinBox* volumeValue;
+    QTimer probeTimer;
+    QElapsedTimer probeClock;
+    int instrumentId=-1,jobInstrumentId=-1,probeEvent=0;
+    bool scopeInitialized=false;
+    QString instrumentName;
+    Channel* instrument() const;
+    bool instrumentMode() const;
+    QString resultKey() const;
+    void loadResult();void updateVolume();void setVolume(int);
+    void stopProbe();
     QProcess process;
     std::unique_ptr<QTemporaryDir> files;
     QVariantMap result;
@@ -33,6 +51,7 @@ class AudioCalibrationPanel final : public QWidget {
     float proposedGain()const;
   public:
     explicit AudioCalibrationPanel(QWidget*,const QString& rendererProgram = QString());
+    void setInstrument(int channel,const QString& name);
     ~AudioCalibrationPanel()override;
 };
 }

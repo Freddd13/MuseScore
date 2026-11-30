@@ -178,6 +178,7 @@ QString identity(const QVariantMap &d) {
 class Panel final : public QDockWidget {
   QComboBox *parts, *catalog, *effectTarget, *sourceMode;
   QWidget *sourceModeBox;
+  AudioCalibrationPanel* calibration=nullptr;
   QListWidget *chain;
   QStackedWidget *chainArea;
   QLabel *state, *current, *chainHint;
@@ -626,6 +627,7 @@ class Panel final : public QDockWidget {
     updating = true;
     const auto displayedPatch = patchKey();
     auto c = selected();
+    if(calibration)calibration->setInstrument(c?c->channel():-1,parts->currentText());
     const int id = selectedSlot();
     auto engine = backend();
     refreshRetained();
@@ -779,23 +781,66 @@ public:
     current = new QLabel(body);
     current->setObjectName("kumoVstCurrentSource");
     current->setWordWrap(true);
-    current->setFixedHeight(fontMetrics().lineSpacing() * 2);
+    current->setMinimumHeight(fontMetrics().lineSpacing() * 2);
     sourceLayout->addWidget(current);
+    openSource = new QPushButton(tr("打开音源"), body);
+    openSource->setObjectName("kumoVstOpenSource");
+    auto restoreActions = new ControlFlowLayout;
+    removeSource = new QPushButton(tr("使用原内置音源"), body);
+    removeSource->setObjectName("kumoVstRemoveSource");
+    removeSource->setToolTip(tr("恢复选用 VST 之前的音源与音色，例如 SF2 钢琴。"));
+    restoreSource = new QPushButton(tr("恢复刚才音源"), body);
+    restoreSource->setObjectName("kumoVstRestoreSource");
+    restoreActions->addWidget(openSource);
+    restoreActions->addWidget(removeSource);
+    restoreActions->addWidget(restoreSource);
+    sourceLayout->addLayout(restoreActions);
+    auto presets = new ControlFlowLayout;
+    auto import = new QPushButton(tr("载入预设…"), body);
+    auto save = new QPushButton(tr("保存预设…"), body);
+    loadPreset = import;
+    savePreset = save;
+    import->setObjectName("kumoVstSourceLoadPreset");
+    save->setObjectName("kumoVstSourceSavePreset");
+    presets->addWidget(import);
+    presets->addWidget(save);
+    sourceModeBox=new QWidget(body);
+    sourceModeBox->setObjectName("kumoVstSourceModeBox");
+    auto modeRow=new QHBoxLayout(sourceModeBox);
+    modeRow->setContentsMargins(0,0,0,0);modeRow->setSpacing(6);
+    auto modeLabel=new QLabel(tr("运行方式"),sourceModeBox);
+    sourceMode=new QComboBox(sourceModeBox);
+    sourceMode->setObjectName("kumoVstSourceMode");
+    sourceMode->setAccessibleName(tr("预设的音源运行方式"));
+    sourceMode->addItem(tr("直接运行"),false);
+    sourceMode->addItem(tr("独立运行"),true);
+    sourceMode->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    sourceMode->setToolTip(tr("直接运行适合低延迟弹奏。独立运行将音源窗口放在单独进程，"
+                              "可减少它对谱面操作的影响；44.1 kHz下额外延迟约11.6毫秒。"
+                              "切换保留音色和参数，Ctrl+Z撤销。"));
+    modeLabel->setBuddy(sourceMode);
+    modeRow->addWidget(modeLabel);modeRow->addWidget(sourceMode);
+
+    connect(sourceMode,QOverload<int>::of(&QComboBox::activated),this,
+            [this](int index) { changeSourceMode(sourceMode->itemData(index).toBool()); });
+    sourceLayout->addLayout(presets);
+    modeRow->addStretch();sourceLayout->addWidget(sourceModeBox);
     commonEnabled=new QCheckBox(tr("所有谱子的钢琴自动共用"),body);
     commonEnabled->setObjectName("kumoVstCommonPianoEnabled");
     commonEnabled->setToolTip(tr("各谱钢琴自动采用同一套音源和预设；多架钢琴分别处理按键与踏板。"));
-    sourceLayout->addWidget(commonEnabled);
+
     ownPiano=new QCheckBox(tr("本谱使用自己的钢琴音源"),body);
-    ownPiano->setObjectName("kumoVstOwnPiano");sourceLayout->addWidget(ownPiano);
+    ownPiano->setObjectName("kumoVstOwnPiano");
     commonState=new QLabel(body);commonState->setObjectName("kumoVstCommonPianoState");
-    commonState->setFixedHeight(fontMetrics().lineSpacing());sourceLayout->addWidget(commonState);
-    auto commonDetailsButton=new QToolButton(body);commonDetailsButton->setText(tr("共用设置"));
+    commonState->setWordWrap(true);sourceLayout->addWidget(commonState);
+    auto commonDetailsButton=new QToolButton(body);commonDetailsButton->setText(tr("共用与保留设置"));
     commonDetailsButton->setObjectName("kumoVstCommonPianoDetailsToggle");
     commonDetailsButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     commonDetailsButton->setArrowType(Qt::RightArrow);commonDetailsButton->setCheckable(true);
     sourceLayout->addWidget(commonDetailsButton,0,Qt::AlignLeft);
     auto commonDetails=new QWidget(body);auto commonLayout=new QVBoxLayout(commonDetails);
     commonLayout->setContentsMargins(0,0,0,0);commonLayout->setSpacing(6);
+    commonLayout->addWidget(commonEnabled);commonLayout->addWidget(ownPiano);
     auto nameRow=new QHBoxLayout;nameRow->addWidget(new QLabel(tr("名称"),body));
     commonName=new QLineEdit(body);commonName->setObjectName("kumoVstCommonPianoName");nameRow->addWidget(commonName);
     commonLayout->addLayout(nameRow);
@@ -834,12 +879,12 @@ public:
     retainSources=new QCheckBox(tr("换谱时保留已加载音源"),body);
     retainSources->setObjectName("kumoVstRetainSources");
     retainSources->setToolTip(tr("返回已打开的乐谱时复用音源与效果。闲置时停止声音处理，关闭乐谱后释放。"));
-    sourceLayout->addWidget(retainSources);
+    commonLayout->addWidget(retainSources);
     auto retentionRow=new ControlFlowLayout;
     releaseInactive=new QPushButton(tr("释放闲置音源"),body);
     releaseInactive->setObjectName("kumoVstReleaseInactive"); setComponentToolIcon(releaseInactive,"close");
     retainedState=new QLabel(body); retainedState->setObjectName("kumoVstRetainedState");
-    retentionRow->addWidget(releaseInactive); retentionRow->addWidget(retainedState); sourceLayout->addLayout(retentionRow);
+    retentionRow->addWidget(releaseInactive); retentionRow->addWidget(retainedState); commonLayout->addLayout(retentionRow);
     connect(retainSources,&QCheckBox::toggled,this,[this](bool enabled) {
       DocumentSettings().setValue("kumo/vst/retainOpenScores",enabled); selectSourceSession(score);
       if (!enabled && backend()) backend()->rack().releaseInactiveSessions();
@@ -851,7 +896,7 @@ public:
       state->setText(tr("闲置音源已释放，当前乐谱的声音继续保留。")); refreshRetained();
     });
     layout->addWidget(sourceGroup);
-    layout->addWidget(new AudioCalibrationPanel(body));
+    calibration=new AudioCalibrationPanel(body);layout->addWidget(calibration);
     auto libraryGroup = new QGroupBox(tr("添加或更换插件"), body);
     libraryGroup->setObjectName("kumoVstLibraryGroup");
     auto libraryLayout = new QVBoxLayout(libraryGroup);
@@ -881,49 +926,8 @@ public:
     auto sourceActions = new ControlFlowLayout;
     choose = new QPushButton(tr("用作此乐器音源"), body);
     choose->setObjectName("kumoVstChoose");
-    openSource = new QPushButton(tr("打开音源"), body);
-    openSource->setObjectName("kumoVstOpenSource");
     sourceActions->addWidget(choose);
     libraryLayout->addLayout(sourceActions);
-    auto restoreActions = new ControlFlowLayout;
-    removeSource = new QPushButton(tr("使用原内置音源"), body);
-    removeSource->setObjectName("kumoVstRemoveSource");
-    removeSource->setToolTip(tr("恢复选用 VST 之前的音源与音色，例如 SF2 钢琴。"));
-    restoreSource = new QPushButton(tr("恢复刚才音源"), body);
-    restoreSource->setObjectName("kumoVstRestoreSource");
-    restoreActions->addWidget(openSource);
-    restoreActions->addWidget(removeSource);
-    restoreActions->addWidget(restoreSource);
-    sourceLayout->addLayout(restoreActions);
-    auto presets = new ControlFlowLayout;
-    auto import = new QPushButton(tr("载入预设…"), body);
-    auto save = new QPushButton(tr("保存预设…"), body);
-    loadPreset = import;
-    savePreset = save;
-    import->setObjectName("kumoVstSourceLoadPreset");
-    save->setObjectName("kumoVstSourceSavePreset");
-    presets->addWidget(import);
-    presets->addWidget(save);
-    sourceModeBox=new QWidget(body);
-    sourceModeBox->setObjectName("kumoVstSourceModeBox");
-    auto modeRow=new QHBoxLayout(sourceModeBox);
-    modeRow->setContentsMargins(0,0,0,0);modeRow->setSpacing(6);
-    auto modeLabel=new QLabel(tr("预设运行方式"),sourceModeBox);
-    sourceMode=new QComboBox(sourceModeBox);
-    sourceMode->setObjectName("kumoVstSourceMode");
-    sourceMode->setAccessibleName(tr("预设的音源运行方式"));
-    sourceMode->addItem(tr("直接运行"),false);
-    sourceMode->addItem(tr("独立运行"),true);
-    sourceMode->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-    sourceMode->setToolTip(tr("直接运行适合低延迟弹奏。独立运行将音源窗口放在单独进程，"
-                              "可减少它对谱面操作的影响；44.1 kHz下额外延迟约11.6毫秒。"
-                              "切换保留音色和参数，Ctrl+Z撤销。"));
-    modeLabel->setBuddy(sourceMode);
-    modeRow->addWidget(modeLabel);modeRow->addWidget(sourceMode);
-    presets->addWidget(sourceModeBox);
-    connect(sourceMode,QOverload<int>::of(&QComboBox::activated),this,
-            [this](int index) { changeSourceMode(sourceMode->itemData(index).toBool()); });
-    sourceLayout->addLayout(presets);
     layout->addWidget(libraryGroup);
     auto effectsGroup = new QGroupBox(tr("效果链"), body);
     effectsGroup->setObjectName("kumoVstEffectsGroup");

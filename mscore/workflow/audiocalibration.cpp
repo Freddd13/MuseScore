@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #include "audiocalibration.h"
+#include "instrumentprobe.h"
 #include "scoremixstate.h"
 #include "documentsettings.h"
 #include "featuregate.h"
@@ -11,6 +12,7 @@
 #include "mscore/scoreview.h"
 #include "mscore/shortcut.h"
 #include "audio/midi/msynthesizer.h"
+#include "audio/midi/synthesizer.h"
 #include "libmscore/instrument.h"
 #include "libmscore/part.h"
 #include <QtWidgets>
@@ -36,15 +38,17 @@ class PeakSink final : public QIODevice {
         samples+=bytes/sizeof(float);return bytes;
     }
 };
-QByteArray soundIdentity(Score* score) {
+QByteArray soundIdentity(Score* score,bool includeVolume=true) {
     QVariantList groups,channels;
-    for(const auto& group:replaceScoreMix(score->masterScore()->synthesizerState(),synti->mixState())) {
+    auto sound=replaceScoreMix(score->masterScore()->synthesizerState(),synti->mixState());
+    if(auto fluid=synti->synthesizer("Fluid")){SynthesizerState bank;bank.push_back(fluid->state());sound=replaceScoreMix(sound,bank);}
+    for(const auto& group:sound) {
         QVariantList values;for(const auto& value:group)values.append(QVariantList{value.id,value.data});
         groups.append(QVariantMap{{"name",group.name()},{"values",values}});
     }
     for(const auto& mapping:score->masterScore()->midiMapping()) {
         auto channel=mapping.articulation();
-        channels.append(QVariantList{channel->volume(),channel->pan(),channel->reverb(),channel->chorus(),channel->mute(),channel->soloMute()});
+        channels.append(QVariantList{channel->synti(),channel->bank(),channel->program(),includeVolume?int(channel->volume()):0,channel->pan(),channel->reverb(),channel->chorus(),channel->mute(),channel->soloMute()});
     }
     return QCryptographicHash::hash(QJsonDocument::fromVariant(QVariantList{groups,channels}).toJson(QJsonDocument::Compact),QCryptographicHash::Sha256);
 }
@@ -52,6 +56,8 @@ QByteArray soundIdentity(Score* score) {
 bool writeAudioPeak(Score* score,const QString& path)
 {
     if(!personalFeaturesEnabled())return false;
+    const auto probe=QJsonDocument::fromJson(score->metaTag("kumo.calibration.probe").toUtf8()).toVariant().toMap();
+    if(!probe.isEmpty())return writeInstrumentProbe(score,path,probe.value("channel").toInt(),probe.value("targetDb",-6).toDouble());
     PeakSink sink;QElapsedTimer timer;timer.start();
     const bool ok=mscore->saveAudio(score,&sink,[&](float fraction) {
         if(timer.elapsed()>250){fprintf(stderr,"KUMO_GAIN_PROGRESS=%.4f\n",qBound(0.,double(fraction),1.));fflush(stderr);timer.restart();}
@@ -70,12 +76,23 @@ AudioCalibrationPanel::AudioCalibrationPanel(QWidget* parent,const QString& prog
     setObjectName("audioCalibrationPanel");
     auto layout=new QVBoxLayout(this);layout->setContentsMargins(0,0,0,0);layout->setSpacing(6);
     layout->setAlignment(Qt::AlignTop);
-    toggle=new QToolButton(this);toggle->setObjectName("audioCalibrationToggle");toggle->setText(tr("自动校准总音量"));
+    toggle=new QToolButton(this);toggle->setObjectName("audioCalibrationToggle");toggle->setText(tr("音量校准"));
     toggle->setCheckable(true);toggle->setArrowType(Qt::RightArrow);toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     layout->addWidget(toggle,0,Qt::AlignLeft);
     contents=new QWidget(this);auto body=new QVBoxLayout(contents);body->setContentsMargins(8,0,0,0);body->setSpacing(6);
     body->setAlignment(Qt::AlignTop);
-    auto explanation=new QLabel(tr("按当前音源和混音测量全曲，为最响处留出余量。"),contents);explanation->setWordWrap(true);body->addWidget(explanation);
+    scope=new QComboBox(contents);scope->setObjectName("audioCalibrationScope");
+    scope->addItem(tr("当前乐器电平"),"instrument");scope->addItem(tr("整曲总音量"),"score");scope->setCurrentIndex(1);scope->hide();body->addWidget(scope);
+    explanation=new QLabel(contents);explanation->setWordWrap(true);body->addWidget(explanation);
+    volumeRow=new QWidget(contents);auto volumeLayout=new QHBoxLayout(volumeRow);volumeLayout->setContentsMargins(0,0,0,0);volumeLayout->setSpacing(6);
+    volumeLayout->addWidget(new QLabel(tr("乐器音量"),volumeRow));
+    volumeSlider=new QSlider(Qt::Horizontal,volumeRow);volumeSlider->setObjectName("instrumentVolumeSlider");volumeSlider->setRange(0,127);volumeLayout->addWidget(volumeSlider,1);
+    volumeValue=new QSpinBox(volumeRow);volumeValue->setObjectName("instrumentVolumeValue");volumeValue->setRange(0,127);volumeValue->setKeyboardTracking(false);volumeLayout->addWidget(volumeValue);
+    volumeSlider->setToolTip(tr("与混音器中这件乐器的音量一致。拖动后可 Ctrl+Z 撤销。"));body->addWidget(volumeRow);volumeRow->hide();
+    connect(volumeSlider,&QSlider::valueChanged,this,[this](int value){QSignalBlocker b(volumeValue);volumeValue->setValue(value);if(volumeSlider->isSliderDown()){if(seq&&instrument())seq->setController(instrumentId,CTRL_VOLUME,value);}else setVolume(value);});
+    connect(volumeSlider,&QSlider::sliderReleased,this,[this]{setVolume(volumeSlider->value());});
+    connect(volumeValue,qOverload<int>(&QSpinBox::valueChanged),this,[this](int value){setVolume(value);});
+    connect(scope,qOverload<int>(&QComboBox::currentIndexChanged),this,[this]{preview->setChecked(false);if(process.state()!=QProcess::NotRunning){cancelled=true;process.kill();}DocumentSettings(owner).setValue("audioCalibration/scope",scope->currentData());loadResult();});
     auto row=new QHBoxLayout;row->addWidget(new QLabel(tr("目标峰值"),contents));
     target=new QDoubleSpinBox(contents);target->setObjectName("audioCalibrationTarget");target->setRange(-24,0);target->setDecimals(1);target->setSuffix(" dBFS");target->setValue(-6);
     target->setToolTip(tr("建议 −6 dBFS，便于保留重音和后续调整的余量。"));row->addWidget(target);row->addStretch();body->addLayout(row);
@@ -99,18 +116,25 @@ AudioCalibrationPanel::AudioCalibrationPanel(QWidget* parent,const QString& prog
     connect(target,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this]{preview->setChecked(false);updateResult();saveResult();});
     connect(preview,&QToolButton::toggled,this,&AudioCalibrationPanel::previewChanged);
     connect(stop,&QToolButton::clicked,this,[this]{
-        if(seq&&(seq->isPlaying()||preview->isChecked())&&mscore->currentScoreView())mscore->currentScoreView()->cmd("play");
+        if(!instrumentMode()&&seq&&(seq->isPlaying()||preview->isChecked())&&mscore->currentScoreView())mscore->currentScoreView()->cmd("play");
         preview->setChecked(false);updateResult();
     });
     connect(apply,&QToolButton::clicked,this,[this]{
         preview->setChecked(false);
-        if(!owner||result.isEmpty()||owner->state()!=revision||soundIdentity(owner)!=fingerprint){message->setText(tr("乐谱或声音设置已改变，请重新测量。"));return;}
+        if(instrumentMode()) {
+            if(!instrument()||!result.contains("chosenVolume")||soundIdentity(owner,!instrumentMode())!=fingerprint){message->setText(tr("声音设置已改变，请重新测量。"));return;}
+            if(!result.contains("originalVolume"))result["originalVolume"]=int(instrument()->volume());
+            setVolume(result.value("chosenVolume").toInt());saveResult();return;
+        }
+        if(!owner||result.isEmpty()||owner->state()!=revision||soundIdentity(owner,!instrumentMode())!=fingerprint){message->setText(tr("乐谱或声音设置已改变，请重新测量。"));return;}
         if(!result.contains("originalGain"))result["originalGain"]=synti->gain();
-        applyScoreMasterGain(owner,proposedGain());revision=owner->state();fingerprint=soundIdentity(owner);saveResult();updateResult();
+        applyScoreMasterGain(owner,proposedGain());revision=owner->state();fingerprint=soundIdentity(owner,!instrumentMode());saveResult();updateResult();
     });
     connect(restore,&QToolButton::clicked,this,[this]{
-        preview->setChecked(false);if(!owner||!result.contains("originalGain"))return;
-        applyScoreMasterGain(owner,result.value("originalGain").toFloat());revision=owner->state();fingerprint=soundIdentity(owner);updateResult();
+        preview->setChecked(false);
+        if(instrumentMode()){if(instrument()&&result.contains("originalVolume"))setVolume(result.value("originalVolume").toInt());return;}
+        if(!owner||!result.contains("originalGain"))return;
+        applyScoreMasterGain(owner,result.value("originalGain").toFloat());revision=owner->state();fingerprint=soundIdentity(owner,!instrumentMode());updateResult();
     });
     connect(documentUiState(),&DocumentUiState::scoreChanged,this,[this](Score* score){selectScore(score);});
     connect(&process,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,[this](int code,QProcess::ExitStatus){complete(code);});
@@ -122,9 +146,16 @@ AudioCalibrationPanel::AudioCalibrationPanel(QWidget* parent,const QString& prog
     });
     if(seq){
         connect(seq,&Seq::stopped,this,[this]{preview->setChecked(false);updateResult();});
-        connect(seq,&Seq::started,this,[this]{updateResult();});
+        connect(seq,&Seq::started,this,[this]{if(instrumentMode())preview->setChecked(false);updateResult();});
     }
     if(synti)connect(synti,&MasterSynthesizer::gainChanged,this,[this](float){preview->setChecked(false);if(process.state()==QProcess::NotRunning)updateResult();});
+    probeTimer.setInterval(5);probeTimer.setTimerType(Qt::PreciseTimer);
+    connect(&probeTimer,&QTimer::timeout,this,[this]{
+        if(!seq||!owner||seq->score()!=owner||!instrument()){preview->setChecked(false);return;}
+        const auto events=instrumentProbeEvents(instrumentId);
+        while(probeEvent<events.size()&&events[probeEvent].at<=probeClock.elapsed())seq->sendEvent(events[probeEvent++].event);
+        if(probeClock.elapsed()>=8200)preview->setChecked(false);
+    });
     selectScore(mscore?mscore->currentScore():nullptr);
 }
 AudioCalibrationPanel::~AudioCalibrationPanel()
@@ -136,20 +167,22 @@ void AudioCalibrationPanel::selectScore(Score* score)
 {
     preview->setChecked(false);
     if(process.state()!=QProcess::NotRunning){cancelled=true;process.kill();}
-    owner=score?score->masterScore():nullptr;result=owner?DocumentSettings(owner).value("audioCalibration/result").toMap():QVariantMap();
+    owner=score?score->masterScore():nullptr;
+    if(scopeInitialized){QSignalBlocker b(scope);scope->setCurrentIndex(DocumentSettings(owner).value("audioCalibration/scope","instrument")=="score"?1:0);}
+    result=owner?DocumentSettings(owner).value(resultKey()).toMap():QVariantMap();
     revision=owner?owner->state():ScoreContentState();
-    fingerprint=owner&&synti?soundIdentity(owner):QByteArray();
+    fingerprint=owner&&synti?soundIdentity(owner,!instrumentMode()):QByteArray();
     const auto expected=owner;
-    QTimer::singleShot(0,this,[this,expected]{if(owner==expected&&owner&&synti)fingerprint=soundIdentity(owner);});
+    QTimer::singleShot(0,this,[this,expected]{if(owner==expected&&owner&&synti&&!result.contains("soundIdentity"))fingerprint=soundIdentity(owner,!instrumentMode());});
     {QSignalBlocker blocked(target);target->setValue(result.value("targetDb",-6.).toDouble());}
     const bool expanded=owner&&DocumentSettings(owner).value("audioCalibration/expanded",false).toBool();
     {QSignalBlocker blocked(toggle);toggle->setChecked(expanded);}
     contents->setVisible(expanded);toggle->setArrowType(expanded?Qt::DownArrow:Qt::RightArrow);
-    updateResult();
+    loadResult();
 }
 void AudioCalibrationPanel::saveResult()
 {
-    if(owner){result["targetDb"]=target->value();DocumentSettings(owner).setValue("audioCalibration/result",result);}
+    if(owner){result["targetDb"]=target->value();if(result.contains("peak"))result["soundIdentity"]=QString::fromLatin1(fingerprint.toHex());DocumentSettings(owner).setValue(resultKey(),result);}
 }
 float AudioCalibrationPanel::proposedGain()const
 {
@@ -162,6 +195,21 @@ void AudioCalibrationPanel::updateResult()
     stop->setEnabled(preview->isChecked()||(seq&&seq->isPlaying()));
     measure->setEnabled(owner&&synti&&!running);cancel->setVisible(running);progress->setVisible(running);
     const bool ready=owner&&synti&&result.contains("peak")&&!running;
+    if(instrumentMode()) {
+        const auto c=instrument();const bool matched=ready&&soundIdentity(owner,false)==fingerprint&&result.contains("chosenVolume")&&qAbs(result.value("probeTargetDb").toDouble()-target->value())<.01;
+        measure->setEnabled(c&&synti&&!running);
+        const bool different=matched&&c&&int(c->volume())!=result.value("chosenVolume").toInt();
+        apply->setEnabled(different);preview->setEnabled(matched&&seq&&seq->isRunning()&&!seq->isPlaying());
+        stop->setEnabled(preview->isChecked());restore->setEnabled(c&&result.contains("originalVolume")&&!running&&int(c->volume())!=result.value("originalVolume").toInt());
+        if(running)return;
+        if(!c)message->setText(tr("在上方选择一件乐器后，可以校准它的音量。"));
+        else if(matched)message->setText(tr("测量时：音量 %1，强奏峰值 %2 dBFS\n建议：音量 %3，实测峰值 %4 dBFS%5\n当前乐器音量：%6")
+            .arg(result.value("measuredVolume").toInt()).arg(result.value("peakDb").toDouble(),0,'f',1).arg(result.value("chosenVolume").toInt())
+            .arg(20*std::log10(qMax(1e-10,result.value("chosenPeak").toDouble())),0,'f',1)
+            .arg(result.value("chosenVolume").toInt()==127?tr(" · 已到音量上限"):QString()).arg(int(c->volume())));
+        else message->setText(tr("点“测量乐器”：用当前音色、效果和强奏和弦，找到合适的混音器音量。"));
+        return;
+    }
     const bool changed=ready&&qAbs(proposedGain()-synti->gain())>1e-6;
     apply->setEnabled(changed);preview->setEnabled(changed||preview->isChecked());restore->setEnabled(owner&&synti&&result.contains("originalGain")&&!running&&qAbs(result.value("originalGain").toFloat()-synti->gain())>1e-6);
     if(running)return;
@@ -175,8 +223,17 @@ void AudioCalibrationPanel::updateResult()
 void AudioCalibrationPanel::previewChanged(bool on)
 {
     if(!synti)return;
+    if(instrumentMode()) {
+        if(on) {
+            if(!instrument()||!seq||!seq->isRunning()||seq->isPlaying()||!result.contains("chosenVolume")||soundIdentity(owner,!instrumentMode())!=fingerprint) {
+                QSignalBlocker b(preview);preview->setChecked(false);message->setText(tr("先测量乐器，再停止乐谱播放，即可试听测量乐句。"));return;
+            }
+            seq->setController(instrumentId,CTRL_VOLUME,result.value("chosenVolume").toInt());probeEvent=0;probeClock.start();probeTimer.start();preview->setText(tr("停止试听"));
+        } else {stopProbe();preview->setText(tr("试听测量乐句"));}
+        updateResult();return;
+    }
     if(on) {
-        if(!owner||result.isEmpty()||owner->state()!=revision||soundIdentity(owner)!=fingerprint){QSignalBlocker blocked(preview);preview->setChecked(false);message->setText(tr("乐谱或声音设置已改变，请重新测量。"));return;}
+        if(!owner||result.isEmpty()||owner->state()!=revision||soundIdentity(owner,!instrumentMode())!=fingerprint){QSignalBlocker blocked(preview);preview->setChecked(false);message->setText(tr("乐谱或声音设置已改变，请重新测量。"));return;}
         synti->setPreviewGain(proposedGain());
         if(seq&&!seq->isPlaying()&&mscore->currentScoreView())mscore->currentScoreView()->cmd("play");
         preview->setText(tr("切回原音量"));
@@ -196,6 +253,7 @@ void AudioCalibrationPanel::start()
     if(!files->isValid()){message->setText(tr("无法建立测量目录：%1").arg(cache));return;}
     const auto snapshot=files->filePath("score.mscz");
     std::unique_ptr<MasterScore> copy(owner->masterScore()->clone());
+    if(instrumentMode())copy->setMetaTag("kumo.calibration.probe",QString::fromUtf8(QJsonDocument::fromVariant(QVariantMap{{"channel",instrumentId},{"targetDb",target->value()}}).toJson(QJsonDocument::Compact)));
     QFileInfo snapshotInfo(snapshot);
     if(!copy->saveCompressedFile(snapshotInfo,false)){message->setText(tr("无法准备测量用的乐谱副本。"));return;}
     const auto profile=files->filePath("settings");QDir().mkpath(profile);
@@ -203,7 +261,7 @@ void AudioCalibrationPanel::start()
     QDir().mkpath(QFileInfo(settingsPath).absolutePath());
     QSettings settings(settingsPath,QSettings::IniFormat);QSettings current;
     for(const auto& key:current.allKeys())settings.setValue(key,current.value(key));settings.sync();
-    jobOwner=owner;revision=owner->state();measuredGain=synti->gain();fingerprint=soundIdentity(owner);cancelled=false;output.clear();
+    jobOwner=owner;jobInstrumentId=instrumentMode()?instrumentId:-1;revision=owner->state();measuredGain=synti->gain();fingerprint=soundIdentity(owner,!instrumentMode());cancelled=false;output.clear();
     result.remove("peak");result.remove("peakDb");
     auto environment=QProcessEnvironment::systemEnvironment();environment.insert("QT_QPA_PLATFORM","offscreen");environment.insert("KUMO_MCP_AUTOSTART","0");environment.insert("TEMP",files->path());environment.insert("TMP",files->path());process.setProcessEnvironment(environment);
 #ifdef Q_OS_WIN
@@ -211,18 +269,62 @@ void AudioCalibrationPanel::start()
 #endif
     process.setProgram(renderer);
     process.setArguments({"-s","-m","-c",profile,"-o",files->filePath("result.gain-peak.json"),snapshot});
-    message->setText(tr("正在后台测量全曲，包括反复、踏板和效果尾音…"));progress->setValue(0);process.start();updateResult();
+    message->setText(instrumentMode()?tr("正在后台测量当前乐器的强奏输出，并比较混音器音量…"):tr("正在后台测量全曲，包括反复、踏板和效果尾音…"));progress->setValue(0);process.start();updateResult();
 }
 void AudioCalibrationPanel::complete(int code)
 {
     updateResult();
-    if(jobOwner!=owner)return;
+    if(jobOwner!=owner||jobInstrumentId!=(instrumentMode()?instrumentId:-1))return;
     if(cancelled){message->setText(tr("测量已取消。"));return;}
     QFile file(files?files->filePath("result.gain-peak.json"):QString());QVariantMap measured;
     if(file.open(QIODevice::ReadOnly))measured=QJsonDocument::fromJson(file.readAll()).toVariant().toMap();
     if(code||!measured.contains("peak")){message->setText(measured.value("error",tr("测量未完成，请检查音源后重试。退出码：%1").arg(code)).toString());return;}
-    if(!owner||owner->state()!=revision||soundIdentity(owner)!=fingerprint){message->setText(tr("测量期间乐谱或声音设置已改变，请重新测量。"));return;}
-    const auto original=result.value("originalGain");result=measured;result["measuredGain"]=measuredGain;
+    if(!owner||owner->state()!=revision||soundIdentity(owner,!instrumentMode())!=fingerprint){message->setText(tr("测量期间乐谱或声音设置已改变，请重新测量。"));return;}
+    const auto original=result.value("originalGain"),originalVolume=result.value("originalVolume");result=measured;result["measuredGain"]=measuredGain;
+    if(originalVolume.isValid())result["originalVolume"]=originalVolume;
     if(original.isValid())result["originalGain"]=original;saveResult();updateResult();
+}
+
+bool AudioCalibrationPanel::instrumentMode() const {return scope->currentData()=="instrument";}
+QString AudioCalibrationPanel::resultKey() const {return instrumentMode()?QString("audioCalibration/instrument/%1").arg(instrumentId):QString("audioCalibration/result");}
+Channel* AudioCalibrationPanel::instrument() const {
+    if(owner)for(auto& mapping:owner->masterScore()->midiMapping())if(mapping.articulation()->channel()==instrumentId)return mapping.articulation();
+    return nullptr;
+}
+void AudioCalibrationPanel::setInstrument(int channel,const QString& name) {
+    if(instrumentId==channel&&instrumentName==name&&scopeInitialized){updateVolume();if(process.state()==QProcess::NotRunning)updateResult();return;}
+    preview->setChecked(false);if(process.state()!=QProcess::NotRunning){cancelled=true;process.kill();}
+    instrumentId=channel;instrumentName=name;scope->setVisible(channel>=0);
+    if(!scopeInitialized){QSignalBlocker b(scope);scope->setCurrentIndex(DocumentSettings(owner).value("audioCalibration/scope","instrument")=="score"?1:0);scopeInitialized=true;}
+    loadResult();
+}
+void AudioCalibrationPanel::loadResult() {
+    result=owner?DocumentSettings(owner).value(resultKey()).toMap():QVariantMap();
+    revision=owner?owner->state():ScoreContentState();fingerprint=owner&&synti?soundIdentity(owner,!instrumentMode()):QByteArray();
+    {QSignalBlocker b(target);target->setValue(result.value("targetDb",-6.).toDouble());}
+    explanation->setText(instrumentMode()?tr("测量 %1 的当前音色和效果，用强奏和弦检查输出，再调整这件乐器的混音器音量。").arg(instrumentName)
+        :tr("按当前音源和混音测量全曲，调整总输出，为最响处留出余量。"));
+    volumeRow->setVisible(instrumentMode());measure->setText(instrumentMode()?tr("测量乐器"):tr("测量全曲"));
+    preview->setText(instrumentMode()?tr("试听测量乐句"):tr("试听建议"));
+    apply->setToolTip(instrumentMode()?tr("采用建议的乐器音量；一次操作可 Ctrl+Z 撤销，Ctrl+S 随谱保存。"):tr("采用建议总增益，Ctrl+S 随谱保存。"));
+    stop->setToolTip(instrumentMode()?tr("停止测量乐句，恢复当前乐器音量。"):tr("停止乐谱试听，回到已采用的总音量。"));
+    restore->setToolTip(instrumentMode()?tr("恢复这件乐器第一次采用校准前的音量。"):tr("恢复这份谱第一次采用校准前的总音量。"));
+    if(result.contains("soundIdentity"))fingerprint=QByteArray::fromHex(result.value("soundIdentity").toByteArray());
+    updateVolume();updateResult();
+}
+void AudioCalibrationPanel::updateVolume() {
+    const auto c=instrument();volumeRow->setEnabled(c);
+    if(c&&!volumeSlider->isSliderDown()&&!volumeValue->hasFocus()){QSignalBlocker a(volumeSlider),b(volumeValue);volumeSlider->setValue(int(c->volume()));volumeValue->setValue(int(c->volume()));}
+}
+void AudioCalibrationPanel::setVolume(int value) {
+    if(!instrument()||int(instrument()->volume())==value)return;
+    preview->setChecked(false);applyScoreInstrumentVolume(owner,instrumentId,value);revision=owner->state();fingerprint=soundIdentity(owner,!instrumentMode());updateVolume();updateResult();
+}
+void AudioCalibrationPanel::stopProbe() {
+    if(!probeTimer.isActive())return;probeTimer.stop();
+    if(!seq||!owner||seq->score()!=owner)return;
+    for(const auto& event:instrumentProbeEvents(instrumentId))if(event.event.type()==ME_NOTEON&&event.event.velo()==0)seq->sendEvent(event.event);
+    seq->setController(instrumentId,CTRL_SUSTAIN,0);
+    if(auto c=instrument())seq->setController(instrumentId,CTRL_VOLUME,int(c->volume()));
 }
 }

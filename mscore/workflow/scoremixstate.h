@@ -6,6 +6,7 @@ class Score;class MasterSynthesizer;
 void captureScoreMix(Score*);
 void restoreScoreMix(MasterSynthesizer*,Score*);
 void applyScoreMasterGain(Score*,float);
+void applyScoreInstrumentVolume(Score*,int channel,int volume);
 SynthesizerState replaceScoreMix(SynthesizerState,const SynthesizerState&);
 SynthesizerState withMasterGain(SynthesizerState,float);
 }

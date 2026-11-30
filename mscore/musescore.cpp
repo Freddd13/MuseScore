@@ -7539,6 +7539,29 @@ void MuseScore::cmd(QAction* a, const QString& cmd)
             }
       else if (cmd == "print")
             printFile();
+      else if (cmd.startsWith("editor-float-")) {
+            if (!personalFeaturesEnabled() || !cs) return;
+            const auto key = cmd.mid(13);
+            if (key == "reference") {
+                  showReferencePanel(true);
+                  if (auto dock=findChild<QDockWidget*>("kumoPanel/ReferencePlayer_MS3"))
+                        dock->setFloating(!dock->isFloating());
+                  }
+            else {
+                  showPerformanceEditor(true);
+                  if (key == "window") {
+                        if (auto dock=findChild<QDockWidget*>("performanceEditorDock"))
+                              dock->setFloating(!dock->isFloating());
+                        }
+                  else {
+                        const QMap<QString,QString> areas{{"notes","performanceNotesArea"},
+                              {"parameters","performanceParametersArea"},{"workflow","performanceWorkflowPanel"},
+                              {"expression","embeddedExpressionPage"},{"spectrum","transcriptionSpectrumPane"},
+                              {"rhythm","rhythmWritingPane"}};
+                        toggleEditorAreaFloating(performanceEditor(),areas.value(key));
+                        }
+                  }
+            }
       else if (cmd == "repeat")
             setPlayRepeats(a->isChecked());
       else if (cmd == "pan")

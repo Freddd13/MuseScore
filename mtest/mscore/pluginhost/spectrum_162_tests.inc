@@ -26,7 +26,7 @@ void TestPluginHost::spectrumInteraction162()
     choice->setCurrentIndex(0);
     auto display = pane->findChild<QComboBox*>("transcriptionDisplay");
     display->setCurrentIndex(0);
-    editor->findChild<QAction*>("editorArea/float/transcriptionSpectrumPane")->trigger();
+    floatAreaTest175("transcriptionSpectrumPane")->trigger();
     auto dock = main->findChild<QDockWidget*>("kumoEditorArea/transcriptionSpectrumPane");
     QVERIFY(dock);
     QTest::qWait(150);
@@ -255,7 +255,7 @@ void TestPluginHost::spectrumSharedTimeline162()
     QTRY_VERIFY_WITH_TIMEOUT(project->property("playing").toBool(), 10000);
     QTest::keyClick(parameter, Qt::Key_Space);
     QTRY_VERIFY(!project->property("playing").toBool());
-    editor->findChild<QAction*>("editorArea/float/performanceNotesArea")->trigger();
+    floatAreaTest175("performanceNotesArea")->trigger();
     auto dock = main->findChild<QDockWidget*>("kumoEditorArea/performanceNotesArea");
     QVERIFY(dock);
     const auto restore = qScopeGuard([&] {

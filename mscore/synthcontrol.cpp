@@ -1,3 +1,5 @@
+#include "workflow/documentsettings.h"
+#include "workflow/featuregate.h"
 //=============================================================================
 //  MuseScore
 //  Music Composition & Notation
@@ -78,6 +80,9 @@ SynthControl::SynthControl(QWidget* parent)
                   }
             }
       readSettings();
+      connect(documentUiState(),&DocumentUiState::captureRequested,this,[this](Score* score) {
+            if(_score&&score&&_score->masterScore()==score->masterScore())captureDocumentSettings();
+            });
 
       updateGui();
 
@@ -222,7 +227,9 @@ void SynthControl::setMeter(float l, float r, float left_peak, float right_peak)
 //   setScore
 //---------------------------------------------------------
 void SynthControl::setScore(Score* s) {
-      _score = s;
+      if(_score!=s) {
+            captureDocumentSettings();_score=s;restoreDocumentSettings();
+            }
 
       loadButton->setEnabled(true);
       saveButton->setEnabled(true);
@@ -504,6 +511,7 @@ void SynthControl::setDirty()
 
 void SynthControl::writeSettings()
       {
+      captureDocumentSettings();
       QSettings settings;
       settings.beginGroup(objectName());
       settings.setValue("tab", tabWidget->currentIndex());
@@ -544,3 +552,20 @@ void SynthControl::changeEvent(QEvent *event)
 
 }
 
+
+namespace Ms {
+void SynthControl::captureDocumentSettings()
+      {
+      if(!_score||!personalFeaturesEnabled())return;
+      DocumentSettings settings(_score);settings.setValue("synthControl/geometry",saveGeometry());
+      settings.setValue("synthControl/tab",tabWidget->currentIndex());
+      }
+void SynthControl::restoreDocumentSettings()
+      {
+      if(!_score||!personalFeaturesEnabled())return;
+      DocumentSettings settings(_score);
+      const auto geometry=settings.value("synthControl/geometry").toByteArray();
+      if(!geometry.isEmpty())restoreGeometry(geometry);
+      tabWidget->setCurrentIndex(qBound(0,settings.value("synthControl/tab",tabWidget->currentIndex()).toInt(),tabWidget->count()-1));
+      }
+}

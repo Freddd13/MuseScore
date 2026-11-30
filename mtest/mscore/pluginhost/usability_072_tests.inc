@@ -225,7 +225,7 @@ void TestPluginHost::spectrumButtonsAndFirstOpenContent() {
     QVERIFY(pane);
     QVERIFY(!pane->findChild<QComboBox*>("transcriptionTracks")->currentText().isEmpty());
     QVERIFY(!pane->findChild<QComboBox*>("transcriptionClips")->currentText().isEmpty());
-    editor->findChild<QAction*>("editorArea/float/transcriptionSpectrumPane")->trigger();
+    floatAreaTest175("transcriptionSpectrumPane")->trigger();
     auto dock = main->findChild<QDockWidget*>("kumoEditorArea/transcriptionSpectrumPane");
     QVERIFY(dock);
     const auto output = QDir(qEnvironmentVariable("HARMONY_TEST_ARTIFACTS", _settings.path()));
