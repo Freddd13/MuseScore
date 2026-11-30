@@ -44,6 +44,45 @@ class WorkspaceViews : public QObject {
   QString key(const QString &name) const {
     return "personalWorkspaceViews/" + name;
   }
+  QList<QToolBar*> toolbars() const {
+    return window->findChildren<QToolBar*>(QString(), Qt::FindDirectChildrenOnly);
+  }
+  bool primaryToolbar(const QToolBar* toolbar) const {
+    static const QSet<QString> names{"file-operations", "transport-tools", "entry-tools",
+                                    "alternative-operations", "workspaces-tools", "kumoPersonalTools"};
+    return names.contains(toolbar->objectName());
+  }
+  void restoreDefaultToolbars() {
+    for (auto toolbar : toolbars()) {
+      if (!primaryToolbar(toolbar))
+        continue;
+      const bool input = toolbar->objectName() == "entry-tools";
+      toolbar->setVisible(!input || (current != "daw" && current != "engrave"));
+    }
+  }
+  void restoreToolbars() {
+    const auto saved = DocumentSettings().value(key(current + "/toolbars")).toMap();
+    if (!saved.isEmpty()) {
+      for (auto toolbar : toolbars())
+        if (saved.contains(toolbar->objectName()))
+          toolbar->setVisible(saved.value(toolbar->objectName()).toBool());
+      return;
+    }
+    // Legacy layouts can contain every main toolbar as hidden. Repair only
+    // that Arrange state; explicit choices saved above can still hide all.
+    if (current != "arrange")
+      return;
+    bool found = false;
+    for (auto toolbar : toolbars()) {
+      if (!primaryToolbar(toolbar))
+        continue;
+      found = true;
+      if (!toolbar->isHidden())
+        return;
+    }
+    if (found)
+      restoreDefaultToolbars();
+  }
   QAction* toolAction(const QString& name) const {
     auto action=window->findChild<QAction*>(name);
     if(!action&&QStringList{"performance-editor","harmony-assistant","reference-player","arrangement-suggestions"}.contains(name))
@@ -61,6 +100,11 @@ class WorkspaceViews : public QObject {
       saveEditorAreaLayout(editor);
     DocumentSettings settings;
     settings.setValue(key(current + "/layout"), window->saveState(1));
+    QVariantMap toolbarVisibility;
+    for (auto toolbar : toolbars())
+      if (!toolbar->objectName().isEmpty())
+        toolbarVisibility.insert(toolbar->objectName(), !toolbar->isHidden());
+    settings.setValue(key(current + "/toolbars"), toolbarVisibility);
     QVariantMap panelStates;
     QStringList tools;
     const QMap<QString,QString> toolNames{{"performanceEditorDock","performance-editor"},
@@ -241,6 +285,14 @@ public:
     Workspace::addActionAndString(scoreComparison, "kumo-workspace-score");
     connect(scoreComparison, &QAction::triggered, this,
             [this](bool shown) { showScore(shown, true); });
+    auto restore = menu->addAction(tr("恢复当前视图工具栏"));
+    restore->setObjectName("kumo-workspace-restore-toolbars");
+    markPersonalAction(restore);
+    Workspace::addActionAndString(restore, restore->objectName());
+    connect(restore, &QAction::triggered, this, [this] {
+      restoreDefaultToolbars();
+      save();
+    });
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { save(); });
     connect(documentUiState(), &DocumentUiState::captureRequested, this, [this](Score*) { save(); });
     connect(documentUiState(), &DocumentUiState::scoreChanged, this, [this](Score* score) {
@@ -407,6 +459,7 @@ public:
     if (state.isEmpty() && (mode == "daw" || mode == "engrave"))
       if (auto input = window->findChild<QToolBar *>("entry-tools"))
         input->hide();
+    restoreToolbars();
     scoreComparison->setEnabled(mode == "daw");
     {
       QSignalBlocker block(scoreComparison);
