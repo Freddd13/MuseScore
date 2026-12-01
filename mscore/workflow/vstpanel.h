@@ -6,11 +6,23 @@ namespace Ms {
 class Score;
 class Channel;
 class MasterSynthesizer;
+class SynthesizerState;
 void routeVstChannels(MasterSynthesizer *, Score *);
 void prepareVstForScore(MasterSynthesizer *, Score *);
 void addVstPanelAction(QMenu *);
 void showVstPanel(Channel *channel = nullptr);
 void restoreVstForScore(Score *, bool inBackground = false);
+QVariantMap localVstConfiguration(Score *, const QVariantMap &);
+SynthesizerState localSourceState(Score *, const SynthesizerState &);
+class VstLocationsSave {
+  Score* owner = nullptr;
+  QString previous;
+  bool accepted = false;
+public:
+  VstLocationsSave(Score *, const QString& targetFile);
+  ~VstLocationsSave();
+  void accept() { accepted = true; }
+};
 void saveVstEdits(Score *,bool fileSave=false);
 bool hasPendingCfxEdits(Score *);
 bool showPendingCfxSave(Score *);

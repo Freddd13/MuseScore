@@ -96,8 +96,7 @@ AudioCalibrationPanel::AudioCalibrationPanel(QWidget* parent,const QString& prog
     auto row=new QHBoxLayout;row->addWidget(new QLabel(tr("目标峰值"),contents));
     target=new QDoubleSpinBox(contents);target->setObjectName("audioCalibrationTarget");target->setRange(-24,0);target->setDecimals(1);target->setSuffix(" dBFS");target->setValue(-6);
     target->setToolTip(tr("建议 −6 dBFS，便于保留重音和后续调整的余量。"));row->addWidget(target);row->addStretch();body->addLayout(row);
-    auto buttons=new ControlFlowLayout;
-    const auto button=[&](const char* name,const QString& text){auto value=new QToolButton(contents);value->setObjectName(name);value->setText(text);buttons->addWidget(value);return value;};
+    const auto button=[&](const char* name,const QString& text){auto value=new QToolButton(contents);value->setObjectName(name);value->setText(text);value->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);return value;};
     measure=button("audioCalibrationMeasure",tr("测量全曲"));cancel=button("audioCalibrationCancel",tr("取消"));
     preview=button("audioCalibrationPreview",tr("试听建议"));preview->setCheckable(true);
     stop=button("audioCalibrationStop",tr("停止播放"));stop->setIcon(style()->standardIcon(QStyle::SP_MediaStop));
@@ -106,7 +105,17 @@ AudioCalibrationPanel::AudioCalibrationPanel(QWidget* parent,const QString& prog
     stop->setToolTip(tr("停止乐谱试听，回到已采用的总音量。"));
     apply->setToolTip(tr("使用建议的总增益；Ctrl+S 随谱保存，停止播放后可 Ctrl+Z 撤销。"));
     restore->setToolTip(tr("恢复这份谱第一次采用校准前的总音量。"));
-    body->addLayout(buttons);
+    auto measurementRow=new QHBoxLayout;
+    measurementRow->setSpacing(6);
+    measurementAction=new QStackedWidget(contents);
+    measurementAction->setObjectName("audioCalibrationMeasurementAction");
+    measurementAction->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
+    measurementAction->addWidget(measure);measurementAction->addWidget(cancel);
+    measurementRow->addWidget(measurementAction);measurementRow->addWidget(preview);measurementRow->addStretch();
+    body->addLayout(measurementRow);
+    auto resultRow=new QHBoxLayout;resultRow->setSpacing(6);
+    resultRow->addWidget(stop);resultRow->addWidget(apply);resultRow->addWidget(restore);resultRow->addStretch();
+    body->addLayout(resultRow);
     progress=new QProgressBar(contents);progress->setObjectName("audioCalibrationProgress");progress->setRange(0,100);progress->setTextVisible(false);progress->setFixedHeight(4);body->addWidget(progress);
     message=new QLabel(contents);message->setObjectName("audioCalibrationStatus");message->setWordWrap(true);body->addWidget(message);
     layout->addWidget(contents);contents->hide();cancel->hide();progress->hide();
@@ -193,7 +202,7 @@ void AudioCalibrationPanel::updateResult()
 {
     const bool running=process.state()!=QProcess::NotRunning;
     stop->setEnabled(preview->isChecked()||(seq&&seq->isPlaying()));
-    measure->setEnabled(owner&&synti&&!running);cancel->setVisible(running);progress->setVisible(running);
+    measure->setEnabled(owner&&synti&&!running);measurementAction->setCurrentWidget(running?cancel:measure);progress->setVisible(running);
     const bool ready=owner&&synti&&result.contains("peak")&&!running;
     if(instrumentMode()) {
         const auto c=instrument();const bool matched=ready&&soundIdentity(owner,false)==fingerprint&&result.contains("chosenVolume")&&qAbs(result.value("probeTargetDb").toDouble()-target->value())<.01;

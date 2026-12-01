@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "rack.h"
 #include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QMutex>
 #include <QSet>
@@ -14,6 +16,13 @@ namespace Ms {
 namespace VstHost {
 namespace {
 constexpr int Block = 4096, MaxChannels = 256;
+constexpr int ControllerCount = 130;
+bool performanceController(int number) {
+  // Channel mix, bank/RPN setup and pedal release have their own lifecycle.
+  return number>0 && number<120 && number!=6 && number!=7 && number!=10
+      && number!=32 && number!=38 && number!=64 && number!=66 && number!=91 && number!=93
+      && !(number>=96 && number<=101);
+}
 bool isCfx(const QVariantMap& source) {
   const auto plugin = Descriptor::fromValue(source.value("plugin").toMap());
   return plugin.format.startsWith("VST") && plugin.instrument
@@ -70,6 +79,13 @@ std::shared_ptr<DeferredCfx> prepareCfx(const QVariantMap& source, double rate, 
         return;
     }
     const auto descriptor = Descriptor::fromValue(source.value("plugin").toMap());
+    if (!QFileInfo::exists(descriptor.path)) {
+      QMutexLocker lock(&job->mutex);
+      job->error = QObject::tr("%1 的插件文件已移动。\n点“找回插件文件…”选择本机安装的音源，原音色参数会继续保留。\n原位置：%2")
+          .arg(descriptor.name, QDir::toNativeSeparators(descriptor.path));
+      job->done = true;
+      return;
+    }
     auto isolated = createIsolated(descriptor);
     isolated->setRealtimeBlockSize(callbackFrames);
     QString error;
@@ -281,6 +297,9 @@ struct Rack::Impl {
   bool retain = false, nextRetain = false;
   std::array<int, MaxChannels> banks{}, hi{}, lo{};
   std::array<float, MaxChannels> volumes{}, pans{};
+  std::array<std::array<int, ControllerCount>, MaxChannels> controllers;
+  std::map<QString, std::vector<Message>> sessionControllers;
+  bool restoreControllers = false;
   Queue<Message, 8192> queue;
   Delay existingDelay, existingSendDelay;
   int maxLatency = 0;
@@ -292,6 +311,7 @@ struct Rack::Impl {
   explicit Impl(bool value, Rack::InternalFactory internal)
       : offline(value), factory(std::move(internal)) {
     volumes.fill(1);
+    for(auto& channel:controllers)channel.fill(-1);
   }
   Slot *find(int id) const {
     for (const auto &s : slots)
@@ -401,6 +421,18 @@ struct Rack::Impl {
   void messages() {
     for (auto &s : slots)
       s->count = 0;
+    if(restoreControllers) {
+      restoreControllers=false;
+      for(auto& slot:slots)
+        if(std::find(banks.cbegin(),banks.cend(),slot->id)!=banks.cend())add(slot.get(),0xb0,121,0);
+      for(int c=0;c<MaxChannels;++c)if(auto slot=find(banks[c]))
+        for(int number=0;number<ControllerCount;++number)if(controllers[c][number]>=0){
+          const int value=controllers[c][number];
+          if(number<128)add(slot,0xb0,number,value);
+          else if(number==128)add(slot,0xd0,value,0);
+          else add(slot,0xe0,value&127,(value>>7)&127);
+        }
+    }
     Message m;
     while (queue.pop(m)) {
       if (m.type == -1) {
@@ -410,6 +442,10 @@ struct Rack::Impl {
       if (m.channel < 0 || m.channel >= MaxChannels)
         continue;
       const int c = m.channel;
+      if(m.type==0xb0 && m.first==121)controllers[c].fill(-1);
+      else if(m.type==0xb0 && performanceController(m.first))controllers[c][m.first]=m.second;
+      else if((m.type==0xb0&&m.first==131)||m.type==0xd0)controllers[c][128]=m.type==0xd0?m.first:m.second;
+      else if(m.type==0xe0)controllers[c][129]=(m.second<<7)|m.first;
       if (m.type == 0xb0 && m.first == 0) {
         hi[c] = m.second;
         banks[c] = (hi[c] << 7) | lo[c];
@@ -526,6 +562,12 @@ bool Rack::load(const QVariantMap &value, double rate, QStringList *problems, bo
   suspend();
   if (d->rate != rate) { d->stored.clear(); d->commonPianos.clear(); }
   if (d->session != d->nextSession) {
+    d->messages();
+    if(!d->session.isEmpty()) {
+      auto& saved=d->sessionControllers[d->session];saved.clear();
+      for(int c=0;c<MaxChannels;++c)for(int number=0;number<ControllerCount;++number)
+        if(d->controllers[c][number]>=0)saved.push_back({c,0,number,d->controllers[c][number],0});
+    }
     if (!d->retain)
       for(auto it=d->commonPianos.begin();it!=d->commonPianos.end();)
         if(it->second->config.contains("scorePianoSession") && it->second->config.value("scorePianoSession").toString()==d->session)
@@ -542,6 +584,10 @@ bool Rack::load(const QVariantMap &value, double rate, QStringList *problems, bo
       if (!previous.slots.empty() || !previous.master.empty()) d->stored[d->session]=std::move(previous);
     } else { d->slots.clear(); d->master.clear(); }
     d->session=d->nextSession; d->sessionLabel=d->nextLabel; d->retain=d->nextRetain;
+    for(auto& channel:d->controllers)channel.fill(-1);
+    const auto controls=d->sessionControllers.find(d->session);
+    if(controls!=d->sessionControllers.end())for(const auto& value:controls->second)d->controllers[value.channel][value.first]=value.second;
+    d->restoreControllers=false;
     d->banks.fill(0); d->hi.fill(0); d->lo.fill(0); d->volumes.fill(1); d->pans.fill(0);
     auto previous=d->stored.find(d->session);
     if (previous!=d->stored.end()) {
@@ -714,6 +760,7 @@ void Rack::selectSession(const QString& id,const QString& label,bool retain) {
   if (d->session==id) { d->retain=d->nextRetain; d->sessionLabel=label; }
 }
 void Rack::releaseSession(const QString& id) {
+  d->sessionControllers.erase(id);
   d->stored.erase(id);
   for (auto it=d->commonPianos.begin();it!=d->commonPianos.end();)
     if(it->second->config.contains("scorePianoSession") && it->second->config.value("scorePianoSession").toString()==id)
@@ -935,6 +982,7 @@ void Rack::bindChannels(const QVector<int> &banks) {
     if (auto s = d->find(banks[i]))
       s->enabled = true;
   }
+  d->restoreControllers=true;
   d->recalculate();
   resume();
 }

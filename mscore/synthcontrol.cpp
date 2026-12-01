@@ -1,4 +1,5 @@
 #include "workflow/documentsettings.h"
+#include "workflow/vstpanel.h"
 #include "workflow/featuregate.h"
 //=============================================================================
 //  MuseScore
@@ -349,7 +350,7 @@ void SynthControl::loadButtonClicked()
       {
       if (!_score)
             return;
-      synti->setState(_score->synthesizerState());
+      synti->setState(localSourceState(_score,_score->synthesizerState()));
       updateGui();
       loadButton->setEnabled(false);
       saveButton->setEnabled(false);

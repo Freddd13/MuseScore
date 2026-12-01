@@ -7,7 +7,7 @@
 #include <QTimer>
 #include <memory>
 #include "libmscore/score.h"
-class QDoubleSpinBox;class QToolButton;class QLabel;class QProgressBar;class QTemporaryDir;class QComboBox;class QSlider;class QSpinBox;
+class QDoubleSpinBox;class QToolButton;class QLabel;class QProgressBar;class QTemporaryDir;class QComboBox;class QSlider;class QSpinBox;class QStackedWidget;
 namespace Ms {
 class Score;
 class Channel;
@@ -17,6 +17,7 @@ class AudioCalibrationPanel final : public QWidget {
     QPointer<Score> owner;
     QPointer<Score> jobOwner;
     QToolButton *toggle,*measure,*cancel,*preview,*stop,*apply,*restore;
+    QStackedWidget* measurementAction;
     QDoubleSpinBox* target;
     QLabel* message;QProgressBar* progress;
     QWidget* contents;

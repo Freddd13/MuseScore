@@ -84,7 +84,7 @@ bool MuseScore::saveAudio(Score* score, QIODevice *device, std::function<bool(fl
 
       const SynthesizerState state = useCurrentSynthesizerState ? mscore->synthesizerState() : score->synthesizerState();
       prepareVstForScore(synth,score);
-      const bool setStateOk = synth->setState(state);
+      const bool setStateOk = synth->setState(localSourceState(score,state));
       routeVstChannels(synth,score);
 
       if ((!setStateOk || !synth->hasSoundFontsLoaded()) && !allowNormalization) {
@@ -364,7 +364,7 @@ bool MuseScore::saveAudio(Score* score, const QString& name)
       int sampleRate = preferences.getInt(PREF_EXPORT_AUDIO_SAMPLERATE);
       synth->setSampleRate(sampleRate);
       prepareVstForScore(synth,score);
-      bool r = synth->setState(score->synthesizerState());
+      bool r = synth->setState(localSourceState(score,score->synthesizerState()));
       routeVstChannels(synth,score);
       if (!r)
             synth->init();

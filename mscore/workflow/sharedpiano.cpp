@@ -213,7 +213,7 @@ void captureCommonPianoEdits(Score* score,int preferredSlot) {
   }
   if (found.isEmpty()) return;
   const auto next=instance(found);
-  if (!sameInstance(next,settings["instance"].toMap())) {
+  if (!sameInstance(next,localVstConfiguration(score,settings["instance"].toMap()))) {
     settings["instance"] = next;
     auto master = score->masterScore();
     master->startCmd();
@@ -225,7 +225,7 @@ void captureCommonPianoEdits(Score* score,int preferredSlot) {
 }
 void prepareCommonPianos(MasterSynthesizer* master,Score* score,bool refresh) {
   auto source=engine(master);if (!source) return;
-  const auto settings=pianoSettingsForScore(score);QVariantList instances;QVector<int> banks(256,0);QSet<int> suppress,used;
+  const auto settings=localVstConfiguration(score,pianoSettingsForScore(score));QVariantList instances;QVector<int> banks(256,0);QSet<int> suppress,used;
   const bool own=settings["scope"].toString()=="score";
   const bool enabled=personalFeaturesEnabled() && settings["enabled"].toBool() && score;
   if (enabled) {

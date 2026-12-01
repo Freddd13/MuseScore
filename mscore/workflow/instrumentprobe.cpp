@@ -43,7 +43,7 @@ bool writeInstrumentProbe(Score* score,const QString& output,int channelId,doubl
     std::unique_ptr<MasterSynthesizer> synth(synthesizerFactory(true));
     synth->init();constexpr int rate=44100;synth->setSampleRate(rate);
     prepareVstForScore(synth.get(),score);
-    if(!synth->setState(master->synthesizerState())) {
+    if(!synth->setState(localSourceState(score,master->synthesizerState()))) {
         result["error"]=QObject::tr("音源或效果尚未准备好，请检查后重新测量。");return write();
     }
     routeVstChannels(synth.get(),score);

@@ -8384,7 +8384,7 @@ bool MuseScore::saveMp3(Score* score, QIODevice* device, bool& wasCanceled)
 
       const SynthesizerState state = useCurrentSynthesizerState ? mscore->synthesizerState() : score->synthesizerState();
       prepareVstForScore(synth,score);
-      const bool setStateOk = synth->setState(state);
+      const bool setStateOk = synth->setState(localSourceState(score,state));
       routeVstChannels(synth,score);
 
       if (!setStateOk || !synth->hasSoundFontsLoaded()) {

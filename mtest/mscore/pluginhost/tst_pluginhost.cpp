@@ -184,6 +184,10 @@ class TestPluginHost : public QObject {
       void referenceSpaceRelease176();
       void cfxCallbackBlocks176();
       void cfxEditingKeepsSource177();
+      void sourcePanelLayout178();
+      void sourceLocations178();
+      void sourceRelink178();
+      void cfxControllerReturn178();
       void panelsPlaybackRecovery176();
       void savedPianoChoice176();
       void referencePanelsAfterPlayback120();
@@ -1679,5 +1683,6 @@ class TestPluginHost : public QObject {
 #include "workflow_175_tests.inc"
 #include "playback_176_tests.inc"
 #include "cfx_editing_177_tests.inc"
+#include "source_panel_178_tests.inc"
 QTEST_MAIN(TestPluginHost)
 #include "tst_pluginhost.moc"

@@ -5,6 +5,7 @@
 #include "vstpresets.h"
 #include "audiocalibration.h"
 #include "sharedpiano.h"
+#include "libmscore/synthesizerstate.h"
 #ifdef KUMO_VST_HOST
 #include "audio/midi/midipatch.h"
 #include "audio/midi/msynthesizer.h"
@@ -100,10 +101,13 @@ class ChangeVstState final : public UndoCommand {
       }
       restoreVstForScore(score,true);
       if (auto engine = backend()) {
-        if (!score->synthesizerState().group("KumoVST").empty() &&
-            engine->problems().isEmpty())
-          score->setSynthesizerState(withConfiguration(
-              score->synthesizerState(), engine->configuration(false)));
+        const auto group=score->synthesizerState().group("KumoVST");
+        if (!group.empty() && engine->problems().isEmpty()) {
+          const auto saved=QJsonDocument::fromJson(group.front().data.toUtf8()).toVariant().toMap();
+          const auto running=engine->configuration(false);
+          if(!VstHost::sameConfiguration(localVstConfiguration(score,saved),running))
+            score->setSynthesizerState(withConfiguration(score->synthesizerState(),running));
+        }
       }
       if (seq) {
         seq->initInstruments();
@@ -187,13 +191,96 @@ void flushRetiredCfxState(Score* owner) {
 QString identity(const QVariantMap &d) {
   return d["path"].toString() + "|" + d["uid"].toString();
 }
+bool samePlugin(const QVariantMap& a,const QVariantMap& b) {
+  return !a.value("uid").toString().isEmpty()
+      && a.value("format")==b.value("format") && a.value("uid")==b.value("uid")
+      && a.value("instrument")==b.value("instrument")
+      && (a.value("vendor").toString().isEmpty() || b.value("vendor").toString().isEmpty()
+          || a.value("vendor").toString().compare(b.value("vendor").toString(),Qt::CaseInsensitive)==0);
+}
+QString relativeSourceFile(const QString& original,const QDir& base,const QVariantList& locations) {
+  for (const auto& entry:locations) {
+    const auto row=entry.toMap();
+    const auto relative=row.value("relativePath").toString();
+    if(row.value("path").toString()!=original)continue;
+    if(!relative.isEmpty()) {
+      const auto candidate=QDir::cleanPath(base.absoluteFilePath(relative));
+      if(QFileInfo::exists(candidate))return candidate;
+    }
+    const auto absolute=row.value("absolutePath").toString();
+    if(!absolute.isEmpty() && QFileInfo::exists(absolute))return absolute;
+  }
+  return {};
+}
+QVariantMap locateConfiguration(QVariantMap value,const QDir& base,const QVariantList& catalog,const QVariantList& locations) {
+  if (value.contains("plugin")) {
+    auto plugin=value.value("plugin").toMap();
+    const auto original=plugin.value("path").toString();
+    if(plugin.value("format")=="SF2") {
+      QStringList paths;
+      for(const auto& path:original.split('\n',Qt::SkipEmptyParts)) {
+        const auto resolved=relativeSourceFile(path,base,locations);
+        paths.append(resolved.isEmpty()?path:resolved);
+      }
+      plugin["path"]=paths.join('\n');
+    } else {
+      // Metadata retains the original path, so two installations of one
+      // plugin keep their own relative location and saved preset.
+      auto found=relativeSourceFile(original,base,locations);
+      if(found.isEmpty() && !QFileInfo::exists(original)) {
+        QSet<QString> candidates;
+        for(const auto& entry:catalog) {
+          const auto registered=entry.toMap();
+          if(samePlugin(plugin,registered) && QFileInfo::exists(registered.value("path").toString()))
+            candidates.insert(registered.value("path").toString());
+        }
+        if(candidates.size()==1)found=*candidates.cbegin();
+      }
+      if(!found.isEmpty())plugin["path"]=found;
+    }
+    value["plugin"]=plugin;
+  }
+  for(const auto& key:{"source","instance","commonPianoSnapshot"})
+    if(value.contains(key))value[key]=locateConfiguration(value.value(key).toMap(),base,catalog,locations);
+  for(const auto& key:{"slots","effects","masterEffects"})if(value.contains(key)){
+    auto rows=value.value(key).toList();for(auto& row:rows)row=locateConfiguration(row.toMap(),base,catalog,locations);value[key]=rows;
+  }
+  return value;
+}
+class SourceStatus final:public QWidget {
+  QLabel* summary;
+  QToolButton* toggle;
+  QPlainTextEdit* details;
+  QString currentText;
+  bool initialized=false;
+public:
+  explicit SourceStatus(QWidget* parent):QWidget(parent){
+    setObjectName("kumoVstStatus");auto layout=new QVBoxLayout(this);layout->setContentsMargins(0,0,0,0);layout->setSpacing(4);
+    summary=new QLabel(this);summary->setObjectName("kumoVstStatusSummary");summary->setTextFormat(Qt::PlainText);summary->setWordWrap(true);layout->addWidget(summary);
+    toggle=new QToolButton(this);toggle->setObjectName("kumoVstStatusDetailsToggle");toggle->setText(tr("详细原因与文件位置"));toggle->setCheckable(true);toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);toggle->setArrowType(Qt::RightArrow);layout->addWidget(toggle,0,Qt::AlignLeft);
+    details=new QPlainTextEdit(this);details->setObjectName("kumoVstStatusDetails");details->setReadOnly(true);details->setLineWrapMode(QPlainTextEdit::WidgetWidth);details->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);details->setFixedHeight(fontMetrics().lineSpacing()*6+12);layout->addWidget(details);details->hide();
+    connect(toggle,&QToolButton::toggled,this,[this](bool shown){details->setVisible(shown);toggle->setArrowType(shown?Qt::DownArrow:Qt::RightArrow);updateGeometry();});
+  }
+  void setText(const QString& text){
+    // Keep a selected file path and the details scroll position while the
+    // panel checks for a background source becoming ready.
+    if(initialized && currentText==text)return;
+    currentText=text;initialized=true;
+    const bool detailed=text.contains('\n') || text.contains(QRegularExpression("[A-Za-z]:[/\\\\]"));
+    QString heading=text;
+    if(detailed){int end=text.indexOf('\n');for(const auto mark:{QString("。"),QString("：")}){const int at=text.indexOf(mark);if(at>=0&&(end<0||at<end))end=at+mark.size();}if(end>0)heading=text.left(end);}
+    summary->setText(heading);details->setPlainText(text);toggle->setVisible(detailed);
+    details->setVisible(detailed&&toggle->isChecked());setVisible(!text.isEmpty());updateGeometry();
+  }
+};
 class Panel final : public QDockWidget {
   QComboBox *parts, *catalog, *effectTarget, *sourceMode;
   QWidget *sourceModeBox;
   AudioCalibrationPanel* calibration=nullptr;
   QListWidget *chain;
   QStackedWidget *chainArea;
-  QLabel *state, *current, *chainHint;
+  SourceStatus* state;
+  QLabel *current, *chainHint;
   QPushButton *scan, *forget, *choose, *removeSource, *restoreSource, *openSource, *addEffect,
       *removeEffect, *up, *down, *openEffect, *loadPreset, *savePreset, *effectLoadPreset,
       *effectSavePreset;
@@ -201,7 +288,7 @@ class Panel final : public QDockWidget {
   QLineEdit *commonName;
   QPushButton *adoptCommon;
   QLabel *commonState;
-  QPushButton *releaseInactive, *retrySource;
+  QPushButton *releaseInactive, *retrySource, *locateSource;
   QLabel *retainedState;
   QProcess scanner;
   QTimer watch;
@@ -214,6 +301,10 @@ class Panel final : public QDockWidget {
   quint64 lastCommonRevision = 0;
   QVariantMap removedCommon;
   QString lastProblems, lastPatch;
+  QPointer<Score> locateOwner;
+  int locateSlot=0;
+  QVariantMap locateExpected;
+  bool sourceStatus=false;
   bool syncChannels() {
     QList<Channel *> next;
     QStringList labels;
@@ -393,6 +484,10 @@ class Panel final : public QDockWidget {
         tr("VST 插件 (*.vst3 *.dll)"));
     if (path.isEmpty())
       return;
+    locateOwner.clear();locateSlot=0;locateExpected.clear();
+    scanPath(path);
+  }
+  void scanPath(const QString& path) {
     DocumentSettings().setValue("kumo/vst/lastFolder", QFileInfo(path).absolutePath());
     scan->setEnabled(false);
     state->setText(tr("正在扫描 %1…").arg(QFileInfo(path).fileName()));
@@ -407,6 +502,15 @@ class Panel final : public QDockWidget {
             tr("扫描耗时超过一分钟，已停止。可从插件提供的管理程序检查安装。"));
       }
     });
+  }
+  void findSourceFile() {
+    if(!score || !selectedSlot() || scanner.state()!=QProcess::NotRunning)return;
+    const auto expected=unit(selectedSlot(),-1).value("plugin").toMap();
+    auto folder=DocumentSettings().value("kumo/vst/lastFolder").toString();
+    for(const auto& value:known)if(samePlugin(expected,value.toMap())&&QFileInfo::exists(value.toMap().value("path").toString())){folder=value.toMap().value("path").toString();break;}
+    const auto path=QFileDialog::getOpenFileName(this,tr("找回 %1 的插件文件").arg(expected.value("name").toString()),folder,tr("VST 插件 (*.vst3 *.dll)"));
+    if(path.isEmpty())return;
+    locateOwner=score;locateSlot=selectedSlot();locateExpected=expected;scanPath(path);
   }
   VstHost::Plugin *parameterTarget(int slot, int effect, const QString &key,
                                    const QString &pluginId) {
@@ -687,6 +791,8 @@ class Panel final : public QDockWidget {
                        picked()["instrument"].toBool());
     retrySource->setVisible((externalSource || sharedDesired) && !loaded && !preparing);
     retrySource->setEnabled(!seq || !seq->isPlaying());
+    locateSource->setVisible(externalSource || (!descriptor.isEmpty() && !loaded));
+    locateSource->setEnabled((!seq || !seq->isPlaying()) && scanner.state()==QProcess::NotRunning);
     sourceModeBox->setVisible(externalSource);
     sourceMode->setEnabled(loaded && externalSource);
     sourceMode->setToolTip(automaticCfx ? tr("选项随谱保存。CFX 从乐谱自动载入时使用独立进程。") : QString());
@@ -733,10 +839,15 @@ class Panel final : public QDockWidget {
     up->setEnabled(chain->currentRow() > 0);
     down->setEnabled(chain->currentRow() >= 0 &&
                      chain->currentRow() < chain->count() - 1);
-    if (preparing)
+    if (preparing) {
       state->setText(tr("正在载入音源。可先使用内置 SF2；就绪后在停播时切换。"));
-    else if (engine && !engine->problems().isEmpty())
+      sourceStatus=true;
+    } else if (engine && !engine->problems().isEmpty()) {
       state->setText(engine->problems().join('\n'));
+      sourceStatus=true;
+    } else if(sourceStatus) {
+      state->setText(tr("音源已就绪。"));sourceStatus=false;
+    }
     lastPatch = displayedPatch;
     updating = false;
     refreshVstParameterWindows();
@@ -776,6 +887,7 @@ public:
     scroll->setWidget(body);
     setWidget(scroll);
     auto layout = new QVBoxLayout(body);
+    layout->setSizeConstraint(QLayout::SetMinimumSize);
     layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(6);
     auto row = new QHBoxLayout;
@@ -895,7 +1007,7 @@ public:
     auto retentionRow=new ControlFlowLayout;
     releaseInactive=new QPushButton(tr("释放闲置音源"),body);
     releaseInactive->setObjectName("kumoVstReleaseInactive"); setComponentToolIcon(releaseInactive,"close");
-    retainedState=new QLabel(body); retainedState->setObjectName("kumoVstRetainedState");
+    retainedState=new QLabel(body); retainedState->setObjectName("kumoVstRetainedState");retainedState->setWordWrap(true);retainedState->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Minimum);
     retentionRow->addWidget(releaseInactive); retentionRow->addWidget(retainedState); commonLayout->addLayout(retentionRow);
     connect(retainSources,&QCheckBox::toggled,this,[this](bool enabled) {
       DocumentSettings().setValue("kumo/vst/retainOpenScores",enabled); selectSourceSession(score);
@@ -1001,15 +1113,14 @@ public:
             [this] { preset(false, targetSlot(), chain->currentRow()); });
     connect(effectSavePreset, &QPushButton::clicked, this,
             [this] { preset(true, targetSlot(), chain->currentRow()); });
-    state = new QLabel(tr("添加已安装的 VST3 或 x64 VST2 文件，再选择音源。"),
-                       body);
-    state->setWordWrap(true);
-    state->setMinimumHeight(fontMetrics().lineSpacing() * 3);
-    state->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    layout->addWidget(state);
+    state = new SourceStatus(sourceGroup);
+    state->setText(QString());sourceLayout->insertWidget(1,state);
     retrySource = new QPushButton(tr("重新载入音源"), body);
     retrySource->setObjectName("kumoVstRetrySource");
-    layout->addWidget(retrySource, 0, Qt::AlignLeft);
+    locateSource=new QPushButton(tr("找回插件文件…"),sourceGroup);
+    locateSource->setObjectName("kumoVstLocateSource");setComponentToolIcon(locateSource,"open");
+    auto recovery=new QHBoxLayout;recovery->addWidget(locateSource);recovery->addWidget(retrySource);recovery->addStretch();sourceLayout->insertLayout(2,recovery);
+    connect(locateSource,&QPushButton::clicked,this,[this]{findSourceFile();});
     connect(retrySource, &QPushButton::clicked, this, [this] {
       if (!seq || !seq->isPlaying()) {
         restoreVstForScore(score, true);
@@ -1051,6 +1162,16 @@ public:
               known.append(d);
           }
           saveCatalog();
+          if(locateOwner) {
+            const auto owner=locateOwner;const auto slot=locateSlot;const auto expected=locateExpected;
+            locateOwner.clear();locateExpected.clear();locateSlot=0;
+            if(score!=owner || selectedSlot()!=slot || unit(slot,-1).value("plugin").toMap()!=expected){state->setText(tr("插件已加入本机列表。返回原乐器后可以继续找回音源。"));return;}
+            for(const auto& value:result["plugins"].toList())if(samePlugin(expected,value.toMap())){
+              const auto replacement=value.toMap();editUnit(slot,-1,[&](QVariantMap& source){source["plugin"]=replacement;});
+              state->setText(tr("已找回 %1，原音色参数继续保留。保存乐谱后记住新的文件位置。").arg(replacement.value("name").toString()));return;
+            }
+            state->setText(tr("所选文件与谱中的 %1 不同。请继续选择这件音源的插件文件。").arg(expected.value("name").toString()));return;
+          }
           state->setText(tr("扫描完成，选择列表中的插件即可使用。"));
           refresh();
         });
@@ -1354,6 +1475,51 @@ public:
 };
 QPointer<Panel> panel;
 } // namespace
+QVariantMap localVstConfiguration(Score* score,const QVariantMap& value) {
+  const auto saved=score?QJsonDocument::fromJson(score->masterScore()->metaTag("kumo.sourceLocations").toUtf8()).toVariant().toMap():QVariantMap();
+  const auto catalog=QJsonDocument::fromJson(QSettings().value("kumo/vst/catalog").toByteArray()).toVariant().toList();
+  return locateConfiguration(value,QDir(score?score->masterScore()->fileInfo()->absolutePath():QDir::currentPath()),catalog,saved.value("files").toList());
+}
+SynthesizerState localSourceState(Score* score,const SynthesizerState& saved) {
+  auto local=saved;
+  for(auto& group:local)for(auto& entry:group)if(entry.id==0) {
+    if(group.name()=="KumoVST") {
+      const auto config=QJsonDocument::fromJson(entry.data.toUtf8()).toVariant().toMap();
+      entry.data=QString::fromUtf8(QJsonDocument::fromVariant(localVstConfiguration(score,config)).toJson(QJsonDocument::Compact));
+    } else if(group.name()=="Fluid") {
+      const QVariantMap plugin{{"format","SF2"},{"path",entry.data}};
+      entry.data=localVstConfiguration(score,{{"plugin",plugin}}).value("plugin").toMap().value("path").toString();
+    }
+  }
+  return local;
+}
+VstLocationsSave::VstLocationsSave(Score* score,const QString& targetFile) {
+  if(!score || !personalFeaturesEnabled() || targetFile.isEmpty())return;
+  owner=score->masterScore();previous=owner->metaTag("kumo.sourceLocations");
+  const QDir base(QFileInfo(targetFile).absolutePath());QVariantList files;QSet<QString> seen;
+  std::function<void(const QVariantMap&)> collect=[&](const QVariantMap& value){
+    if(value.contains("plugin")){
+      const auto plugin=value.value("plugin").toMap();
+      const auto resolved=localVstConfiguration(owner,{{"plugin",plugin}}).value("plugin").toMap();
+      const auto originalPaths=plugin.value("path").toString().split('\n',Qt::SkipEmptyParts);
+      const auto localPaths=resolved.value("path").toString().split('\n',Qt::SkipEmptyParts);
+      for(int i=0;i<originalPaths.size();++i){
+        const auto path=originalPaths[i],local=localPaths.value(i,path);
+        const auto key=plugin.value("format").toString()+"|"+plugin.value("uid").toString()+"|"+path;if(seen.contains(key))continue;seen.insert(key);
+        auto file=plugin;file["path"]=path;file["absolutePath"]=local;file["fileName"]=QFileInfo(local).fileName();
+        const auto relative=base.relativeFilePath(local);if(!QDir::isAbsolutePath(relative))file["relativePath"]=relative;
+        files.append(file);
+      }
+    }
+    for(const auto& key:{"source","instance","commonPianoSnapshot"})if(value.contains(key))collect(value.value(key).toMap());
+    for(const auto& key:{"slots","effects","masterEffects"})for(const auto& row:value.value(key).toList())collect(row.toMap());
+  };
+  for(const auto& item:owner->synthesizerState().group("KumoVST"))if(item.id==0)collect(QJsonDocument::fromJson(item.data.toUtf8()).toVariant().toMap());
+  for(const auto& item:owner->synthesizerState().group("Fluid"))
+    if(item.id==0 && QDir::isAbsolutePath(item.data))collect({{"plugin",QVariantMap{{"format","SF2"},{"path",item.data}}}});
+  owner->metaTags().insert("kumo.sourceLocations",QString::fromUtf8(QJsonDocument::fromVariant(QVariantMap{{"version",1},{"files",files}}).toJson(QJsonDocument::Compact)));
+}
+VstLocationsSave::~VstLocationsSave(){if(owner&&!accepted){if(previous.isEmpty())owner->metaTags().remove("kumo.sourceLocations");else owner->metaTags().insert("kumo.sourceLocations",previous);}}
 void prepareVstForScore(MasterSynthesizer* master,Score* score) {
   prepareCommonPianos(master,score,false);
 }
@@ -1396,9 +1562,11 @@ void restoreVstForScore(Score *score, bool inBackground) {
   if (auto engine = backend()) {
     selectSourceSession(score);
     prepareCommonPianos(synti,score,false);
-    if (score)
-      engine->setScoreState(
-          score->masterScore()->synthesizerState().group("KumoVST"), inBackground);
+    if (score) {
+      const auto group=score->masterScore()->synthesizerState().group("KumoVST");
+      QVariantMap config;for(const auto& entry:group)if(entry.id==0)config=QJsonDocument::fromJson(entry.data.toUtf8()).toVariant().toMap();
+      engine->setConfiguration(localVstConfiguration(score,config),inBackground);
+    }
     else
       engine->clearState();
     routeVstChannels(synti, score);
@@ -1554,7 +1722,7 @@ void saveVstEdits(Score *score,bool fileSave) {
   const auto value = backend()->configuration(true, true);
   const auto group = score->masterScore()->synthesizerState().group("KumoVST");
   if (!value.isEmpty() && (group.empty() || !VstHost::sameConfiguration(value,
-      QJsonDocument::fromJson(group.front().data.toUtf8()).toVariant().toMap()))) {
+      localVstConfiguration(score,QJsonDocument::fromJson(group.front().data.toUtf8()).toVariant().toMap())))) {
     auto state = score->masterScore()->synthesizerState();
     if (state.isDefault())
       state = synti->state();
@@ -1696,6 +1864,10 @@ namespace Ms {
 void addVstPanelAction(QMenu *) {}
 void showVstPanel(Channel *) {}
 void restoreVstForScore(Score *, bool) {}
+QVariantMap localVstConfiguration(Score *,const QVariantMap& value){return value;}
+SynthesizerState localSourceState(Score *,const SynthesizerState& value){return value;}
+VstLocationsSave::VstLocationsSave(Score*,const QString&){}
+VstLocationsSave::~VstLocationsSave(){}
 void saveVstEdits(Score *,bool) {}
 bool hasPendingCfxEdits(Score *) { return false; }
 bool showPendingCfxSave(Score *) { return false; }

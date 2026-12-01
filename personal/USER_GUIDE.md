@@ -1,8 +1,8 @@
 # MuseScore Evolution 个人功能说明
 
-**Kumo branch / Freddd13 · 0.175.0**
+**Kumo branch / Freddd13 · 0.176.0**
 
-本轮修复 CFX 在改音、撤销、缩放后反复准备的问题，操作见[改音与连续播放](docs/ROUND_175_GUIDE.md)。停播后的面板及音色恢复见[上一轮说明](docs/ROUND_174_GUIDE.md)，频谱、表达及音量校准见[完整操作](docs/ROUND_173_GUIDE.md)。下表可继续查找其它功能。
+本轮修复切谱后钢琴声音变化，补齐音源文件的跨电脑查找，并整理载入失败和音量校准界面。见[切谱、找回音源和搬工程](docs/ROUND_176_GUIDE.md)。上一轮的[CFX 连续编辑修复](docs/ROUND_175_GUIDE.md)继续保留。下表可查找其它功能。
 
 在软件里打开“帮助 → 个人功能说明”，可按下面表格查到操作。Ctrl+F 查找关键词，导航栏可以返回刚读过的章节。
 

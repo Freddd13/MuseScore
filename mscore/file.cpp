@@ -582,6 +582,7 @@ bool MuseScore::saveFile(MasterScore* score)
       const auto edits = PerformanceEditor::prepareScoreSave(score);
       bool saved = false;
       {
+      VstLocationsSave sourceLocations(score, targetFile);
 #ifdef SCRIPT_INTERFACE
       ReferenceScoreSave referenceSave(score, targetFile);
 #endif
@@ -589,6 +590,7 @@ bool MuseScore::saveFile(MasterScore* score)
       if (firstSave)
             score->fileInfo()->setFile(targetFile);
       saved = score->saveFile(preferences.getBool(PREF_APP_BACKUP_GENERATE_BACKUP));
+      if (saved) sourceLocations.accept();
 #ifdef SCRIPT_INTERFACE
       if (saved)
             referenceSave.accept();
@@ -1951,6 +1953,7 @@ bool MuseScore::saveAs(Score* cs_, bool saveCopy, const QString& path, const QSt
             // save as mscore *.msc[xz] file
             QFileInfo fi(fn);
             const auto edits = PerformanceEditor::prepareScoreSave(cs_);
+            VstLocationsSave sourceLocations(cs_, fn);
 #ifdef SCRIPT_INTERFACE
             ReferenceScoreSave referenceSave(cs_, fn);
 #endif
@@ -2000,6 +2003,7 @@ bool MuseScore::saveAs(Score* cs_, bool saveCopy, const QString& path, const QSt
             *cs_->masterScore()->fileInfo() = originalScoreFileInfo;          // restore original file info
 
             if (rv && !saveCopy) {
+                  if (cs_->isMaster()) sourceLocations.accept();
 #ifdef SCRIPT_INTERFACE
                   if (cs_->isMaster())
                         referenceSave.accept();
