@@ -181,6 +181,10 @@ class TestPluginHost : public QObject {
       void scoreMixCalibration172();
       void spectrumPlaybackAndChords175();
       void instrumentCalibration175();
+      void referenceSpaceRelease176();
+      void cfxCallbackBlocks176();
+      void panelsPlaybackRecovery176();
+      void savedPianoChoice176();
       void referencePanelsAfterPlayback120();
       void resizePanelsAfterPlayback121();
       void personalToolbarIcons121();
@@ -1672,5 +1676,6 @@ class TestPluginHost : public QObject {
 #include "workspace_173_tests.inc"
 #include "input_174_tests.inc"
 #include "workflow_175_tests.inc"
+#include "playback_176_tests.inc"
 QTEST_MAIN(TestPluginHost)
 #include "tst_pluginhost.moc"

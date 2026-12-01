@@ -2689,18 +2689,18 @@ IPlayPanel* MuseScore::playPanelInterface() const
 
 void MuseScore::onFocusWindowChanged(QWindow* w)
       {
-      const QWindow* mscoreWindow = windowHandle();
-
-      if (!QApplication::focusWidget() && _lastFocusWindow
-         && ((!w && _lastFocusWindow != mscoreWindow) || (w == mscoreWindow && _lastFocusWindowIsQQuickView))) {
-            // Switch to temporary window to work around inability to return focus to QML-based windows
-            QWidget* tmpContainer = createWindowContainer(new QWindow, this);
-            tmpContainer->show();
-            tmpContainer->setFocus();
-
-            QTimer::singleShot(0, this, [this, tmpContainer]() {
-                  focusScoreView();
-                  tmpContainer->deleteLater();
+      // Qt Quick focus lives in a QQuickItem, so a null focusWidget() is
+      // normal for the palette/player. Creating a temporary native window
+      // here steals that focus during stop/dock transitions and interferes
+      // with the embedded surfaces. Only return to the score when the main
+      // window really has no focused control, after the transition settles.
+      if (w == windowHandle() && !QApplication::focusWidget() &&
+          !qobject_cast<QQuickItem*>(QGuiApplication::focusObject())) {
+            QTimer::singleShot(0, this, [this] {
+                  if (QGuiApplication::focusWindow() == windowHandle() &&
+                      !QApplication::focusWidget() &&
+                      !qobject_cast<QQuickItem*>(QGuiApplication::focusObject()))
+                        focusScoreView();
                   });
             }
 
@@ -7051,6 +7051,7 @@ void MuseScore::cmd(QAction* a)
       if(cmdn=="arrangement-suggestions"){showSuggestionPanel(a->isChecked());return;}
       if(cmdn=="harmony-assistant"){showHarmonyPanel(a->isChecked());return;}
       if(cmdn=="performance-expression"){showExpressionPanel();return;}
+      if(cmdn=="reference-player"){showReferencePanel(a->isChecked());return;}
 #endif
 
       if (MScore::debugMode)

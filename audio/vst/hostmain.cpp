@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "bridge.h"
+#include "audiothreadpriority.h"
 #include <QApplication>
 #include <QJsonDocument>
 #include <QLocalServer>
@@ -45,10 +46,13 @@ int main(int argc, char **argv) {
     return 3;
   std::unique_ptr<Plugin> plugin;
   std::atomic<bool> audioBusy{false};
+  std::atomic<bool> realtime{true};
   std::mutex pluginMutex;
   std::thread audio([&] {
+    AudioThreadPriority priority;
     while (!InterlockedCompareExchange(&bridge.memory->stop, 0, 0)) {
       WaitForSingleObject(bridge.request, 500);
+      priority.setRealtime(realtime.load(std::memory_order_relaxed));
       if (InterlockedCompareExchange(&bridge.memory->stop, 0, 0))
         break;
       for (;;) {
@@ -135,6 +139,7 @@ int main(int argc, char **argv) {
           std::fflush(stderr);
         }
         if (op == "prepare") {
+          realtime.store(!command["offline"].toBool(), std::memory_order_relaxed);
           if (qEnvironmentVariableIsSet("KUMO_VST_TRACE")) {
             std::fprintf(stderr, "create start\n");
             std::fflush(stderr);

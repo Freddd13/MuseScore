@@ -30,6 +30,7 @@ QVariantMap scoreConfiguration(Score* score) {
 }
 QVariantMap instance(QVariantMap row) {
   row.remove("id"); row.remove("label"); row.remove("commonPiano"); row.remove("available"); row.remove("latency");
+  row.remove("scorePianoSession");
   return row;
 }
 bool sameInstance(const QVariantMap& a,const QVariantMap& b) {
@@ -102,7 +103,48 @@ bool isPianoChannel(Score* score,const Channel* channel) {
   }
   return false;
 }
-bool scoreUsesOwnPiano(Score* score) { return scoreConfiguration(score)["pianoSource"].toString()=="own"; }
+static bool hasLocalPiano(Score* score,const QVariantMap& config) {
+  if (!score) return false;
+  for (const auto& mapping:score->masterScore()->midiMapping()) {
+    const auto channel=mapping.articulation();
+    if (!channel || channel->synti()!="KumoVST" || !isPianoChannel(score,channel)) continue;
+    for (const auto& row:config["slots"].toList())
+      if (row.toMap()["id"].toInt()==channel->bank() && !row.toMap()["source"].toMap()["plugin"].toMap().isEmpty())
+        return true;
+  }
+  return false;
+}
+bool scoreUsesOwnPiano(Score* score) {
+  const auto config=scoreConfiguration(score);
+  const auto choice=config["pianoSource"].toString();
+  if (choice=="common") return false;
+  if (choice=="own" || choice=="saved") return true;
+  if (!score) return false;
+  auto master=score->masterScore();
+  const auto inferred=master->QObject::property("kumoLoadedPianoChoice");
+  if (inferred.isValid()) return inferred.toBool();
+  const bool own=!config["commonPianoSnapshot"].toMap()["instance"].toMap().isEmpty() || hasLocalPiano(score,config);
+  // Infer legacy files once when opened. Saving a copy of the common preset
+  // must not change this score's currently playing source.
+  master->QObject::setProperty("kumoLoadedPianoChoice",own);
+  return own;
+}
+QVariantMap pianoSettingsForScore(Score* score) {
+  if (!scoreUsesOwnPiano(score)) return commonPianoSettings();
+  const auto config=scoreConfiguration(score);
+  if (config["pianoSource"].toString()!="saved" && hasLocalPiano(score,config)) return {};
+  auto saved=config["commonPianoSnapshot"].toMap();
+  if (saved["instance"].toMap().isEmpty()) return {};
+  saved["enabled"]=true; saved["scope"]="score"; return saved;
+}
+QVariantMap applyPianoSettingsForScore(Score* score,const QVariantMap& value) {
+  if (!scoreUsesOwnPiano(score)) return applyCommonPianoSettings(score,value);
+  auto config=scoreConfiguration(score);
+  config["pianoSource"]="saved";config["schema"]=1;
+  config["commonPianoSnapshot"]=QVariantMap{{"schema",1},{"name",value.value("name",QObject::tr("本谱钢琴"))},
+                                           {"instance",instance(value["instance"].toMap())}};
+  return applyVstConfiguration(score,config);
+}
 QString activeCommonPianoName(Score* score,const Channel* channel) {
   auto source=engine(synti);if (!source || !score || !channel || !mscore || !mscore->currentScore() ||
       mscore->currentScore()->masterScore()!=score->masterScore()) return {};
@@ -145,12 +187,14 @@ QVariantMap applyCommonPianoSettings(Score* score,const QVariantMap& value) {
   } else { writeSettings(next); reloadCurrent(); }
   if (synti && !synti->property("kumoCommonPianoError").toString().isEmpty())
     return {{"message",QObject::tr("共用音源未能载入，当前使用本谱音源。%1").arg(synti->property("kumoCommonPianoError").toString())}};
-  return {{"message",value["enabled"].toBool()?QObject::tr("所有乐谱的钢琴已采用共用设置；本谱可单独切回自己的音源。")
+  return {{"message",value["enabled"].toBool()?QObject::tr("已设置默认共用钢琴；保存了专用音色的谱子继续使用本谱设置。")
                                              :QObject::tr("已关闭共用，各谱使用自己的音源。")}};
 }
 QVariantMap setScoreOwnPiano(Score* score,bool own) {
   if (!score) return {{"error",QObject::tr("请先打开乐谱。")}};
-  auto value=scoreConfiguration(score);value["pianoSource"]=own?"own":"common";value["schema"]=1;
+  auto value=scoreConfiguration(score);
+  value["pianoSource"]=own?(hasLocalPiano(score,value)?"own":!value["commonPianoSnapshot"].toMap()["instance"].toMap().isEmpty()?"saved":"own"):"common";
+  value["schema"]=1;
   return applyVstConfiguration(score,value);
 }
 void captureCommonPianoEdits(Score* score,int preferredSlot) {
@@ -181,8 +225,9 @@ void captureCommonPianoEdits(Score* score,int preferredSlot) {
 }
 void prepareCommonPianos(MasterSynthesizer* master,Score* score,bool refresh) {
   auto source=engine(master);if (!source) return;
-  const auto settings=commonPianoSettings();QVariantList instances;QVector<int> banks(256,0);QSet<int> suppress,used;
-  const bool enabled=personalFeaturesEnabled() && settings["enabled"].toBool() && score && !scoreUsesOwnPiano(score);
+  const auto settings=pianoSettingsForScore(score);QVariantList instances;QVector<int> banks(256,0);QSet<int> suppress,used;
+  const bool own=settings["scope"].toString()=="score";
+  const bool enabled=personalFeaturesEnabled() && settings["enabled"].toBool() && score;
   if (enabled) {
     auto config=scoreConfiguration(score);
     for (const auto& row:config["slots"].toList()) used.insert(row.toMap()["id"].toInt());
@@ -193,7 +238,9 @@ void prepareCommonPianos(MasterSynthesizer* master,Score* score,bool refresh) {
         while (used.contains(nextId) && nextId>0) --nextId;
         if (!nextId) break;
         const int ordinal=parts.size()+1;auto row=settings["instance"].toMap();
-        row["id"]=nextId;row["commonPiano"]=QString("piano-%1").arg(ordinal);
+        row["id"]=nextId;
+        row["commonPiano"]=own?QString("saved-%1-piano-%2").arg(quintptr(score->masterScore()),0,16).arg(ordinal):QString("piano-%1").arg(ordinal);
+        if(own)row["scorePianoSession"]=score->masterScore()->QObject::property("kumoVstSessionId");
         row["label"]=QString("%1 %2").arg(settings.value("name",QObject::tr("共用钢琴")).toString()).arg(ordinal);
         instances.append(row);parts.insert(m.part(),nextId);used.insert(nextId--);
       }
@@ -205,7 +252,8 @@ void prepareCommonPianos(MasterSynthesizer* master,Score* score,bool refresh) {
     }
   }
   source->setPianoRouting(instances,banks,suppress,refresh);
-  if (!settings["enabled"].toBool() || !personalFeaturesEnabled()) source->rack().releaseCommonPianos();
+  if (!personalFeaturesEnabled()) source->rack().releaseCommonPianos();
+  else if (!commonPianoSettings()["enabled"].toBool()) source->rack().releaseCommonPianos(false);
 }
 void routeCommonPianos(MasterSynthesizer* master,Score*,QVector<int>& banks) {
   auto source=engine(master);if (!source) return;
@@ -234,6 +282,8 @@ QVariantMap commonPianoSettings(){return {};}
 quint64 commonPianoRevision(){return 0;}
 bool isPianoChannel(Score*,const Channel*){return false;}
 bool scoreUsesOwnPiano(Score*){return false;}
+QVariantMap pianoSettingsForScore(Score*){return {};}
+QVariantMap applyPianoSettingsForScore(Score*,const QVariantMap&){return {};}
 QString activeCommonPianoName(Score*,const Channel*){return {};}
 QVariantMap commonPianoFromCurrent(Score*,const Channel*,bool){return {};}
 QVariantMap applyCommonPianoSettings(Score*,const QVariantMap&){return {};}

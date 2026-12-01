@@ -43,6 +43,7 @@ public:
   void mixMaster(unsigned, float *, float * = nullptr) override;
   void processMaster(unsigned, float *) override;
   void setPlaybackContext(qint64, double, double, bool, int, int) override;
+  void noteAudioCallbackSize(int frames) override { _rack.noteAudioCallbackSize(frames); }
   int processingLatency() const override { return _rack.latency(); }
   qint64 processingTail() const override { return _rack.tail(); }
   void play(const PlayEvent &) override;

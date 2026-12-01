@@ -128,6 +128,5 @@ void showReferencePanel(bool visible){
 }
 void addReferencePanelAction(QMenu* menu){
  auto action=getAction("reference-player");action->setCheckable(true);markPersonalAction(action);menu->addAction(action);
- if(!action->property("referencePanelBound").toBool()){action->setProperty("referencePanelBound",true);QObject::connect(action,&QAction::triggered,qApp,[](bool checked){showReferencePanel(checked);});}
 }
 }

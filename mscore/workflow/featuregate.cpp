@@ -9,6 +9,7 @@
 #include <QMenu>
 #include <QSet>
 #include <QSettings>
+#include <QRegularExpression>
 #include <QToolButton>
 namespace Ms {
 namespace {
@@ -82,6 +83,25 @@ bool personalPlugin(const QString &path) {
       "ArrangementVariants_MS3.qml", "musescore-mcp-websocket.qml"};
   return names.contains(QFileInfo(path).fileName());
 }
+QString bundledPersonalPluginRelativePath(const QString &path) {
+  const QDir root(QDir(mscoreGlobalShare).filePath("plugins"));
+  const auto absolute=QFileInfo(path).absoluteFilePath();
+  const auto relative=root.relativeFilePath(absolute);
+  if (!QDir::isAbsolutePath(relative) && relative!=".." && !relative.startsWith("../"))
+    return relative;
+  // The development installer used versioned sibling directories. Recognize
+  // only our shipped names/folders; user plugin folders remain untouched.
+  const auto normalized=QDir::fromNativeSeparators(absolute);
+  static const QRegularExpression oldInstall(
+      "/msvc\\.install_[^/]+/plugins/(HarmonyAssistant|PerformanceExpression|ReferencePlayer|MuseScoreMCP|ArrangementAssistant|ArrangementVariants)/([^/]+)$",
+      QRegularExpression::CaseInsensitiveOption);
+  const auto match=oldInstall.match(normalized);
+  if (!match.hasMatch() || !personalPlugin(normalized)) return {};
+  const auto folder=match.captured(1), file=match.captured(2);
+  if ((folder=="MuseScoreMCP" && file=="musescore-mcp-websocket.qml") ||
+      file==folder+"_MS3.qml") return folder+"/"+file;
+  return {};
+}
 bool retiredPersonalPlugin(const QString &path) {
   static const QSet<QString> names{
       "HarmonyAssistant_MS3.qml",      "HarmonyAssistant.view.qml",
@@ -92,15 +112,7 @@ bool retiredPersonalPlugin(const QString &path) {
     return false;
   // Retire only the copies shipped with this program. A plugin in the user's
   // own folder may have the same filename and must remain available.
-  const QFileInfo root(QDir(mscoreGlobalShare).filePath("plugins"));
-  const QFileInfo file(path);
-  const QString rootPath = root.canonicalFilePath().isEmpty()
-                               ? root.absoluteFilePath() : root.canonicalFilePath();
-  const QString filePath = file.canonicalFilePath().isEmpty()
-                               ? file.absoluteFilePath() : file.canonicalFilePath();
-  const QString relative = QDir(rootPath).relativeFilePath(filePath);
-  return !QDir::isAbsolutePath(relative) && relative != ".." &&
-         !relative.startsWith("../");
+  return !bundledPersonalPluginRelativePath(path).isEmpty();
 }
 void markPersonalAction(QAction *action) {
   if (!action)

@@ -1,0 +1,276 @@
+// GPL-2.0-or-later. Playback, focus and restored piano failures from real use.
+#include "audio/vst/plugin.h"
+#include "mscore/workflow/sharedpiano.h"
+
+void TestPluginHost::referenceSpaceRelease176()
+{
+    auto main = Ms::mscore;
+    auto score = main->readScore(QString(TESTROOT) + "/mtest/mscore/scoreobserver/piano.mscx");
+    QVERIFY(score);
+    main->setCurrentScoreView(main->appendScore(score));
+    main->resize(1280, 850); main->show();
+    showReferencePanel(true);
+    QmlPlugin* root = nullptr;
+    for (auto window : QGuiApplication::allWindows())
+        if (auto view = qobject_cast<QQuickView*>(window))
+            if (view->source().toString().contains("ReferencePlayer.view.qml"))
+                root = qobject_cast<QmlPlugin*>(view->rootObject());
+    QVERIFY(root);
+    auto quick = root->window(); QVERIFY(quick);
+    root->forceActiveFocus();
+    QTest::keyPress(quick, Qt::Key_Space);
+    QVERIFY(root->property("spaceDown").toBool());
+    // Releasing Space with a modifier used to miss the release entirely.
+    QTest::keyRelease(quick, Qt::Key_Space, Qt::ControlModifier);
+    QVERIFY2(!root->property("spaceDown").toBool(), "松开空格后恢复波形指针");
+    QTest::keyPress(quick, Qt::Key_Space);
+    QVERIFY(root->property("spaceDown").toBool());
+    QLineEdit entry(main); entry.show(); entry.setFocus();
+    QKeyEvent release(QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier);
+    QCoreApplication::sendEvent(&entry, &release);
+    QVERIFY2(!root->property("spaceDown").toBool(), "焦点变化仍结束临时平移");
+    root->forceActiveFocus();
+    QTest::keyPress(quick, Qt::Key_Space);
+    showReferencePanel(false);
+    QCoreApplication::processEvents();
+    QVERIFY(!root->property("spaceDown").toBool());
+    main->closeScore(score);
+}
+
+void TestPluginHost::panelsPlaybackRecovery176()
+{
+    auto main=Ms::mscore;
+    guiScaling=1.;MuseScore::updateUiStyleAndTheme();
+    if(!WorkspacesManager::currentWorkspace()) WorkspacesManager::initCurrentWorkspace();
+    auto score=main->readScore(QString(TESTROOT)+"/mtest/mscore/scoreobserver/piano.mscx");QVERIFY(score);
+    main->setCurrentScoreView(main->appendScore(score));main->resize(1360,900);main->show();
+    std::unique_ptr<MasterSynthesizer> synth(synthesizerFactory());synth->setSampleRate(44100);synth->init();
+    QVERIFY(synth->synthesizer("Fluid")->loadSoundFonts({qEnvironmentVariable("P0_TEST_SOUNDFONT")}));
+    QScopedValueRollback<MasterSynthesizer*> current(Ms::synti,synth.get());
+    QScopedValueRollback<bool> sequencing(noSeq,false);
+    auto sequence=new Seq;Ms::seq=sequence;
+    auto guard=qScopeGuard([&]{workflowContext()->finishPlaybackSession();sequence->stopWait();sequence->synchronizeStoppedGui();sequence->waitForStoppedRendering();sequence->setScoreView(nullptr);delete sequence;Ms::seq=nullptr;});
+    auto driver=new ReferenceCallbackDriver120(sequence);
+    sequence->setDriver(driver);sequence->setMasterSynthesizer(synth.get());QVERIFY(sequence->init());
+    sequence->setScoreView(main->currentScoreView());
+    QObject::connect(sequence,SIGNAL(started()),main,SLOT(seqStarted()));
+    QObject::connect(sequence,SIGNAL(stopped()),main,SLOT(seqStopped()));
+    if(!main->getPaletteWidget()||main->getPaletteWidget()->isHidden())getAction("toggle-palette")->trigger();
+    auto palette=main->getPaletteWidget();QVERIFY(palette);
+    main->resizeDocks({palette},{260},Qt::Horizontal);
+    auto paletteView=const_cast<QQuickView*>(palette->view());QVERIFY(paletteView);
+    main->showPerformanceEditor(true);
+    // Open from the real action while the score is in a state where edit
+    // commands are disabled. Window actions must remain usable.
+    QStringList dialogs;
+    QTimer closeUnexpected;
+    connect(&closeUnexpected,&QTimer::timeout,main,[&]{for(auto widget:QApplication::topLevelWidgets())if(auto dialog=qobject_cast<QMessageBox*>(widget)){dialogs.append(dialog->text());dialog->accept();}});
+    closeUnexpected.start(20);
+    main->changeState(STATE_LOCK);auto action=getAction("reference-player");action->setEnabled(true);action->setChecked(true);main->cmd(action);
+    main->changeState(STATE_NORMAL);closeUnexpected.stop();QVERIFY2(dialogs.isEmpty(),qPrintable(dialogs.join('\n')));
+    QmlPlugin* root=nullptr;
+    for(auto window:QGuiApplication::allWindows())if(auto view=qobject_cast<QQuickView*>(window))if(view->source().toString().contains("ReferencePlayer.view.qml"))root=qobject_cast<QmlPlugin*>(view->rootObject());
+    QVERIFY(root);auto quick=root->window();QVERIFY(quick);
+    auto windowCount=main->findChildren<QWidget*>(QString(),Qt::FindDirectChildrenOnly).size();
+    QVERIFY(QMetaObject::invokeMethod(main,"onFocusWindowChanged",Q_ARG(QWindow*,nullptr)));
+    QCOMPARE(main->findChildren<QWidget*>(QString(),Qt::FindDirectChildrenOnly).size(),windowCount);
+    const auto path=_settings.filePath("panel-stop-176.wav");QFile file(path);QVERIFY(file.open(QIODevice::WriteOnly));
+    constexpr int samples=22050*3;QDataStream data(&file);data.setByteOrder(QDataStream::LittleEndian);
+    data.writeRawData("RIFF",4);data<<quint32(36+samples*2);data.writeRawData("WAVEfmt ",8);
+    data<<quint32(16)<<quint16(1)<<quint16(1)<<quint32(22050)<<quint32(44100)<<quint16(2)<<quint16(16);
+    data.writeRawData("data",4);data<<quint32(samples*2);for(int n=0;n<samples;++n)data<<qint16(0);file.close();
+    QVERIFY(QMetaObject::invokeMethod(root,"openAudio",Q_ARG(QVariant,QUrl::fromLocalFile(path).toString())));
+    auto mediaObject=[&](){auto value=root->property("media");return value.canConvert<QJSValue>()?value.value<QJSValue>().toQObject():value.value<QObject*>();};
+    QTRY_VERIFY_WITH_TIMEOUT(mediaObject()&&mediaObject()->property("duration").toDouble()>2900,10000);
+    root->setProperty("jointVolume",0.);auto project=referenceProject();QVERIFY(project);
+    for(int round=0;round<6;++round){
+        if(round<2){
+            score->setPlayPos(Fraction());getAction("play")->trigger();QTRY_VERIFY(sequence->isPlaying());QTest::qWait(100);
+            getAction("play")->trigger();QTRY_VERIFY(!sequence->isPlaying());
+        } else {
+            root->setProperty("transportTarget",round<4?0:2);root->setProperty("looping",false);
+            QVERIFY(QMetaObject::invokeMethod(root,"seekAudio",Q_ARG(QVariant,0.)));
+            if(round==4){
+                score->selection().setRangeTicks(Fraction(),score->lastMeasure()->endTick(),0,score->nstaves());
+                score->selection().updateSelectedElements();root->setProperty("a",0.);root->setProperty("b",3000.);
+                QVERIFY(QMetaObject::invokeMethod(root,"associate"));
+            }
+            QVERIFY(QMetaObject::invokeMethod(root,"toggleReferencePlayback"));QTRY_VERIFY_WITH_TIMEOUT(project->property("playing").toBool(),10000);
+            if(round>=4)QTRY_VERIFY_WITH_TIMEOUT(sequence->isPlaying(),10000);
+            QTest::qWait(100);
+            if(round==3){
+                root->forceActiveFocus();QTest::keyPress(quick,Qt::Key_Space);
+                QTRY_VERIFY_WITH_TIMEOUT(!project->property("playing").toBool(),6000);
+                QTest::keyRelease(quick,Qt::Key_Space,Qt::ShiftModifier);QVERIFY(!root->property("spaceDown").toBool());
+            }else QVERIFY(QMetaObject::invokeMethod(root,"toggleReferencePlayback"));
+            QTRY_VERIFY_WITH_TIMEOUT(!project->property("playing").toBool(),10000);QTRY_VERIFY(!sequence->isPlaying());
+        }
+        sequence->synchronizeStoppedGui();
+        QVERIFY(palette->isEnabled());QVERIFY(quick->isVisible());
+        root->forceActiveFocus();
+        auto loop=root->findChild<QQuickItem*>("referenceLoop");QVERIFY(loop&&loop->isVisible());
+        const bool old=root->property("looping").toBool();
+        QTest::mouseClick(quick,Qt::LeftButton,Qt::NoModifier,loop->mapToScene(QPointF(loop->width()/2,loop->height()/2)).toPoint());
+        QTRY_COMPARE(root->property("looping").toBool(),!old);
+        QQuickItem* header=nullptr;QList<QQuickItem*> pending{paletteView->rootObject()};
+        while(!pending.isEmpty()){auto item=pending.takeFirst();pending.append(item->childItems());if(QByteArray(item->metaObject()->className()).startsWith("TreePaletteHeader")&&item->isVisible()&&item->width()>40){header=item;break;}}
+        QVERIFY(header);const bool expanded=header->property("expanded").toBool();
+        QTest::mouseClick(paletteView,Qt::LeftButton,Qt::NoModifier,header->mapToScene(QPointF(10,header->height()/2)).toPoint());
+        QTRY_COMPARE(header->property("expanded").toBool(),!expanded);
+        QVERIFY(!QWidget::mouseGrabber());QVERIFY(!QGuiApplication::modalWindow());
+    }
+    const auto folder=QDir(qEnvironmentVariable("HARMONY_TEST_ARTIFACTS"));
+    auto saveFrame=[&](QQuickWindow* window,const QString& name){
+        const auto image=window->grabWindow();if(image.isNull())return false;
+        QSet<QRgb> colors;
+        for(int y=0;y<image.height();y+=3)for(int x=0;x<image.width();x+=3)colors.insert(image.pixel(x,y));
+        return image.save(folder.filePath(name))&&image.width()>=240&&colors.size()>12;
+    };
+    QVERIFY(saveFrame(quick,"reference-after-stops-176.png"));
+    QVERIFY(saveFrame(paletteView,"palette-after-stops-176.png"));
+    sequence->setScoreView(nullptr);main->closeScore(score);
+}
+
+void TestPluginHost::savedPianoChoice176()
+{
+#ifdef KUMO_VST_HOST
+    const auto setting=QSettings().value("kumo/vst/commonPiano");
+    auto restore=qScopeGuard([&]{QSettings().setValue("kumo/vst/commonPiano",setting);});
+    auto main=Ms::mscore;
+    std::unique_ptr<MasterSynthesizer> synth(synthesizerFactory());synth->setSampleRate(44100);synth->init();
+    QScopedValueRollback<MasterSynthesizer*> current(Ms::synti,synth.get());
+    const auto font=qEnvironmentVariable("P0_TEST_SOUNDFONT");
+    QVERIFY(synth->synthesizer("Fluid")->loadSoundFonts({font}));
+    const auto filename=_settings.filePath("saved-piano-176.mscx");
+    auto score=vstScore088(filename);QVERIFY(score);
+    auto engine=static_cast<VstSynth*>(synth->synthesizer("KumoVST"));QVERIFY(engine);
+    auto channel=const_cast<Channel*>(score->midiMapping().front().articulation());QVERIFY(channel);
+    const QVariantMap plugin{{"format","SF2"},{"path",font},{"uid","0:0"},{"name","Saved piano"},{"instrument",true}};
+    QVariantMap local{{"source",QVariantMap{{"plugin",plugin}}}};
+    auto global=local;auto other=plugin;other["uid"]="0:1";other["name"]="Common piano";global["source"]=QVariantMap{{"plugin",other}};
+    QVERIFY(!applyCommonPianoSettings(nullptr,{{"enabled",true},{"name","Common"},{"instance",global}}).contains("error"));
+    QVERIFY(!applyVstConfiguration(score,{{"schema",1},{"pianoSource","saved"},{"commonPianoSnapshot",QVariantMap{{"schema",1},{"name","Saved"},{"instance",local}}}}).contains("error"));
+    QVERIFY(scoreUsesOwnPiano(score));QVERIFY(engine->pianoSlot(channel->channel())>0);
+    QCOMPARE(pianoSettingsForScore(score)["instance"].toMap()["source"].toMap()["plugin"].toMap()["uid"].toString(),QString("0:0"));
+    QVERIFY(!setScoreOwnPiano(score,false).contains("error"));QVERIFY(!scoreUsesOwnPiano(score));
+    QCOMPARE(pianoSettingsForScore(score)["instance"].toMap()["source"].toMap()["plugin"].toMap()["uid"].toString(),QString("0:1"));
+    QVERIFY(!setScoreOwnPiano(score,true).contains("error"));QVERIFY(scoreUsesOwnPiano(score));
+    auto value=pianoSettingsForScore(score);auto edited=value["instance"].toMap();
+    auto localSource=edited["source"].toMap();auto localPlugin=localSource["plugin"].toMap();
+    localPlugin["uid"]="0:2";localSource["plugin"]=localPlugin;edited["source"]=localSource;value["instance"]=edited;
+    QVERIFY(!applyPianoSettingsForScore(score,value).contains("error"));
+    QCOMPARE(pianoSettingsForScore(score)["instance"].toMap()["source"].toMap()["plugin"].toMap()["uid"].toString(),QString("0:2"));
+    QCOMPARE(commonPianoSettings()["instance"].toMap()["source"].toMap()["plugin"].toMap()["uid"].toString(),QString("0:1"));
+    QVERIFY(main->saveFile());
+    main->closeScore(score);score=main->readScore(filename);QVERIFY(score);
+    main->setCurrentScoreView(main->appendScore(score));restoreVstForScore(score);
+    QVERIFY(scoreUsesOwnPiano(score));
+    QCOMPARE(pianoSettingsForScore(score)["instance"].toMap()["source"].toMap()["plugin"].toMap()["uid"].toString(),QString("0:2"));
+    auto localChannel=const_cast<Channel*>(score->midiMapping().front().articulation());
+    QVERIFY(!assignVstInstrument(score,localChannel,plugin,false).contains("error"));
+    auto legacy=engine->configuration(false);legacy.remove("pianoSource");
+    QVERIFY(!applyVstConfiguration(score,legacy).contains("error"));
+    QCOMPARE(engine->pianoSlot(localChannel->channel()),0);
+    QVERIFY(engine->rack().plugin(localChannel->bank()));
+    QVERIFY(main->saveFile());main->closeScore(score);score=main->readScore(filename);QVERIFY(score);
+    main->setCurrentScoreView(main->appendScore(score));restoreVstForScore(score);
+    QVERIFY(scoreUsesOwnPiano(score));QVERIFY(pianoSettingsForScore(score).isEmpty());
+    QCOMPARE(engine->pianoSlot(score->midiMapping().front().articulation()->channel()),0);
+    main->closeScore(score);
+    QVERIFY(retiredPersonalPlugin("E:/programming/funcodes/muse3_dev/MuseScore/msvc.install_repair_0_52_x64/plugins/ReferencePlayer/ReferencePlayer_MS3.qml"));
+    QVERIFY(!retiredPersonalPlugin("E:/My plugins/ReferencePlayer/ReferencePlayer_MS3.qml"));
+#endif
+}
+
+void TestPluginHost::cfxCallbackBlocks176()
+{
+#ifdef KUMO_VST_HOST
+    if (!qEnvironmentVariableIsSet("P2_CFX_AUDIO")) QSKIP("Local CFX audio capture");
+    QString error;
+    const auto found = VstHost::scanVst2("E:/music_fonts/CFX Concert Grand/VST/CFX Concert Grand VST_x64.dll", &error);
+    QVERIFY2(!found.isEmpty(), qPrintable(error));
+    auto plugin = VstHost::createIsolated(VstHost::Descriptor::fromValue(found.first().toMap()));
+    QVERIFY2(plugin->prepare(44100, 2048, &error, false), qPrintable(error));
+    QVERIFY2(plugin->importPreset("E:/music_fonts/CFX Concert Grand/Presets/com.Plogue.Aria/02- Compact/Player/00_Default.ariax", &error), qPrintable(error));
+    const auto state = plugin->state(&error); QVERIFY2(!state.isEmpty(), qPrintable(error));
+    for (int pass = 0; pass < 2; ++pass) {
+        QVERIFY2(plugin->restore(state, &error), qPrintable(error));
+        QVERIFY(plugin->resetAudio());
+        const auto before = plugin->processingDiagnostics();
+        constexpr int frames = 2048, blocks = 80;
+        std::array<float, frames> zero{}, left{}, right{};
+        QByteArray recording;
+        double energy = 0, peak = 0;
+        VstHost::Clock clock; clock.rate = 44100; clock.playing = true;
+        QElapsedTimer elapsed; elapsed.start();
+        for (int block = 0; block < blocks; ++block) {
+            VstHost::Midi note{0, 0x90, 60, 96};
+            if (block == blocks/2) note = {0, 0x80, 60, 64};
+            clock.sample = qint64(block) * frames;
+            QVERIFY(plugin->process(frames, zero.data(), zero.data(), left.data(), right.data(),
+                                    &note, block == 0 || block == blocks/2 ? 1 : 0, clock));
+            for (float value : left) {
+                QVERIFY(std::isfinite(value)); energy += value*value; peak = std::max(peak, double(qAbs(value)));
+            }
+            recording.append(reinterpret_cast<const char*>(left.data()), frames * sizeof(float));
+            const int wait = int((block+1) * frames * 1000./44100 - elapsed.elapsed());
+            if (wait > 0) QTest::qWait(wait);
+        }
+        const auto after = plugin->processingDiagnostics();
+        const auto missed = after.value("missingOutputBuffers").toULongLong() - before.value("missingOutputBuffers").toULongLong();
+        const auto busy = after.value("busyInputBuffers").toULongLong() - before.value("busyInputBuffers").toULongLong();
+        qInfo() << "CFX restored pass" << pass << "missed" << missed << "busy" << busy
+                << "rms" << std::sqrt(energy/(frames*blocks)) << "peak" << peak << "bridge" << after;
+        QFile file(QDir(qEnvironmentVariable("HARMONY_TEST_ARTIFACTS")).filePath(QString("cfx-live-%1.f32").arg(pass)));
+        QVERIFY(file.open(QIODevice::WriteOnly)); file.write(recording);
+        QVERIFY(energy > .00001);
+        QVERIFY2(missed < 3 && busy < 3, "CFX按声卡实际大块提交时保持连续输出");
+    }
+    plugin.reset();
+    // Reopen two actual saved scores through the native restore path, then
+    // switch A -> B -> A on the same synthesizer, as in the reported failure.
+    auto main=Ms::mscore;
+    std::unique_ptr<MasterSynthesizer> synth(synthesizerFactory());
+    synth->setSampleRate(44100);synth->init();synth->noteAudioCallbackSize(2048);
+    QVERIFY(synth->synthesizer("Fluid")->loadSoundFonts({qEnvironmentVariable("P0_TEST_SOUNDFONT")}));
+    QScopedValueRollback<MasterSynthesizer*> currentSynth(Ms::synti,synth.get());
+    const auto aPath=_settings.filePath("cfx-a-176.mscx"),bPath=_settings.filePath("cfx-b-176.mscx");
+    QList<MasterScore*> scores;
+    for(const auto& path:{aPath,bPath}) {
+        auto score=vstScore088(path);QVERIFY(score);scores.append(score);
+        auto channel=const_cast<Channel*>(score->midiMapping().front().articulation());
+        const QVariantMap source{{"plugin",found.first().toMap()},{"isolated",true},{"state",QString::fromLatin1(state.toBase64())}};
+        QVERIFY(!assignVstInstrument(score,channel,found.first().toMap(),true,{},{{"source",source}}).contains("error"));
+        QVERIFY(main->saveFile());
+    }
+    for(auto score:scores)main->closeScore(score);
+    scores.clear();
+    QList<int> views;
+    for(const auto& path:{aPath,bPath}) {auto score=main->readScore(path);QVERIFY(score);views.append(main->appendScore(score));scores.append(score);}
+    auto engine=static_cast<VstSynth*>(synth->synthesizer("KumoVST"));QVERIFY(engine);
+    for(int index:{0,1,0}) {
+        synth->noteAudioCallbackSize(4096);
+        auto score=scores[index];main->setCurrentScoreView(views[index]);restoreVstForScore(score,true);
+        synth->noteAudioCallbackSize(2048);
+        auto channel=score->midiMapping().front().articulation();
+        QTRY_VERIFY_WITH_TIMEOUT(engine->rack().plugin(channel->bank()),60000);
+        auto voice=engine->rack().plugin(channel->bank());const auto before=voice->processingDiagnostics();
+        QCOMPARE(before["bridgePacketFrames"].toInt(),2048);
+        synth->play(NPlayEvent(ME_NOTEON,channel->channel(),60,96),synth->index("KumoVST"));
+        QElapsedTimer clock;clock.start();double energy=0;
+        std::array<float,4096> audio{};
+        for(int block=0;block<32;++block) {
+            synth->setPlaybackContext(qint64(block)*2048,block*2048./44100*2,120,true);
+            synth->process(2048,audio.data());for(auto value:audio){QVERIFY(std::isfinite(value));energy+=value*value;}
+            const int wait=int((block+1)*2048*1000./44100-clock.elapsed());if(wait>0)QTest::qWait(wait);
+        }
+        synth->allSoundsOff(channel->channel());
+        const auto after=voice->processingDiagnostics();
+        qInfo()<<"CFX score"<<index<<"rms"<<std::sqrt(energy/(32*4096))<<"bridge"<<after;
+        QVERIFY(energy>1e-7);
+        QVERIFY(after["missingOutputBuffers"].toULongLong()-before["missingOutputBuffers"].toULongLong()<3);
+        QVERIFY(after["busyInputBuffers"].toULongLong()-before["busyInputBuffers"].toULongLong()<3);
+    }
+    for(auto score:scores)main->closeScore(score);
+#endif
+}

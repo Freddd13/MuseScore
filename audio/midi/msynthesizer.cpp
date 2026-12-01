@@ -450,6 +450,8 @@ bool MasterSynthesizer::storeState()
 
 void MasterSynthesizer::setPlaybackContext(qint64 sample,double quarter,double tempo,bool playing,int numerator,int denominator)
       { for (auto s : _synthesizer) s->setPlaybackContext(sample,quarter,tempo,playing,numerator,denominator); }
+void MasterSynthesizer::noteAudioCallbackSize(int frames)
+      { for (auto s : _synthesizer) s->noteAudioCallbackSize(frames); }
 int MasterSynthesizer::processingLatency() const
       { int result=0;for (auto s : _synthesizer) result=std::max(result,s->processingLatency());return result; }
 qint64 MasterSynthesizer::processingTail() const

@@ -89,6 +89,7 @@ class Proxy final : public Plugin {
   int pluginLatency = 0;
   qint64 pluginTail = 0, serial = 0;
   int fill = 0;
+  int quantum = 0;
   BridgePacket stage;
   std::array<float, BridgeFrames> outputL{}, outputR{};
   QString preset;
@@ -205,6 +206,16 @@ class Proxy final : public Plugin {
 
 public:
   explicit Proxy(Descriptor value) : descriptor(std::move(value)) {}
+  void setRealtimeBlockSize(int frames) override {
+    // Configure on the stopped control path. A packet spans a whole device
+    // callback. The two-packet pipeline then gives the worker a complete
+    // callback interval, including when the device uses variable blocks.
+    int size=64;
+    while (size < frames && size < BridgeFrames) size *= 2;
+    if (size!=quantum && !offline && child.state()==QProcess::Running)
+      resetAudio();
+    quantum = size;
+  }
   void moveControlTo(QThread* thread) override {
     child.moveToThread(thread);
   }
@@ -224,9 +235,10 @@ public:
     if (job)
       CloseHandle(job);
   }
-  bool prepare(double rate, int, QString *error, bool value) override {
+  bool prepare(double rate, int maximumBlock, QString *error, bool value) override {
     sampleRate = rate;
     offline = value;
+    if (!quantum) setRealtimeBlockSize(maximumBlock);
     const auto key = QUuid::createUuid().toString(QUuid::Id128);
     if (!bridge.open(key, true)) {
       if (error)
@@ -308,7 +320,7 @@ public:
     return QByteArray::fromBase64(result.value("state").toByteArray());
   }
   int latency() const override {
-    return pluginLatency + (offline ? 0 : BridgeFrames * 2);
+    return pluginLatency + (offline ? 0 : quantum * 2);
   }
   qint64 tail() const override { return pluginTail; }
   QString presetName() const override { return preset; }
@@ -356,7 +368,7 @@ public:
             {"missingOutputBuffers",QVariant::fromValue(missingBuffers.load(std::memory_order_relaxed))},
             {"busyInputBuffers",QVariant::fromValue(busyBuffers.load(std::memory_order_relaxed))},
             {"failedOutputBuffers",QVariant::fromValue(failedBuffers.load(std::memory_order_relaxed))},
-            {"bridgeLatencySamples",BridgeFrames*2}};
+            {"bridgeLatencySamples",quantum*2}, {"bridgePacketFrames",quantum}};
   }
   bool process(int count, const float *l, const float *r, float *outL,
                float *outR, const Midi *events, int eventCount,
@@ -408,14 +420,14 @@ public:
               bridge.memory->packets[size_t((serial - 2) % BridgeSlots)];
           if (InterlockedCompareExchange(&packet.status, 0, 0) == 2 &&
               packet.serial == serial - 2) {
-            std::copy_n(packet.outL.data(), BridgeFrames, outputL.data());
-            std::copy_n(packet.outR.data(), BridgeFrames, outputR.data());
+            std::copy_n(packet.outL.data(), quantum, outputL.data());
+            std::copy_n(packet.outR.data(), quantum, outputR.data());
             if(!packet.success)failedBuffers.fetch_add(1,std::memory_order_relaxed);
             InterlockedExchange(&packet.status, 0);
           } else missingBuffers.fetch_add(1,std::memory_order_relaxed);
         }
       }
-      const int n = std::min(count - at, BridgeFrames - fill);
+      const int n = std::min(count - at, quantum - fill);
       if (l)
         std::copy_n(l + at, n, stage.inL.data() + fill);
       else
@@ -434,7 +446,7 @@ public:
         }
       fill += n;
       at += n;
-      if (fill == BridgeFrames) {
+      if (fill == quantum) {
         stage.count = fill;
         submit(stage, false);
         fill = 0;

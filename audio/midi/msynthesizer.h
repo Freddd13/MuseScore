@@ -88,6 +88,7 @@ class MasterSynthesizer : public QObject {
       void setSampleRate(float val);
 
       void process(unsigned, float*);
+      void noteAudioCallbackSize(int);
       void play(const NPlayEvent&, unsigned);
       void setPlaybackRouting(const QVector<int>&);
       void setPlaybackContext(qint64, double, double, bool, int numerator=4, int denominator=4);

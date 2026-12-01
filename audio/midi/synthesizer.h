@@ -67,6 +67,7 @@ class Synthesizer {
       virtual void mixMaster(unsigned, float*, float* = nullptr) {}
       virtual void processMaster(unsigned, float*) {}
       virtual void setPlaybackContext(qint64, double, double, bool, int, int) {}
+      virtual void noteAudioCallbackSize(int) {}
       virtual int processingLatency() const { return 0; }
       virtual qint64 processingTail() const { return 0; }
       virtual bool hasStateToStore() const { return true; }

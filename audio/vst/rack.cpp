@@ -58,12 +58,12 @@ struct DeferredCfx {
   std::unique_ptr<Plugin> processor;
 };
 
-std::shared_ptr<DeferredCfx> prepareCfx(const QVariantMap& source, double rate) {
+std::shared_ptr<DeferredCfx> prepareCfx(const QVariantMap& source, double rate, int callbackFrames) {
   auto job = std::make_shared<DeferredCfx>();
   auto* target = QThread::currentThread();
   static QThreadPool workers;
   workers.setMaxThreadCount(2);
-  workers.start([job, source, rate, target] {
+  workers.start([job, source, rate, target, callbackFrames] {
     {
       QMutexLocker lock(&job->mutex);
       if (job->abandoned)
@@ -71,6 +71,7 @@ std::shared_ptr<DeferredCfx> prepareCfx(const QVariantMap& source, double rate) 
     }
     const auto descriptor = Descriptor::fromValue(source.value("plugin").toMap());
     auto isolated = createIsolated(descriptor);
+    isolated->setRealtimeBlockSize(callbackFrames);
     QString error;
     const bool prepared = isolated && isolated->prepare(rate, Block, &error)
         && (!source.contains("state") ||
@@ -285,6 +286,7 @@ struct Rack::Impl {
   int maxLatency = 0;
   int changedCommonPiano = 0;
   std::atomic<int> totalLatency{0};
+  std::atomic<int> callbackFrames{2048};
   std::array<float, Block> l{}, r{}, sendL{}, sendR{};
   std::array<float, Block * 2> sends{};
   explicit Impl(bool value, Rack::InternalFactory internal)
@@ -307,6 +309,8 @@ struct Rack::Impl {
                           ? factory(descriptor, &error)
                       : value["isolated"].toBool() ? createIsolated(descriptor)
                                                    : create(descriptor, &error);
+    if (unit->processor)
+      unit->processor->setRealtimeBlockSize(callbackFrames.load(std::memory_order_relaxed));
     if (unit->processor &&
         !unit->processor->prepare(rate, Block, &error, offline))
       unit->processor.reset();
@@ -320,6 +324,12 @@ struct Rack::Impl {
       problems->append(descriptor.name + QStringLiteral(": ") + error);
     unit->dryDelay.setup(std::min(int(rate * 10), unit->latency()));
     return unit;
+  }
+  void updateCallbackSize() {
+    const auto frames=callbackFrames.load(std::memory_order_relaxed);
+    auto update=[frames](Unit& unit){if(unit.processor)unit.processor->setRealtimeBlockSize(frames);};
+    for(auto& slot:slots){update(slot->source);for(auto& effect:slot->effects)update(*effect);}
+    for(auto& effect:master)update(*effect);
   }
   void recalculate() {
     auto delay = [this](Unit &unit) {
@@ -516,6 +526,11 @@ bool Rack::load(const QVariantMap &value, double rate, QStringList *problems, bo
   suspend();
   if (d->rate != rate) { d->stored.clear(); d->commonPianos.clear(); }
   if (d->session != d->nextSession) {
+    if (!d->retain)
+      for(auto it=d->commonPianos.begin();it!=d->commonPianos.end();)
+        if(it->second->config.contains("scorePianoSession") && it->second->config.value("scorePianoSession").toString()==d->session)
+          it=d->commonPianos.erase(it);
+        else ++it;
     const bool reset = d->quiet(true,64);
     if (reset && d->retain && !d->offline && d->rate==rate && !d->session.isEmpty()
         && (!d->slots.empty() || !d->master.empty())) {
@@ -601,7 +616,7 @@ bool Rack::load(const QVariantMap &value, double rate, QStringList *problems, bo
       slot->source = std::move(previous->source);
     else if (delayed) {
       slot->source.config = source;
-      slot->source.pending = prepareCfx(source, rate);
+      slot->source.pending = prepareCfx(source, rate, d->callbackFrames.load(std::memory_order_relaxed));
       slot->source.backgroundOwned = true;
       slot->source.bypass = source.value("bypass").toBool();
     }
@@ -646,6 +661,13 @@ bool Rack::load(const QVariantMap &value, double rate, QStringList *problems, bo
       unit = d->make(config, problems);
     d->master.push_back(std::move(unit));
   }
+  d->retain=d->nextRetain;
+  if(!d->retain)
+    for(auto it=d->commonPianos.begin();it!=d->commonPianos.end();)
+      if(it->second->config.contains("scorePianoSession") && !incoming.contains(it->first))
+        it=d->commonPianos.erase(it);
+      else ++it;
+  d->updateCallbackSize();
   d->recalculate();
   resume();
   return true;
@@ -670,8 +692,10 @@ bool Rack::adoptPreparedSources(QStringList* problems) {
       continue;
     slot->source.processor = std::move(job->processor);
     slot->source.pending.reset();
-    if (slot->source.processor)
+    if (slot->source.processor) {
+      slot->source.processor->setRealtimeBlockSize(d->callbackFrames.load(std::memory_order_relaxed));
       slot->source.processor->takeChanges(); // Preparation notifications precede user edits.
+    }
     if (!job->error.isEmpty() && problems)
       problems->append(job->error);
     const auto commonKey = slot->config.value("commonPiano").toString();
@@ -691,6 +715,10 @@ void Rack::selectSession(const QString& id,const QString& label,bool retain) {
 }
 void Rack::releaseSession(const QString& id) {
   d->stored.erase(id);
+  for (auto it=d->commonPianos.begin();it!=d->commonPianos.end();)
+    if(it->second->config.contains("scorePianoSession") && it->second->config.value("scorePianoSession").toString()==id)
+      it=d->commonPianos.erase(it);
+    else ++it;
   if (d->session==id) d->retain=false;
   if (d->nextSession==id) d->nextRetain=false;
 }
@@ -701,7 +729,12 @@ void Rack::releaseInactiveSessions() {
       it=d->commonPianos.erase(it);
     else ++it;
 }
-void Rack::releaseCommonPianos() { d->commonPianos.clear(); }
+void Rack::releaseCommonPianos(bool includeSaved) {
+  for (auto it=d->commonPianos.begin();it!=d->commonPianos.end();)
+    if(includeSaved || !it->second->config.contains("scorePianoSession"))
+      it=d->commonPianos.erase(it);
+    else ++it;
+}
 QVariantList Rack::retainedSessions() const {
   QVariantList result;
   for (const auto& row : d->stored) {
@@ -816,7 +849,8 @@ QList<int> Rack::captureCfxOnRetirement(std::function<void(int, const QVariantMa
     auto& source = slot->source;
     if (!source.backgroundOwned || !source.processor || source.onRetired
         || (!source.needsSnapshot && source.config.contains("state") && !source.processor->editorVisible())
-        || !slot->config.value("commonPiano").toString().isEmpty())
+        || (!slot->config.value("commonPiano").toString().isEmpty() &&
+            !slot->config.contains("scorePianoSession")))
       continue;
     const auto id = slot->id;
     const auto before = source.config;
@@ -890,6 +924,7 @@ void Rack::silence(int c, bool immediate) {
 void Rack::bindChannels(const QVector<int> &banks) {
   suspend();
   d->quiet(false);
+  d->updateCallbackSize();
   d->banks.fill(0);
   d->hi.fill(0);
   d->lo.fill(0);
@@ -902,6 +937,10 @@ void Rack::bindChannels(const QVector<int> &banks) {
   }
   d->recalculate();
   resume();
+}
+void Rack::noteAudioCallbackSize(int frames) {
+  if (frames > 0)
+    d->callbackFrames.store(frames, std::memory_order_relaxed);
 }
 void Rack::mix(int count, float *interleaved, const Clock &original, float *reverbSend) {
   if (!d->enter())

@@ -635,7 +635,7 @@ MuseScore {
    MouseArea {
     id:waveMouse;objectName:"referenceWaveformMouse";anchors.fill:parent;preventStealing:true;acceptedButtons:Qt.LeftButton|Qt.MiddleButton;hoverEnabled:true
     property real downX:0;property real downMs:0;property real downView:0;property real downSpan:0;property int handle:0;property bool moved:false;property bool panning:false
-    cursorShape:root.spaceDown||root.handTool?pressed?Qt.ClosedHandCursor:Qt.OpenHandCursor:root.selectingRange?Qt.CrossCursor:Qt.IBeamCursor
+    cursorShape:pressed&&panning?Qt.ClosedHandCursor:root.spaceDown||root.handTool?Qt.OpenHandCursor:root.selectingRange?Qt.CrossCursor:Qt.IBeamCursor
     function ms(x){return Math.max(0,Math.min(root.media.duration,root.viewStart+(root.viewEnd-root.viewStart)*x/width))}
     onPressed:{if(!root.usable)return;root.forceActiveFocus();downX=mouse.x;downMs=ms(mouse.x);downView=root.viewStart;downSpan=root.viewEnd-root.viewStart;moved=false;panning=root.spaceDown||root.handTool||mouse.button===Qt.MiddleButton;if(root.selectingRange&&!panning)root.beginSlice();var ax=(root.a-root.viewStart)/(downSpan||1)*width,bx=(root.b-root.viewStart)/(downSpan||1)*width;handle=root.selectingRange?(Math.abs(mouse.x-ax)<8?1:Math.abs(mouse.x-bx)<8?2:0):0;}
     onPositionChanged:{if(!pressed||!root.usable)return;if(Math.abs(mouse.x-downX)>3)moved=true;
@@ -643,8 +643,8 @@ MuseScore {
      if(!root.selectingRange)return;
      if(handle===1)root.a=Math.min(root.b-1,ms(mouse.x));else if(handle===2)root.b=Math.max(root.a+1,ms(mouse.x));else if(moved){root.selectedAssociation=-1;root.a=Math.min(downMs,ms(mouse.x));root.b=Math.max(downMs,ms(mouse.x));}
     }
-    onReleased:{if(!root.usable)return;if(panning){root.sliceBefore=null;root.refreshWaveform();return;}if(root.selectingRange&&(handle||moved))root.finishSlice();else{root.sliceBefore=null;root.seekAudio(ms(mouse.x));root.linkToScore(ms(mouse.x));}}
-    onCanceled:{root.sliceBefore=null;if(root.spaceDown)root.spacePanned=true}
+    onReleased:{var wasPanning=panning;panning=false;if(!root.usable){handle=0;root.sliceBefore=null;return;}if(wasPanning){root.sliceBefore=null;root.refreshWaveform();return;}if(root.selectingRange&&(handle||moved))root.finishSlice();else{root.sliceBefore=null;root.seekAudio(ms(mouse.x));root.linkToScore(ms(mouse.x));}handle=0;}
+    onCanceled:{panning=false;handle=0;root.sliceBefore=null;root.cancelReferenceSpace()}
     onWheel:{root.zoom(wheel.angleDelta.y>0?.8:1.25,wheel.x/width);wheel.accepted=true}
    }
    Label {anchors.centerIn:parent;visible:!root.usable||!root.media.path||root.media.duration<=0;text:root.selectedTrack>=0&&root.tracks[root.selectedTrack]&&root.tracks[root.selectedTrack].missing?"找不到音频，点音轨旁的“找回文件”。":"将音频拖到这里（WAV、MP3、FLAC、M4A 等）";color:theme.muted}

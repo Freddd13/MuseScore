@@ -64,6 +64,10 @@ class QmlPlugin : public QQuickItem {
       QPointer<QDockWidget> _detailDock;
       QPointer<QQuickWindow> _detailWindow;
       QString _panelPlacement;
+      QPointer<QQuickWindow> _spaceWindow;
+      QPointer<QQuickWindow> _keyWindow;
+      bool _panelSpacePressed = false;
+      void finishPanelSpace(bool play);
 
       QString _menuPath;
       QString _pluginType;

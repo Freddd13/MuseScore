@@ -9,6 +9,7 @@ QString personalFeatureConfigurationPath();
 QString personalFeatureStatus();
 bool personalAction(const QString &key);
 bool personalPlugin(const QString &path);
+QString bundledPersonalPluginRelativePath(const QString &path);
 bool retiredPersonalPlugin(const QString &path);
 void applyPersonalFeatureVisibility(QMainWindow *);
 void markPersonalAction(QAction *);

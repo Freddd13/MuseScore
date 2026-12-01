@@ -46,6 +46,7 @@ QmlPlugin::QmlPlugin(QQuickItem* parent)
 
 QmlPlugin::~QmlPlugin()
       {
+      if (_panelSpacePressed) qApp->removeEventFilter(this);
       auto release=[this](QPointer<QDockWidget>& pointer,QPointer<QQuickWindow>& window) {
             auto dock=pointer.data();pointer.clear();
             if(!dock)return;dock->removeEventFilter(this);disconnect(dock,nullptr,this,nullptr);
@@ -68,7 +69,13 @@ void QmlPlugin::attachPanelDock(QDockWidget* dock)
       if (!property("preferredPanelGroup").toString().isEmpty())
             installPanelWindowControls(dock);
       if(property("independentPanelSurfaces").toBool())dock->setAttribute(Qt::WA_DeleteOnClose,false);
-      auto watchKeys = [this](QQuickWindow* window) { if (window) window->installEventFilter(this); };
+      auto watchKeys = [this](QQuickWindow* window) {
+            if (_keyWindow==window) return;
+            if (_keyWindow) _keyWindow->removeEventFilter(this);
+            if (_panelSpacePressed) finishPanelSpace(false);
+            _keyWindow=window;
+            if (window) window->installEventFilter(this);
+            };
       connect(this, &QQuickItem::windowChanged, this, watchKeys);
       watchKeys(window());
       auto location = [this](Qt::DockWidgetArea area) {
@@ -142,13 +149,37 @@ bool QmlPlugin::detailPanelVisible() const
       { return _detailDock && _detailDock->isVisible(); }
 bool QmlPlugin::eventFilter(QObject* object, QEvent* event)
       {
+      // A temporary Space drag belongs to the press, even when focus or
+      // modifiers change before release. Observe keys only; mouse delivery
+      // remains with the widget/window that received the press.
+      if (_panelSpacePressed) {
+            if (event->type()==QEvent::KeyRelease) {
+                  auto key=static_cast<QKeyEvent*>(event);
+                  if (key->key()==Qt::Key_Space) {
+                        if (!key->isAutoRepeat())
+                              finishPanelSpace(object==_spaceWindow && key->modifiers()==Qt::NoModifier);
+                        key->accept(); return true;
+                        }
+                  }
+            if (event->type()==QEvent::KeyPress) {
+                  auto key=static_cast<QKeyEvent*>(event);
+                  if (key->key()==Qt::Key_Control || key->key()==Qt::Key_Alt ||
+                      key->key()==Qt::Key_Shift || key->key()==Qt::Key_Meta)
+                        finishPanelSpace(false);
+                  }
+            if (event->type()==QEvent::ApplicationDeactivate ||
+                ((object==_spaceWindow || object==_panelDock) &&
+                 (event->type()==QEvent::Hide || event->type()==QEvent::Close ||
+                  event->type()==QEvent::WindowDeactivate)))
+                  finishPanelSpace(false);
+            }
       if(object==_panelDock && event->type()==QEvent::Close) {
             const auto handler=property("panelCloseHandler").toString().toUtf8();
             if(!handler.isEmpty())QMetaObject::invokeMethod(this,handler.constData(),Qt::DirectConnection);
             }
       if (object==_detailDock && event->type()==QEvent::Close) emit panelDetailClosed();
       if (object==_summaryDock && event->type()==QEvent::Close) emit panelSummaryClosed();
-      if(event->type()==QEvent::WindowDeactivate && qobject_cast<QQuickWindow*>(object)) {
+      if((event->type()==QEvent::WindowDeactivate || event->type()==QEvent::Hide) && object==_keyWindow) {
             const auto cancel=property("panelSpaceCancelHandler").toString().toUtf8();
             if(!cancel.isEmpty())QMetaObject::invokeMethod(this,cancel.constData(),Qt::DirectConnection);
             }
@@ -160,18 +191,31 @@ bool QmlPlugin::eventFilter(QObject* object, QEvent* event)
             bool editingText=false;
             for (auto item=focus; item; item=item->parentItem())
                   if (item->inherits("QQuickTextInput") || item->inherits("QQuickTextEdit")) { editingText=true; break; }
-            if (quick && !editingText && !handler.isEmpty() && keys->key()==Qt::Key_Space && keys->modifiers()==Qt::NoModifier) {
+            if (quick && quick==_keyWindow && !editingText && !handler.isEmpty() && keys->key()==Qt::Key_Space && keys->modifiers()==Qt::NoModifier) {
                   const auto release=property("panelSpaceReleaseHandler").toString().toUtf8();
                   if (!keys->isAutoRepeat()) {
                         QByteArray action;
-                        if(event->type()==QEvent::KeyRelease)action=release;
-                        else if(event->type()==QEvent::KeyPress)action=release.isEmpty()?handler:property("panelSpacePressHandler").toString().toUtf8();
+                        if(event->type()==QEvent::KeyPress) {
+                              action=release.isEmpty()?handler:property("panelSpacePressHandler").toString().toUtf8();
+                              if (!release.isEmpty()) {
+                                    _spaceWindow=quick; _panelSpacePressed=true;
+                                    qApp->installEventFilter(this);
+                                    }
+                              }
                         if(!action.isEmpty())QMetaObject::invokeMethod(this,action.constData(),Qt::DirectConnection);
                         }
                   keys->accept(); return true;
                   }
             }
       return QQuickItem::eventFilter(object,event);
+      }
+void QmlPlugin::finishPanelSpace(bool play)
+      {
+      for(auto item=_spaceWindow?_spaceWindow->activeFocusItem():nullptr;item;item=item->parentItem())
+            if(item->inherits("QQuickTextInput")||item->inherits("QQuickTextEdit")) {play=false;break;}
+      _panelSpacePressed=false; _spaceWindow.clear(); qApp->removeEventFilter(this);
+      const auto action=property(play?"panelSpaceReleaseHandler":"panelSpaceCancelHandler").toString().toUtf8();
+      if(!action.isEmpty())QMetaObject::invokeMethod(this,action.constData(),Qt::DirectConnection);
       }
 void QmlPlugin::showDetailPanel(bool visible)
       {

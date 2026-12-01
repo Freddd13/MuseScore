@@ -176,7 +176,7 @@ static long ovTell(void* datasource)
 //---------------------------------------------------------
 
 Seq::Seq()
-   : midi(nullptr)
+   : _synti(nullptr), midi(nullptr)
       {
       running         = false;
       playlistChanged = false;
@@ -1220,6 +1220,7 @@ void Seq::addCountInClicks()
 
 void Seq::process(unsigned framesPerPeriod, float* buffer)
       {
+      if (_synti) _synti->noteAudioCallbackSize(int(framesPerPeriod));
       unsigned framesRemain = framesPerPeriod; // the number of frames remaining to be processed by this call to Seq::process
       Transport driverState = _driver->getState();
       // Checking for the reposition from JACK Transport

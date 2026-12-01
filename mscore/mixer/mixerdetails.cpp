@@ -341,9 +341,11 @@ void MixerDetails::updatePatchCombo()
             if (!patchCombo->property("kumoCommonOriginalComboPolicy").isValid())
                   patchCombo->setProperty("kumoCommonOriginalComboPolicy",int(patchCombo->sizeAdjustPolicy()));
             patchCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-            patchCombo->insertItem(0,tr("共用：%1").arg(commonName));
+            const bool own=scoreUsesOwnPiano(part->score());
+            patchCombo->insertItem(0,(own?tr("本谱：%1"):tr("共用：%1")).arg(commonName));
             patchIndex=0;
-            patchCombo->setToolTip(tr("当前使用共用钢琴：%1。选择下面的音色后，本谱改用自己的钢琴音源。").arg(commonName));
+            patchCombo->setToolTip((own?tr("当前使用本谱保存的钢琴：%1。选择下面的音色可更换本谱音源。")
+                :tr("当前使用共用钢琴：%1。选择下面的音色后，本谱改用自己的钢琴音源。")).arg(commonName));
             }
       else {
             if (patchCombo->property("kumoCommonOriginalComboPolicy").isValid()) {

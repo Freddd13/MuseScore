@@ -10,6 +10,8 @@ QVariantMap commonPianoSettings();
 quint64 commonPianoRevision();
 bool isPianoChannel(Score*,const Channel*);
 bool scoreUsesOwnPiano(Score*);
+QVariantMap pianoSettingsForScore(Score*);
+QVariantMap applyPianoSettingsForScore(Score*,const QVariantMap&);
 QString activeCommonPianoName(Score*,const Channel*);
 QVariantMap commonPianoFromCurrent(Score*,const Channel*,bool builtIn=false);
 QVariantMap applyCommonPianoSettings(Score*,const QVariantMap&);

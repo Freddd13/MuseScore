@@ -85,7 +85,11 @@ void TestPluginHost::commonPianoPanel108() {
     showVstPanel();auto panel=main->findChild<QDockWidget*>("kumoVstPanel");QVERIFY(panel);VstPanelCleanup088 cleanup{panel};
     panel->setFloating(true);panel->resize(430,850);main->show();panel->show();QTest::qWait(80);
     auto common=panel->findChild<QCheckBox*>("kumoVstCommonPianoEnabled");auto own=panel->findChild<QCheckBox*>("kumoVstOwnPiano");QVERIFY(common&&own);
+    auto details=panel->findChild<QToolButton*>("kumoVstCommonPianoDetailsToggle");QVERIFY(details&&details->isVisible());
+    if(!details->isChecked())QTest::mouseClick(details,Qt::LeftButton);
+    QTRY_VERIFY(common->isVisible());
     QVERIFY(!common->isChecked());QTest::mouseClick(common,Qt::LeftButton,Qt::NoModifier,QPoint(7,common->height()/2));QVERIFY(common->isChecked());
+    QTRY_VERIFY(own->isVisible());
     auto engine=static_cast<VstSynth*>(synth->synthesizer("KumoVST"));QVERIFY(engine);const int id=engine->pianoSlot(channel->channel());QVERIFY(id>0);
     auto source=engine->rack().plugin(id);QVERIFY(source);QCOMPARE(channel->synti(),original);QCOMPARE(channel->bank(),bank);QCOMPARE(channel->program(),program);
     const auto descriptors=engine->rack().instruments();QCOMPARE(descriptors.size(),2);QCOMPARE(engine->configuration()["slots"].toList().size(),0);
@@ -97,12 +101,12 @@ void TestPluginHost::commonPianoPanel108() {
     }
     synth->play(NPlayEvent(ME_NOTEON,channel->channel(),60,100),synth->index(original));
     double peak=0;for(int block=0;block<40;++block) { float audio[512]{};synth->process(256,audio);for(float sample:audio) peak=qMax(peak,qAbs(double(sample))); }
-    QVERIFY(peak>.00001);const int undoBeforeSave=a->undoStack()->getCurIdx();QVERIFY(main->saveFile());QCOMPARE(a->undoStack()->getCurIdx(),undoBeforeSave);
+    QVERIFY(peak>.00001);const int undoBeforeSave=a->undoStack()->getCurIdx();QVERIFY(!scoreUsesOwnPiano(a));QVERIFY(main->saveFile());QVERIFY(!scoreUsesOwnPiano(a));QCOMPARE(a->undoStack()->getCurIdx(),undoBeforeSave);
     {
         std::unique_ptr<MasterScore> stored(main->readScore(a->fileInfo()->absoluteFilePath()));QVERIFY(stored);
         const auto group=stored->synthesizerState().group("KumoVST");QVERIFY(!group.empty());
         const auto data=QJsonDocument::fromJson(group.front().data.toUtf8()).toVariant().toMap();
-        QVERIFY(!data["commonPianoSnapshot"].toMap()["instance"].toMap().isEmpty());QVERIFY(data["slots"].toList().isEmpty());
+        QVERIFY(!data["commonPianoSnapshot"].toMap()["instance"].toMap().isEmpty());QVERIFY(data["slots"].toList().isEmpty());QVERIFY(scoreUsesOwnPiano(stored.get()));
         QCOMPARE(stored->midiMapping().front().articulation()->synti(),original);
     }
     auto b=vstScore088(_settings.filePath("common-b-108.mscx"));QVERIFY(b);
@@ -111,10 +115,10 @@ void TestPluginHost::commonPianoPanel108() {
     restoreVstForScore(b);showVstPanel();QVERIFY(!isPianoChannel(b,violin));QCOMPARE(engine->pianoSlot(violin->channel()),0);
     QCOMPARE(engine->rack().plugin(engine->pianoSlot(b->midiMapping().front().articulation()->channel())),source);
     main->setCurrentView(0,main->scores().indexOf(a));restoreVstForScore(a);showVstPanel();QCOMPARE(engine->rack().plugin(id),source);
-    QTest::mouseClick(own,Qt::LeftButton,Qt::NoModifier,QPoint(7,own->height()/2));QVERIFY(own->isChecked());QCOMPARE(engine->pianoSlot(channel->channel()),0);
+    QTest::mouseClick(own,Qt::LeftButton,Qt::NoModifier,QPoint(7,own->height()/2));QVERIFY(own->isChecked());QVERIFY(engine->pianoSlot(channel->channel())>0);
     QVERIFY(main->saveFile());std::unique_ptr<MasterScore> loaded(main->readScore(a->fileInfo()->absoluteFilePath()));QVERIFY(loaded);QVERIFY(scoreUsesOwnPiano(loaded.get()));
     EditData edit; a->undoRedo(true,&edit);QVERIFY(!scoreUsesOwnPiano(a));QCOMPARE(engine->rack().plugin(engine->pianoSlot(channel->channel())),source);
-    a->undoRedo(false,&edit);QVERIFY(scoreUsesOwnPiano(a));QCOMPARE(engine->pianoSlot(channel->channel()),0);
+    a->undoRedo(false,&edit);QVERIFY(scoreUsesOwnPiano(a));QVERIFY(engine->pianoSlot(channel->channel())>0);
     a->undoRedo(true,&edit);QVERIFY(!scoreUsesOwnPiano(a));
     showVstPanel();QTest::qWait(100);const auto image=qEnvironmentVariable("P2_COMMON_PIANO_IMAGE");if(!image.isEmpty()) QVERIFY(panel->grab().save(image));
     QTest::mouseClick(common,Qt::LeftButton,Qt::NoModifier,QPoint(7,common->height()/2));QVERIFY(!common->isChecked());QCOMPARE(engine->pianoSlot(channel->channel()),0);

@@ -98,15 +98,13 @@ class ChangeVstState final : public UndoCommand {
         seq->stopWait();
         seq->waitForStoppedRendering();
       }
+      restoreVstForScore(score,true);
       if (auto engine = backend()) {
-        prepareCommonPianos(synti,score,false);
-        engine->setState(score->synthesizerState().group("KumoVST"));
         if (!score->synthesizerState().group("KumoVST").empty() &&
             engine->problems().isEmpty())
           score->setSynthesizerState(withConfiguration(
-              score->synthesizerState(), engine->configuration()));
+              score->synthesizerState(), engine->configuration(false)));
       }
-      routeVstChannels(synti, score);
       if (seq) {
         seq->initInstruments();
         seq->invalidatePlaybackEvents();
@@ -151,6 +149,20 @@ void applyRetiredCfxState(Score* score, int id, const QVariantMap& expected, con
     updateVstHistory(score);
     return;
   }
+  auto saved=config.value("commonPianoSnapshot").toMap();
+  auto piano=saved.value("instance").toMap();
+  auto source=piano.value("source").toMap();
+  const auto encoded=QString::fromLatin1(bytes.toBase64());
+  if (source!=expected || source.value("state").toString()==encoded) return;
+  source["state"]=encoded;piano["source"]=source;saved["instance"]=piano;
+  config["commonPianoSnapshot"]=saved;
+  if (auto engine=backend();engine&&isCurrentVstScore(score)) {
+    engine->rack().rememberRetiredCfxState(id,expected,encoded);
+    engine->rememberPianoSnapshot(saved);
+  }
+  score->startCmd();
+  score->undo(new ChangeVstState(score,withConfiguration(state,config),true));
+  score->endCmd();updateVstHistory(score);
 }
 void flushRetiredCfxState(Score* owner) {
   if (owner->undoStack()->active())
@@ -259,8 +271,7 @@ class Panel final : public QDockWidget {
     auto c=selected();return id && c && backend() && backend()->pianoSlot(c->channel())==id;
   }
   bool commonSelection() const {
-    return selected() && isPianoChannel(score,selected()) && !scoreUsesOwnPiano(score)
-        && commonPianoSettings()["enabled"].toBool();
+    return selected() && isPianoChannel(score,selected()) && pianoSettingsForScore(score)["enabled"].toBool();
   }
   int targetSlot() const {
     return effectTarget->currentIndex() == 1 ? 0 : selectedSlot();
@@ -270,9 +281,9 @@ class Panel final : public QDockWidget {
   }
   QVariantMap applyPanelConfiguration(const QVariantMap& value,int id) {
     if (commonSlot(id)) {
-      auto settings=commonPianoSettings();
+      auto settings=pianoSettingsForScore(score);
       for (const auto& row:value["slots"].toList()) if (row.toMap()["id"].toInt()==id) settings["instance"]=row;
-      return applyCommonPianoSettings(score,settings);
+      return applyPianoSettingsForScore(score,settings);
     }
     return applyVstConfiguration(score,value);
   }
@@ -523,7 +534,7 @@ class Panel final : public QDockWidget {
       commitEdits();
     }
     state->setText(save ? tr("%1预设已保存：%2").arg(label, QFileInfo(path).fileName())
-                        : commonSlot(slot)?tr("%1已采用，参加共用的钢琴一起更新；Ctrl+Z撤销。").arg(label)
+                        : commonSlot(slot)&&!scoreUsesOwnPiano(score)?tr("%1已采用，参加共用的钢琴一起更新；Ctrl+Z撤销。").arg(label)
                                           :tr("%1已载入预设 · Ctrl+Z撤销，保存乐谱后保留。").arg(label));
   }
   void editor(int slot, int effect) {
@@ -536,7 +547,7 @@ class Panel final : public QDockWidget {
     }
     QString error;
     if (plugin->openEditor(this, &error))
-      state->setText(commonSlot(slot)?tr("已打开共用钢琴；修改的声音用于参加共用的乐谱。")
+      state->setText(commonSlot(slot)&&!scoreUsesOwnPiano(score)?tr("已打开共用钢琴；修改的声音用于参加共用的乐谱。")
                                     :tr("插件窗口已打开；修改的预设随乐谱保存。"));
     else {
       if (plugin->parameters().isEmpty()) {
@@ -585,7 +596,7 @@ class Panel final : public QDockWidget {
         return;
       }
     }
-    state->setText(commonSlot(selectedSlot())
+    state->setText(commonSlot(selectedSlot())&&!scoreUsesOwnPiano(score)
         ?tr("共用钢琴已改为%1，音色和参数保留；Ctrl+Z撤销。")
              .arg(isolated?tr("独立运行"):tr("直接运行"))
         :tr("当前音源已改为%1，音色和参数保留；Ctrl+Z撤销。")
@@ -631,7 +642,7 @@ class Panel final : public QDockWidget {
     const int id = selectedSlot();
     auto engine = backend();
     refreshRetained();
-    const bool shared=commonSlot(id);
+    const bool shared=commonSlot(id) && !scoreUsesOwnPiano(score);
     const bool sharedDesired=commonSelection();
     const auto common=commonPianoSettings();
     {
@@ -645,12 +656,13 @@ class Panel final : public QDockWidget {
     ownPiano->setVisible(common["enabled"].toBool() || scoreUsesOwnPiano(score));
     adoptCommon->setEnabled(isPianoChannel(score,c));
     const auto commonError=synti?synti->property("kumoCommonPianoError").toString():QString();
-    commonState->setText(!commonError.isEmpty()?tr("共用音源未载入 · 当前使用本谱音源")
+    commonState->setText(!commonError.isEmpty()?tr("钢琴音源未载入 · 当前使用本谱内置音源")
         :shared?tr("当前乐器使用共用钢琴")
-        :common["enabled"].toBool()?tr("当前乐器使用本谱音源"):tr("共用关闭 · 各谱使用自己的音源"));
+        :scoreUsesOwnPiano(score)?tr("当前使用本谱保存的钢琴")
+        :tr("共用关闭 · 各谱使用自己的音源"));
     commonState->setToolTip(commonError);
-    commonState->setVisible(common["enabled"].toBool() || !commonError.isEmpty());
-    choose->setText(commonSelection()?tr("用于共用钢琴"):tr("用作此乐器音源"));
+    commonState->setVisible(common["enabled"].toBool() || scoreUsesOwnPiano(score) || !commonError.isEmpty());
+    choose->setText(commonSelection()&&!scoreUsesOwnPiano(score)?tr("用于共用钢琴"):tr("用作此乐器音源"));
     removeSource->setText(sharedDesired?tr("使用内置SF2"):tr("使用原内置音源"));
     restoreSource->setText(sharedDesired?tr("恢复上个共用音源"):tr("恢复刚才音源"));
     const auto patch = c && synti ? synti->getPatchInfo(c->synti(), c->bank(), c->program()) : nullptr;
@@ -825,11 +837,11 @@ public:
             [this](int index) { changeSourceMode(sourceMode->itemData(index).toBool()); });
     sourceLayout->addLayout(presets);
     modeRow->addStretch();sourceLayout->addWidget(sourceModeBox);
-    commonEnabled=new QCheckBox(tr("所有谱子的钢琴自动共用"),body);
+    commonEnabled=new QCheckBox(tr("默认共用钢琴音源"),body);
     commonEnabled->setObjectName("kumoVstCommonPianoEnabled");
-    commonEnabled->setToolTip(tr("各谱钢琴自动采用同一套音源和预设；多架钢琴分别处理按键与踏板。"));
+    commonEnabled->setToolTip(tr("新谱及选择共用的钢琴采用这套音源。已有专用音色的谱子优先恢复本谱声音；多架钢琴分别处理按键与踏板。"));
 
-    ownPiano=new QCheckBox(tr("本谱使用自己的钢琴音源"),body);
+    ownPiano=new QCheckBox(tr("使用本谱保存的钢琴音色"),body);
     ownPiano->setObjectName("kumoVstOwnPiano");
     commonState=new QLabel(body);commonState->setObjectName("kumoVstCommonPianoState");
     commonState->setWordWrap(true);sourceLayout->addWidget(commonState);
@@ -1068,9 +1080,9 @@ public:
       state->setText(tr("正在载入 %1…").arg(picked()["name"].toString()));
       QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
       if (commonSelection()) {
-        auto settings=commonPianoSettings();auto piano=settings["instance"].toMap();
+        auto settings=pianoSettingsForScore(score);auto piano=settings["instance"].toMap();
         piano["source"]=QVariantMap{{"plugin",picked()},{"isolated",isolate->isChecked()}};
-        settings["instance"]=piano;report(applyCommonPianoSettings(score,settings));
+        settings["instance"]=piano;report(applyPianoSettingsForScore(score,settings));
       } else report(assignVstInstrument(score, selected(), picked(),isolate->isChecked()));
       refresh();
     });
@@ -1081,9 +1093,9 @@ public:
       if (!c)
         return;
       if (commonSelection()) {
-        auto settings=commonPianoSettings();removedCommon=settings["instance"].toMap();
+        auto settings=pianoSettingsForScore(score);removedCommon=settings["instance"].toMap();
         settings["instance"]=commonPianoFromCurrent(score,c,true);
-        report(applyCommonPianoSettings(score,settings));refresh();return;
+        report(applyPianoSettingsForScore(score,settings));refresh();return;
       }
       if (!selectedSlot()) return;
       const auto config = configuration();
@@ -1135,8 +1147,8 @@ public:
     connect(restoreSource, &QPushButton::clicked, this, [this] {
       auto c = selected();
       if (commonSelection() && !removedCommon.isEmpty()) {
-        auto settings=commonPianoSettings();settings["instance"]=removedCommon;
-        report(applyCommonPianoSettings(score,settings));refresh();return;
+        auto settings=pianoSettingsForScore(score);settings["instance"]=removedCommon;
+        report(applyPianoSettingsForScore(score,settings));refresh();return;
       }
       if (!c || selectedSlot() || !removed.contains(c))
         return;
@@ -1478,6 +1490,7 @@ QVariantMap assignVstInstrument(Score *score, Channel *channel,
                                           : copiedInstance["source"].toMap()}});
   config["slots"] = instances;
   config["schema"] = 1;
+  if (isPianoChannel(score,channel)) config["pianoSource"]="own";
   auto state = score->synthesizerState();
   if (state.isDefault())
     state = synti->state();
@@ -1553,8 +1566,16 @@ void saveVstEdits(Score *score,bool fileSave) {
   bool commonActive=false;
   if (fileSave) for (const auto& mapping:score->masterScore()->midiMapping())
     if (backend()->pianoSlot(mapping.articulation()->channel())) {commonActive=true;break;}
-  if (fileSave && commonActive && commonPianoSettings()["enabled"].toBool() && !scoreUsesOwnPiano(score)) {
-    const auto settings=commonPianoSettings();
+  if (fileSave && commonActive) {
+    auto settings=pianoSettingsForScore(score);
+    if (scoreUsesOwnPiano(score)) {
+      for (const auto& entry:backend()->runtimeConfiguration(true,true)["slots"].toList()) {
+        auto row=entry.toMap();
+        if(!row.contains("scorePianoSession"))continue;
+        for(const auto& key:QStringList{"id","label","commonPiano","scorePianoSession","available","latency"})row.remove(key);
+        settings["instance"]=row;break;
+      }
+    }
     auto c=backend()->configuration(false);
     const QVariantMap snapshot{{"schema",1},{"name",settings.value("name",QObject::tr("共用钢琴"))},
                                {"instance",settings["instance"]}};

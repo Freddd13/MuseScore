@@ -102,6 +102,12 @@ bool PluginManager::readPluginList()
                               d.shortcut.setState(STATE_NORMAL | STATE_NOTE_ENTRY | STATE_EDIT |
                                           STATE_ALLTEXTUAL_EDIT | STATE_PLAY | STATE_FOTO | STATE_LOCK );
                               d.shortcut.setKey(pluginShortcutActionName);
+                              if (retiredPersonalPlugin(d.path)) continue;
+                              const auto relative=bundledPersonalPluginRelativePath(d.path);
+                              if (!QFileInfo::exists(d.path) && !relative.isEmpty()) {
+                                    const auto current=QDir(mscoreGlobalShare).filePath("plugins/"+relative);
+                                    if (QFileInfo::exists(current)) d.path=current;
+                                    }
                               if (d.path.endsWith(".qml"))
                                     _pluginList.append(d);
                               }

@@ -21,7 +21,7 @@ public:
   void selectSession(const QString& id, const QString& label, bool retain);
   void releaseSession(const QString& id);
   void releaseInactiveSessions();
-  void releaseCommonPianos();
+  void releaseCommonPianos(bool includeSaved = true);
   QVariantList retainedSessions() const;
   QVariantMap state(bool changedOnly = false);
   bool hasOpenCfxEdits() const;
@@ -39,6 +39,7 @@ public:
   void midi(int channel, int type, int first, int second, float tuning = 0);
   void silence(int channel = -1, bool immediate = false);
   void bindChannels(const QVector<int> &banks);
+  void noteAudioCallbackSize(int frames);
   void mix(int count, float *interleaved, const Clock &, float *reverbSend = nullptr);
   void master(int count, float *interleaved, const Clock &);
   // A control-thread lease prevents audio access during state/editor

@@ -4,7 +4,7 @@
 #include <windows.h>
 namespace Ms {
 namespace VstHost {
-constexpr int BridgeFrames = 256, BridgeSlots = 4, BridgeMidi = 2048,
+constexpr int BridgeFrames = 8192, BridgeSlots = 4, BridgeMidi = 2048,
               BridgeParameters = 256;
 struct BridgePacket {
   volatile LONG status = 0; // 0 free, 1 submitted, 2 completed
@@ -16,7 +16,7 @@ struct BridgePacket {
   std::array<Parameter, BridgeParameters> parameters{};
 };
 struct BridgeMemory {
-  quint32 protocol = 2;
+  quint32 protocol = 3;
   volatile LONG stop = 0;
   volatile LONG dirty = 0;
   volatile LONG editorOpen = 0;
@@ -48,7 +48,7 @@ struct BridgeHandles {
                                value.c_str());
     if (create && memory)
       new (memory) BridgeMemory;
-    return memory && request && done && memory->protocol == 2;
+    return memory && request && done && memory->protocol == 3;
   }
   ~BridgeHandles() {
     if (memory)

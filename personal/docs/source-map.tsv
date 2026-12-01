@@ -805,3 +805,7 @@ MIDI框选	mscore/performanceeditor/miditrackinteraction.cpp	void MidiTrackPane:
 当前乐器电平	mscore/workflow/instrumentprobe.cpp	bool writeInstrumentProbe	30	当前音色与效果、强奏测量和混音器 CC7 比较	mtest/mscore/pluginhost/workflow_175_tests.inc
 乐器电平界面	mscore/workflow/audiocalibration.cpp	void AudioCalibrationPanel::setInstrument	294	乐器音量、测量、试听、采用和恢复	mtest/mscore/pluginhost/workflow_175_tests.inc
 合成器窗口随谱保存	mscore/synthcontrol.cpp	void SynthControl::captureDocumentSettings	557	原生窗口位置与页签	mtest/mscore/pluginhost/workflow_175_tests.inc
+panel-space	mscore/plugin/qmlplugin.cpp	void QmlPlugin::finishPanelSpace	212	临时空格的归属与结束	mtest/mscore/pluginhost/playback_176_tests.inc#referenceSpaceRelease176
+panel-focus	mscore/musescore.cpp	void MuseScore::onFocusWindowChanged	2690	窗口动作与 Qt Quick 焦点	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+cfx-realtime	audio/vst/proxy.cpp	void setRealtimeBlockSize	209	设备声音块与异步输出	mtest/mscore/pluginhost/playback_176_tests.inc#cfxCallbackBlocks176
+score-piano	mscore/workflow/sharedpiano.cpp	bool scoreUsesOwnPiano	117	本谱、保存与共用音色	mtest/mscore/pluginhost/playback_176_tests.inc#savedPianoChoice176
