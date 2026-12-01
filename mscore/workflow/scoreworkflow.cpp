@@ -85,7 +85,7 @@ QVariantMap ScoreObserver::performanceRange(int start,int end,int firstTrack,int
  const QString revision=analysisRevision();
  if(!_score||(!expected.isEmpty()&&revision!=expected)||playing())return {{"error","stale-or-playing"}};
  if(seq&&!seq->backgroundRenderingIdle())return {{"error","rendering"}};
- const int method=mscore?mscore->synthesizerState().method():1;
+ const int method=mscore?mscore->midiRenderingState().method():1;
  const auto state=_score->masterScore()->state();
  if(cache.score!=_score||cache.state!=state||cache.method!=method){cache.score=_score;cache.state=state;cache.method=method;cache.pages.clear();cache.clock=*_score->tempomap();cache.clock.setRelTempo(1.0);cache.marks=readMarkVelocityText(_score);cache.expressionTempos=ExpressionTempo::read(_score->masterScore());cache.curves.clear();for(auto curve:TempoExpression::curves(_score->masterScore()))cache.curves.append({curve->tick().ticks(),curve->tick2().ticks()});}
  QString key=QString("%1:%2:%3:%4:%5:%6").arg(start).arg(end).arg(firstTrack).arg(endTrack).arg(fromTick).arg(limit);

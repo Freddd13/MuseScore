@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QPointer>
+#include <QScopedValueRollback>
 #include <QThread>
 #include <algorithm>
 #include <cmath>
@@ -20,16 +21,22 @@ namespace VstHost {
 namespace {
 class Vst2Plugin;
 thread_local Vst2Plugin *creating = nullptr;
+thread_local Vst2Plugin *rendering = nullptr;
+thread_local Vst2Plugin *refreshingEditor = nullptr;
 class Vst2Plugin final : public Plugin {
   Descriptor description;
   HMODULE module = nullptr;
   AEffect *effect = nullptr;
   QByteArray folder;
   int maximum = 0;
-  bool opened = false, active = false, editorAttached = false, closing = false;
+  bool opened = false, active = false, closing = false;
+  const bool traceNotifications = qEnvironmentVariableIsSet("KUMO_VST_TRACE");
+  std::atomic_bool editorAttached{false};
   std::vector<std::vector<float>> inputBuffers, outputBuffers;
   std::vector<float *> inputs, outputs;
   Queue<Parameter, 1024> changes;
+  std::unique_ptr<std::atomic<float>[]> parameterValues;
+  int parameterCount = 0;
   std::array<VstMidiEvent, 2048> midi;
   struct Packet {
     int32_t count = 0;
@@ -45,6 +52,25 @@ class Vst2Plugin final : public Plugin {
                     void *pointer = nullptr, float number = 0.f) const {
     return effect->dispatcher(effect, code, index, value, pointer, number);
   }
+  void rememberParameters() {
+    if (!effect || !effect->getParameter)
+      return;
+    if (!parameterValues) {
+      parameterCount = qBound(0, effect->numParams, 16384);
+      parameterValues = std::make_unique<std::atomic<float>[]>(parameterCount);
+    }
+    for (int i = 0; i < parameterCount; ++i)
+      parameterValues[i].store(effect->getParameter(effect, i), std::memory_order_relaxed);
+  }
+  bool parameterChanged(int index, float value) {
+    if (index < 0 || index >= parameterCount)
+      return false;
+    const auto previous = parameterValues[index].exchange(value, std::memory_order_relaxed);
+    if (traceNotifications && previous != value)
+      std::fprintf(stderr, "VST2 parameter %d %.9g -> %.9g render %d idle %d\n", index,
+                   previous, value, rendering == this, refreshingEditor == this);
+    return previous != value;
+  }
   static intptr_t VST_CALL_CONV callback(AEffect *plugin, int32_t code,
                                          int32_t index, intptr_t value,
                                          void *pointer, float number) {
@@ -55,6 +81,10 @@ class Vst2Plugin final : public Plugin {
       return 2400;
     if (!owner)
       return 0;
+    if (owner->traceNotifications && (code == audioMasterBeginEdit ||
+        code == audioMasterEndEdit || code == audioMasterUpdateDisplay || code == audioMasterIOChanged))
+      std::fprintf(stderr, "VST2 notification %d parameter %d render %d idle %d editor %d\n", code, index,
+                   rendering == owner, refreshingEditor == owner, int(owner->editorAttached.load()));
     switch (code) {
     case audioMasterCurrentId:
       return owner->description.uid.toUInt(nullptr, 16);
@@ -106,9 +136,6 @@ class Vst2Plugin final : public Plugin {
     }
     case audioMasterWantMidi:
       return 1;
-    case audioMasterIOChanged:
-      owner->dirty = true;
-      return 1;
     case audioMasterSizeWindow:
       if (owner->editor)
         owner->editor->setPluginSize(QSize(index, int(value)));
@@ -122,10 +149,19 @@ class Vst2Plugin final : public Plugin {
       owner->dirty = true;
       return 1;
     case audioMasterAutomate:
-      owner->dirty = true;
+      // Some editors republish all current parameters on idle. Remember MIDI
+      // updates too, so republishing them does not become a preset edit.
+      if (owner->parameterChanged(index, number) && rendering != owner)
+        owner->dirty = true;
       return 1;
+    case audioMasterIOChanged:
     case audioMasterUpdateDisplay:
-      owner->dirty = true;
+      // Instruments also send this for their keyboard and playback display.
+      // Only an open editor can turn this display notification into a preset
+      // edit. Host parameter changes and imports are recorded explicitly.
+      if (owner->editorAttached.load(std::memory_order_relaxed) &&
+          rendering != owner && refreshingEditor != owner)
+        owner->dirty = true;
       return 1;
     default:
       return 0;
@@ -192,6 +228,7 @@ public:
     trace("open");
     dispatch(effOpen);
     opened = true;
+    rememberParameters();
     trace("opened");
     if (!description.uid.isEmpty() &&
         description.uid.toUInt(nullptr, 16) != quint32(effect->uniqueID)) {
@@ -280,6 +317,7 @@ public:
                const Clock &clock) override {
     if (!active || count < 0 || count > maximum || length > int(midi.size()))
       return false;
+    QScopedValueRollback<Vst2Plugin*> processing(rendering, this);
     rate = clock.rate;
     sample = clock.sample;
     quarter = clock.quarter;
@@ -383,6 +421,8 @@ public:
         *error = QStringLiteral("这个文件没有可用的 VST2 预设。");
       return false;
     }
+    rememberParameters();
+    dirty = true;
     return true;
   }
   bool importPreset(const QString &path, QString *error) override {
@@ -419,6 +459,8 @@ public:
       stream << quint32(bytes.size());
       chunk += qCompress(bytes).mid(4);
       dispatch(effSetChunk, 0, chunk.size(), chunk.data());
+      rememberParameters();
+      dirty = true;
       return true;
     }
     if (bytes.left(4) == "CcnK" &&
@@ -440,6 +482,8 @@ public:
       }
       dispatch(effSetChunk, bank ? 0 : 1, size,
                const_cast<char *>(bytes.constData() + header));
+      rememberParameters();
+      dirty = true;
       return true;
     }
     return restore(bytes, error);
@@ -477,12 +521,14 @@ public:
         parent,
         [this] {
           if (editorAttached) {
+            QScopedValueRollback<Vst2Plugin*> refreshing(refreshingEditor, this);
             dispatch(effEditIdle);
             notify();
           }
         },
         [this] { detachEditor(); });
     editor->setWindowTitle(description.name);
+    rememberParameters();
     dispatch(effEditOpen, 0, 0, reinterpret_cast<void *>(editor->winId()));
     editorAttached = true;
     struct Rect {
@@ -512,7 +558,8 @@ public:
     }
   }
   void setParameter(quint32 id, double value) override {
-    changes.push({id, qBound(0., value, 1.)});
+    if (changes.push({id, qBound(0., value, 1.)}))
+      dirty = true;
   }
   QVariantList parameters() const override {
     QVariantList result;

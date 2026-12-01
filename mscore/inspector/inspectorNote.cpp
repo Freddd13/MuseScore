@@ -250,7 +250,7 @@ void InspectorNote::valueChanged(int idx, bool reset)
             if (!element->isNote()) continue;
             Note* note = toNote(element);
             if (note->veloType() == type) continue;
-            const int raw = NoteVelocity::converted(note, type, NoteVelocity::referenceBase(note, mscore ? mscore->synthesizerState().method() : 1));
+            const int raw = NoteVelocity::converted(note, type, NoteVelocity::referenceBase(note, mscore ? mscore->midiRenderingState().method() : 1));
             note->undoChangeProperty(Pid::VELO_TYPE, int(type));
             note->undoChangeProperty(Pid::VELO_OFFSET, raw);
             }

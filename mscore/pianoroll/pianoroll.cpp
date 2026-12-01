@@ -2756,7 +2756,7 @@ void PianorollEditor::veloTypeChanged(int val)
             if (Note::ValueType(val) == note->veloType())
                   continue;
 
-            const int base = NoteVelocity::referenceBase(note, mscore ? mscore->synthesizerState().method() : 1);
+            const int base = NoteVelocity::referenceBase(note, mscore ? mscore->midiRenderingState().method() : 1);
             const int newVelocity = NoteVelocity::converted(note, Note::ValueType(val), base);
 
             _score->undo(new ChangeVelocity(note, Note::ValueType(val), newVelocity));

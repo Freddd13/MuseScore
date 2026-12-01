@@ -153,7 +153,7 @@ QVariantMap ScoreObserver::analysisRange(int start,int end,int firstTrack,int en
                         const auto part=_score->staff(track/VOICES)->part();
                         row.insert("partId",part->startTrack());row.insert("partName",part->instrumentName(Fraction::fromTicks(attack)));row.insert("piano",part->instrumentId(Fraction::fromTicks(attack)).contains("piano",Qt::CaseInsensitive));
                         row.insert("key",int(_score->staff(track/VOICES)->key(Fraction::fromTicks(at))));
-                        const int base=NoteVelocity::referenceBase(note,mscore?mscore->synthesizerState().method():1);
+                        const int base=NoteVelocity::referenceBase(note,mscore?mscore->midiRenderingState().method():1);
                         row.insert("velocityType",int(note->veloType()));row.insert("velocityRaw",note->veloOffset());row.insert("velocityBase",base);
                         row.insert("velocity",NoteVelocity::effective(base,note->veloType(),note->veloOffset()));row.insert("play",note->play()&&!note->hidden());
                         QVariantList fingering;

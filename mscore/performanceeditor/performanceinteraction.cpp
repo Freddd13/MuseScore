@@ -183,7 +183,7 @@ void PerformanceEditor::audition(int index)
       const auto edit=_pending.value(info.note,{info.type,info.raw});
       const int customized=info.base>=0 ? NoteVelocity::effective(info.base,edit.type,edit.raw) : (edit.type==Note::ValueType::USER_VAL ? qBound(1,edit.raw,127) : 80);
       const int velocity=NoteVelocity::eventVelocity(customized,info.generatedVelocities.isEmpty() ? 1 : info.generatedVelocities.front().factor);
-      const int cc = mscore ? mscore->synthesizerState().ccToUse() : -1;
+      const int cc = mscore ? mscore->midiRenderingState().ccToUse() : -1;
       if (cc != -1) seq->sendEvent(NPlayEvent(ME_CONTROLLER, channel, cc, 80));
       seq->startNote(channel, info.pitch, velocity, MScore::defaultPlayDuration, info.note->tuning());
       }
@@ -191,7 +191,7 @@ void PerformanceEditor::auditionPitch(int pitch)
       {
       if (!_score || !_score->nstaves() || !_auditionButton->isChecked() || !seq || !seq->isRunning() || seq->isPlaying() || seq->score() != _score->masterScore()) return;
       const auto instrument = _score->staff(_contextTrack / VOICES)->part()->instrument(Fraction::fromTicks(qMax(0, _playTick)));
-      const int channel = instrument->channel(0)->channel(), cc = mscore ? mscore->synthesizerState().ccToUse() : -1;
+      const int channel = instrument->channel(0)->channel(), cc = mscore ? mscore->midiRenderingState().ccToUse() : -1;
       if (cc != -1) seq->sendEvent(NPlayEvent(ME_CONTROLLER, channel, cc, 80));
       seq->startNote(channel, pitch, 80, MScore::defaultPlayDuration, 0);
       }

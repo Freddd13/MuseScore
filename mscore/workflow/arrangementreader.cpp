@@ -216,7 +216,7 @@ QVariantMap ScoreObserver::arrangementRange(const QVariantMap &request) {
         row["velocityType"] = int(note->veloType());
         row["velocityRaw"] = note->veloOffset();
         row["playEventType"]=int(chord->playEventType());QVariantList events;for(const auto &event:note->playEvents())events.append(QVariantMap{{"pitch",event.pitch()},{"onTime",event.ontime()},{"length",event.len()}});row["playEvents"]=events;
-        const int base = NoteVelocity::referenceBase(note, mscore ? mscore->synthesizerState().method() : 1);
+        const int base = NoteVelocity::referenceBase(note, mscore ? mscore->midiRenderingState().method() : 1);
         row["velocityBase"] = base;
         row["velocity"] = NoteVelocity::effective(base, note->veloType(), note->veloOffset());
         row["graceIndex"] = grace;

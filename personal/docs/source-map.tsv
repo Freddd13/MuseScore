@@ -1,4 +1,7 @@
 topic	path	symbol	line	role	tests
+MIDI计算的本地演奏参数	mscore/musescore.cpp	SynthesizerState MuseScore::midiRenderingState() const	8236	读取力度方式与控制器选择，保持厂商预设不被查询	mtest/mscore/pluginhost/cfx_editing_177_tests.inc
+VST2播放和窗口刷新	audio/vst/vst2plugin.cpp	case audioMasterUpdateDisplay:	158	区分声音处理、窗口刷新与音色修改通知	mtest/mscore/pluginhost/cfx_editing_177_tests.inc
+音源恢复次数诊断	audio/vst/proxy.cpp	QVariantMap processingDiagnostics() const override	370	输出实例进程、预设读取、恢复和重置次数	mtest/mscore/pluginhost/cfx_editing_177_tests.inc
 踏板时值与换算	mscore/performanceeditor/performancecontrols.cpp	class PedalDurationInput	33	音符时值与毫秒输入、当前速度换算及动作例子	mtest/mscore/performanceeditor/pedal_106_tests.inc
 踏板按时值播放	libmscore/pedalplayback.h	inline QVector<Span> schedule	50	按实际起音与音符时值安排松开和踩回，旧毫秒设置继续使用	mtest/mscore/performanceeditor/pedal_106_tests.inc
 时间轴起点留白	mscore/performanceeditor/performanceview.h	timelineStart	22	卷帘、参数区、时间尺及对比共用第一拍起点	mtest/mscore/performanceeditor/interaction_170_tests.inc

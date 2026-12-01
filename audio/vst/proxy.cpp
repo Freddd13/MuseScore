@@ -108,6 +108,7 @@ class Proxy final : public Plugin {
     return values;
   }
   std::atomic<quint64> outputBuffers{0},missingBuffers{0},busyBuffers{0},failedBuffers{0};
+  std::atomic<quint64> restoreRequests{0}, stateRequests{0}, resetRequests{0};
   QVariantMap rpc(const QVariantMap &value, QString *error,
                   int timeout = 15000) {
     if (child.state() != QProcess::Running || !pipe.connected()) {
@@ -294,6 +295,7 @@ public:
     return result["ok"].toBool();
   }
   bool resetAudio() override {
+    ++resetRequests;
     QString error;
     const bool ok = rpc({{"op", "resetAudio"}, {"parameters", pendingParameters()},
                          {"rate", sampleRate}}, &error)["ok"].toBool();
@@ -305,6 +307,7 @@ public:
     return ok;
   }
   bool restore(const QByteArray &value, QString *error) override {
+    ++restoreRequests;
     const bool ok = rpc({{"op", "restore"},
                 {"state", QString::fromLatin1(value.toBase64())}},
                error, 60000)["ok"]
@@ -314,6 +317,7 @@ public:
     return ok;
   }
   QByteArray state(QString *error) override {
+    ++stateRequests;
     const bool cfx = (descriptor.name + descriptor.path).contains("CFX", Qt::CaseInsensitive);
     const auto result = rpc({{"op", "state"}, {"parameters", pendingParameters()}}, error,
                             cfx && !offline ? 1000 : 60000);
@@ -364,7 +368,11 @@ public:
     return bridge.memory && InterlockedExchange(&bridge.memory->dirty, 0) != 0;
   }
   QVariantMap processingDiagnostics() const override {
-    return {{"outputBuffers",QVariant::fromValue(outputBuffers.load(std::memory_order_relaxed))},
+    return {{"restoreRequests",QVariant::fromValue(restoreRequests.load(std::memory_order_relaxed))},
+            {"stateRequests",QVariant::fromValue(stateRequests.load(std::memory_order_relaxed))},
+            {"resetRequests",QVariant::fromValue(resetRequests.load(std::memory_order_relaxed))},
+            {"workerProcessId",child.processId()},
+            {"outputBuffers",QVariant::fromValue(outputBuffers.load(std::memory_order_relaxed))},
             {"missingOutputBuffers",QVariant::fromValue(missingBuffers.load(std::memory_order_relaxed))},
             {"busyInputBuffers",QVariant::fromValue(busyBuffers.load(std::memory_order_relaxed))},
             {"failedOutputBuffers",QVariant::fromValue(failedBuffers.load(std::memory_order_relaxed))},

@@ -1623,7 +1623,7 @@ void Seq::initInstruments(bool realTime)
 
 void Seq::renderChunk(const MidiRenderer::Chunk& ch, EventMap* eventMap)
       {
-      SynthesizerState synState = mscore->synthesizerState();
+      SynthesizerState synState = mscore->midiRenderingState();
       MidiRenderer::Context ctx(synState);
       ctx.metronome = true;
       ctx.renderHarmony = true;

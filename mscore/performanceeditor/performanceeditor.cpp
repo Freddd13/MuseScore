@@ -536,7 +536,7 @@ void PerformanceEditor::refresh()
       _snapshotDegraded = !stablePlayback; _pedalNeedsRestPrep = live;
       const int track = selectionTrack(_score, _contextTrack);
       _contextTrack = track;
-      const int globalMethod = mscore ? mscore->synthesizerState().method() : 1;
+      const int globalMethod = mscore ? mscore->midiRenderingState().method() : 1;
       const auto markNames=readMarkVelocityText(_score);
       _velocityReferences.clear();
       if (stablePlayback) {

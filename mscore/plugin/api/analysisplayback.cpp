@@ -51,7 +51,7 @@ bool unavailable(ScoreObserver* observer) {return observer->playing() || (seq&&!
 QString ScoreObserver::analysisPlaybackRevision()
       {
       if(!_score)return {};
-      const auto synth=mscore?mscore->synthesizerState():SynthesizerState{};
+      const auto synth=mscore?mscore->midiRenderingState():SynthesizerState{};
       QString channels;
       for(const auto staff:_score->staves()) {
             int mask=0;for(int voice=0;voice<VOICES;++voice)if(staff->playbackVoice(voice))mask|=1<<voice;
@@ -75,7 +75,7 @@ QVariantMap ScoreObserver::analysisPlaybackPrepare(int start,int end,const QStri
       auto& read=*_playbackRead;QElapsedTimer timer;timer.start();
       if(read.score!=_score || read.revision!=revision) {
             read=AnalysisPlaybackRead{};read.score=_score;read.revision=revision;
-            read.synth=mscore?mscore->synthesizerState():SynthesizerState{};
+            read.synth=mscore?mscore->midiRenderingState():SynthesizerState{};
             read.renderer=std::make_unique<MidiRenderer>(_score);read.renderer->setMinChunkSize(1);
             // Establish swing/capo and the current repeat layout before the shared maps.
             read.renderer->getChunkAt(0);_score->updateChannel();_score->updateVelo();

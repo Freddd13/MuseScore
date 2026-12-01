@@ -186,7 +186,7 @@ QVariantList actualAttacks(Score *score, const QVariantMap &scope, const QString
             if (eventIndex >= 0 && eventIndex < events.size()) {
                 row["envelopeFactor"] = PlaybackEnvelope::eventFactor(owner, events[eventIndex]);
                 row["base"] = NoteVelocity::referenceBaseAt(represented, event.first - offset,
-                    mscore->synthesizerState().method());
+                    mscore->midiRenderingState().method());
             }
         }
         result.append(row);
@@ -274,7 +274,7 @@ QVariantMap velocityProposal(Score *score, const QVariantMap &scope, const QStri
         const double factor = event.value("envelopeFactor", 1.).toDouble();
         if (factor <= 0.) continue;
         const int base = event.contains("base") ? event.value("base").toInt()
-            : NoteVelocity::referenceBase(note, mscore->synthesizerState().method());
+            : NoteVelocity::referenceBase(note, mscore->midiRenderingState().method());
         const int target = qBound(1, qRound(wanted / factor), 127);
         const QString reason = kind == "background" ? QObject::tr("给旋律留出空间")
             : kind == "melody" ? QObject::tr("突出指定的旋律")
@@ -804,7 +804,7 @@ bool mutate(Score *score, const Option &option, QString *problem) {
             int value = row["velocity"].toInt();
             if (type == Note::ValueType::OFFSET_VAL) {
                 const int base = row.contains("velocityBase") ? row["velocityBase"].toInt()
-                    : NoteVelocity::referenceBase(n, mscore->synthesizerState().method());
+                    : NoteVelocity::referenceBase(n, mscore->midiRenderingState().method());
                 value = NoteVelocity::offsetFor(base, value);
             }
             n->undoChangeProperty(Pid::VELO_TYPE, int(type));

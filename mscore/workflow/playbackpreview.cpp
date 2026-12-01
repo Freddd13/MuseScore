@@ -85,10 +85,10 @@ PlaybackPreviewMaterial renderPlaybackPreview(Score* original,Score* rendered,bo
       RepeatExpansionScope sourcePolicy(source,expand),copyPolicy(copy,expand);
       result.repeatPolicy=repeatPolicy;
       copy->tempomap()->setRelTempo(source->tempomap()->relTempo());
-      if (pianoPedal) rendered->renderMidi(&result.events,true,expand,mscore->synthesizerState());
+      if (pianoPedal) rendered->renderMidi(&result.events,true,expand,mscore->midiRenderingState());
       else {
             const bool previous = copy->expandRepeats(); copy->setExpandRepeats(expand);
-            const auto synthState = mscore->synthesizerState();
+            const auto synthState = mscore->midiRenderingState();
             MidiRenderer::Context context(synthState); context.renderHarmony = true; context.pedalPlayback = false;
             MidiRenderer(rendered).renderScore(&result.events, context);
             copy->setExpandRepeats(previous);

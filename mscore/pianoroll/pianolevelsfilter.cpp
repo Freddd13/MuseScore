@@ -219,7 +219,7 @@ int PianoLevelFilterVeloOffset::value(Note* note, NoteEvent* /*evt*/)
       //Change velocity to equivalent in new metric
       switch (Note::ValueType(note->veloType())) {
             case Note::ValueType::USER_VAL: {
-                  int dynamicsVel = NoteVelocity::referenceBase(note, mscore ? mscore->synthesizerState().method() : 1);
+                  int dynamicsVel = NoteVelocity::referenceBase(note, mscore ? mscore->midiRenderingState().method() : 1);
                   return NoteVelocity::offsetFor(dynamicsVel, note->veloOffset());
                   }
             default:
@@ -238,7 +238,7 @@ void PianoLevelFilterVeloOffset::setValue(Note* note, NoteEvent* /*evt*/, int va
 
       switch (Note::ValueType(note->veloType())) {
             case Note::ValueType::USER_VAL: {
-                  int dynamicsVel = NoteVelocity::referenceBase(note, mscore ? mscore->synthesizerState().method() : 1);
+                  int dynamicsVel = NoteVelocity::referenceBase(note, mscore ? mscore->midiRenderingState().method() : 1);
                   int newVelocity = NoteVelocity::effective(dynamicsVel, Note::ValueType::OFFSET_VAL, value);
 
                   score->undo(new ChangeVelocity(note, Note::ValueType::USER_VAL, newVelocity));
@@ -285,7 +285,7 @@ int PianoLevelFilterVeloUser::value(Note* note, NoteEvent* /*evt*/)
                   return note->veloOffset();
             default:
             case Note::ValueType::OFFSET_VAL: {
-                  int dynamicsVel = NoteVelocity::referenceBase(note, mscore ? mscore->synthesizerState().method() : 1);
+                  int dynamicsVel = NoteVelocity::referenceBase(note, mscore ? mscore->midiRenderingState().method() : 1);
                   return note->customizeVelocity(dynamicsVel);
                   }
             }
@@ -305,7 +305,7 @@ void PianoLevelFilterVeloUser::setValue(Note* note, NoteEvent* /*evt*/, int valu
                   break;
             default:
             case Note::ValueType::OFFSET_VAL: {
-                  int dynamicsVel = NoteVelocity::referenceBase(note, mscore ? mscore->synthesizerState().method() : 1);
+                  int dynamicsVel = NoteVelocity::referenceBase(note, mscore ? mscore->midiRenderingState().method() : 1);
                   int newVelocity = NoteVelocity::offsetFor(dynamicsVel, value);
 
                   score->undo(new ChangeVelocity(note, Note::ValueType::OFFSET_VAL, newVelocity));

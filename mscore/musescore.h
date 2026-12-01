@@ -821,6 +821,7 @@ class MuseScore : public QMainWindow, public MuseScoreCore {
       void editInstrumentList();
 
       SynthesizerState synthesizerState() const;
+      SynthesizerState midiRenderingState() const;
       static Synthesizer* synthesizer(const QString& name);
 
       Q_INVOKABLE QString getLocaleISOCode() const;

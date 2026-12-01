@@ -5665,7 +5665,7 @@ void MuseScore::play(Element* e) const
             int channel = hChannel->channel();
 
             // reset the cc that is used for single note dynamics, if any
-            int cc = synthesizerState().ccToUse();
+            int cc = midiRenderingState().ccToUse();
             if (cc != -1)
                   seq->sendEvent(NPlayEvent(ME_CONTROLLER, channel, cc, 80));
 
@@ -5699,7 +5699,7 @@ void MuseScore::play(Element* e, int pitch) const
             const int channel = instr->channel(masterNote->subchannel())->channel();
 
             // reset the cc that is used for single note dynamics, if any
-            int cc = synthesizerState().ccToUse();
+            int cc = midiRenderingState().ccToUse();
             if (cc != -1)
                   seq->sendEvent(NPlayEvent(ME_CONTROLLER, channel, cc, 80));
 
@@ -8231,6 +8231,22 @@ SynthesizerState MuseScore::synthesizerState() const
       {
       SynthesizerState state;
       return synti ? synti->state() : state;
+      }
+
+SynthesizerState MuseScore::midiRenderingState() const
+      {
+      // MIDI rendering and velocity displays need the dynamics method and CC,
+      // not a serialized VST preset. Reading those controls stays local even
+      // while the instrument is processing audio on another thread/process.
+      SynthesizerState state;
+      if (synti) {
+            SynthesizerGroup master("master", {
+                  {4, QString::number(synti->dynamicsMethod())},
+                  {5, QString::number(synti->ccToUseIndex())}
+                  });
+            state.push_back(master);
+            }
+      return state;
       }
 
 //---------------------------------------------------------
