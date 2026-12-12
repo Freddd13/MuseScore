@@ -48,6 +48,7 @@
 #include "mscore/workflow/workflowcontext.h"
 #include <QDataStream>
 #include <QToolButton>
+#include <QTextBrowser>
 #include <QListWidget>
 #include <QPushButton>
 #include <QTreeWidget>
@@ -992,6 +993,32 @@ class TestPluginHost : public QObject {
             }
             QDir output(qEnvironmentVariable("HARMONY_TEST_ARTIFACTS",_settings.path()));
             QVERIFY(box->grab().save(output.filePath("ai-connection-063.png")));
+            if (qEnvironmentVariableIsSet("P3_TEST_PORTABLE_SKILLS")) {
+                  auto toggle = box->findChild<QToolButton*>("aiMaterialsToggle");
+                  QVERIFY(toggle);
+                  QTest::mouseClick(toggle, Qt::LeftButton);
+                  QTRY_VERIFY(box->findChild<QLabel*>("aiExpressionLibrary")->isVisible());
+                  QVERIFY(box->findChild<QLabel*>("aiEngravingSkill")->text().contains("kumo-1"));
+                  QVERIFY(box->findChild<QLabel*>("aiExpressionSkill")->text().contains("kumo-1"));
+                  QTest::qWait(100);
+                  QVERIFY(box->grab().save(output.filePath("portable-materials.png")));
+                  for (const auto& item : {qMakePair(QByteArray("aiOpenEngravingGuide"), QByteArray("共同时间列")),
+                                            qMakePair(QByteArray("aiOpenExpressionGuide"), QByteArray("67"))}) {
+                        auto button = box->findChild<QPushButton*>(QString::fromLatin1(item.first));
+                        QVERIFY(button && button->isVisible() && button->isEnabled());
+                        QVERIFY(button->visibleRegion().contains(button->rect().center()));
+                        QTest::mouseClick(button, Qt::LeftButton);
+                        auto page = box->findChild<QTextBrowser*>();
+                        QVERIFY(page && page->isVisible());
+                        QVERIFY(page->toPlainText().contains(QString::fromUtf8(item.second)));
+                        QPointer<QWidget> window = page->window();
+                        QVERIFY(window && window != box);
+                        QVERIFY(window->grab().save(output.filePath(QString::fromLatin1(item.first)+".png")));
+                        window->close();
+                        QTRY_VERIFY(window.isNull());
+                  }
+                  QTest::mouseClick(toggle, Qt::LeftButton);
+            }
             showPersonalGuide("docs/WORKSPACE_063_GUIDE.md");QTest::qWait(150);
             for(auto candidate:main->findChildren<QDialog*>())if(candidate->windowTitle()==QString::fromUtf8("个人功能说明")){QVERIFY(candidate->grab().save(output.filePath("ai-guide-063.png")));candidate->hide();}
             QFile ready(done+".ready");QVERIFY(ready.open(QIODevice::WriteOnly));ready.write("ready");ready.close();

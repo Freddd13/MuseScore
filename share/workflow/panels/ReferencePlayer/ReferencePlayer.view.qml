@@ -99,10 +99,20 @@ MuseScore {
   var selected=observer.expressionSelection(),tick=selected.notes&&selected.notes.length?selected.notes[0].tick:observer.tick,item=associations[selectedAssociation]
   if(tick===lastLinkedTick||tick<item.start||tick>item.end)return;lastLinkedTick=tick;media.seek(Project.mapped(item,tick))
  }
+ function tickAtRecording(item,ms) {
+  var points=[{tick:item.start,ms:item.from}].concat(item.anchors||[]).concat([{tick:item.end,ms:item.until}])
+  var i=1
+  while(i<points.length-1 && ms>points[i].ms)++i
+  var left=points[i-1],right=points[i]
+  return Math.round(left.tick+(ms-left.ms)*(right.tick-left.tick)/(right.ms-left.ms))
+ }
  function linkToScore(ms){
   if(!linkEditor||!observer||selectedAssociation<0||observer.playing)return
-  var item=associations[selectedAssociation],points=[{tick:item.start,ms:item.from}].concat(item.anchors||[]).concat([{tick:item.end,ms:item.until}]);if(ms<item.from||ms>item.until)return
-  var i=1;while(i<points.length-1&&ms>points[i].ms)i++;var a=points[i-1],b=points[i],tick=Math.round(a.tick+(ms-a.ms)*(b.tick-a.tick)/(b.ms-a.ms));lastLinkedTick=tick;observer.navigateWorkflow({start:tick,end:tick+1,firstTrack:item.firstTrack,endTrack:item.endTrack},false)
+  var item=associations[selectedAssociation]
+  if(ms<item.from||ms>item.until)return
+  var tick=tickAtRecording(item,ms)
+  lastLinkedTick=tick
+  observer.navigateWorkflow({start:tick,end:tick+1,firstTrack:item.firstTrack,endTrack:item.endTrack},false)
  }
  Timer {id:documentTimer;interval:250;onTriggered:root.saveScoreProject()}
  onTracksChanged:scheduleDocument()
@@ -145,6 +155,13 @@ MuseScore {
   lastSessionMode="audio";var r=audioProject.start({clips:clips,mixTracks:mixRows(tracks),joint:false,volume:jointVolume,loop:looping});if(r.error)error(r.error);else status="只播放参加的音轨，从各自片段开头一起开始；短音轨先结束。";
  }
  property real shownPosition:audioProject&&audioProject.playing?audioSourcePosition():media?media.position:0
+ readonly property real comparisonTime: {
+  if(transportTarget===1 && observer && observer.playing){
+   var item=associations[selectedAssociation],tick=observer.tick
+   if(item&&!item.stale&&tick>=item.start&&tick<item.end)return Project.mapped(item,tick)
+  }
+  return shownPosition
+ }
  function audioSourcePosition(){var elapsed=audioProject.position;var value=typeof audioProject.sourcePosition==="function"&&media?audioProject.sourcePosition(media.path,selectedTrack>=0?tracks[selectedTrack].id:""):-1;return value>=0?value:a+elapsed*(media?media.speed:1)}
  function keepAudioCursor(){if(usable&&audioProject&&typeof audioProject.sourcePosition==="function"){var value=audioProject.sourcePosition(media.path,selectedTrack>=0?tracks[selectedTrack].id:"");if(value>=0)media.seek(value)}}
  function playOriginal(position){
@@ -290,7 +307,8 @@ MuseScore {
   switchingTrack=true;tracks=list;sessions=objects;selectedTrack=-1;switchingTrack=false;
   session.open(Project.fileUrl(track.path));selectTrack(index);status="已恢复音轨："+track.name;persist();documentTimer.stop();saveScoreProject();
  }
- function startJoint(){
+ function startJoint(){startJointAt(-1)}
+ function startJointAt(tick){
   if(!audioReady){status="音频读取完成后即可一起播放。";return;}
   if(audioProject&&audioProject.expressionPreview){status="正在试听副本。请返回原谱后，再从这里开始新的联合播放。";return;}
   if(!audioProject||!audioProject.available||!observer||!curScore){status="需要支持多音频联动的软件版本。";return;}
@@ -302,7 +320,16 @@ MuseScore {
   var item=associations[selectedAssociation];observer.score=curScore;
   var request={revision:observer.analysisRevision(),start:item.start,end:item.end,occurrence:item.occurrence||1,mode:playbackMode,leader:item,speed:media.speed,tracks:tracks,volume:jointVolume,fade:fade};
   var plan=observer.referencePlan(request);if(plan.error){error(plan.error);return;}
-  plan.loop=looping;lastJointPlan=plan;lastSessionMode="joint";var r=observer.startReferencePlayback(plan);if(r.error)error(r.error);else status=playbackMode===0?"准备联合播放：开头对齐，此后各自保持速度。":"正在准备联合播放；临时速度不会保存到乐谱。";
+  plan.loop=looping
+  if(tick>item.start && tick<item.end){
+   var full=plan
+   request.start=tick
+   plan=observer.referencePlan(request)
+   if(plan.error){error(plan.error);return}
+   plan.loop=looping
+   plan.rewindPlan=full
+  }
+  lastJointPlan=plan;lastSessionMode="joint";var r=observer.startReferencePlayback(plan);if(r.error)error(r.error);else status=playbackMode===0?"准备联合播放：开头对齐，此后各自保持速度。":"正在准备联合播放；临时速度不会保存到乐谱。";
  }
  function stopJoint(){speedRestart.stop();var original=audioProject&&audioProject.playing&&!audioProject.joint;if(original)keepAudioCursor();restartLoop=false;loopRestart.stop();if(original)audioProject.stop();else if(observer)observer.stopReferencePlayback();status=original?"原曲已暂停，可从当前位置继续。":"乐谱和参加播放的音轨已停止。";}
  Timer{id:loopRestart;interval:100;onTriggered:root.startJoint()}
@@ -504,6 +531,65 @@ MuseScore {
  property bool spaceDown:false
  property bool spacePanned:false
  property int transportTarget:0
+ property string transportHint:""
+ Timer {id:hintLifetime;interval:4200;onTriggered:root.transportHint=""}
+ function explainTransport(text){transportHint=text;hintLifetime.restart()}
+ function playScoreAt(item,tick){
+  var range=Project.copy(item)
+  range.listenTick=tick
+  var result=observer.navigateWorkflow(range,true)
+  if(result.error)error(result.error)
+  else status="正在听乐谱 · 第 "+(item.occurrence||1)+" 遍"
+ }
+ // Read the clock before stopping either player. A change of listening
+ // material should leave the selected notation and alignment points alone.
+ function chooseTransport(target,replay){
+  transportHint=""
+  var audio=audioProject&&audioProject.playing
+  var music=observer&&observer.playing
+  if(!replay&&!music&&!audio){transportTarget=target;return}
+  var current=audio?(audioProject.joint?2:0):1
+  if(!replay&&current===target){transportTarget=target;return}
+  var item=associations[selectedAssociation]
+  if(!item||item.stale||!curScore||!observer){
+   if(replay&&target===0){seekAudio(a);return}
+   explainTransport(item&&item.stale?"请在关联行核对这段录音。":"选中录音和谱段，点“关联当前选段”即可从同一拍切换。")
+   return
+  }
+  if(audioProject.expressionPreview){explainTransport("当前在试听演奏建议。请先结束比较。");return}
+  if(target!==1&&(!audioReady||selectedTrack<0||tracks[selectedTrack].mute)){
+   explainTransport("请选择已读完、已取消静音的音轨。");return
+  }
+  var tick=item.start,ms=item.from
+  if(!replay){
+   if(current===0){
+    ms=audioProject.sourcePosition(media.path,tracks[selectedTrack].id)
+    if(ms<item.from||ms>=item.until){explainTransport("播放位置在关联外。点“从句首重听”回到这段录音。");return}
+    tick=Math.min(item.end-1,tickAtRecording(item,ms))
+   }else{
+    var pos=observer.workflowStatus().playback
+    if(!pos||pos.tick<item.start||pos.tick>=item.end||pos.occurrence!==(item.occurrence||1)){
+     explainTransport("请选择覆盖当前拍位和遍次的关联，或点“从句首重听”。");return
+    }
+    tick=pos.tick
+    ms=Project.mapped(item,tick)
+   }
+  }
+  if(audio)stopJoint()
+  if(music){
+   var stopped=observer.stopWorkflowPlayback()
+   if(stopped.error){error(stopped.error);return}
+  }
+  transportTarget=target
+  lastLinkedTick=tick
+  if(target===0){
+   media.seek(ms)
+   playingAssociation=true
+   playOriginal(ms)
+   if(audioProject.playing)audioProject.activeAssociation=item.id
+  }else if(target===1)playScoreAt(item,tick)
+  else startJointAt(tick)
+ }
  property var associationUndo:[]
  property var sliceBefore:null
  property bool changingSlice:false
@@ -513,7 +599,12 @@ MuseScore {
   if(transportTarget===1){
    if(observer&&observer.playing){observer.stopWorkflowPlayback();status="乐谱已停止。";return;}
    if(!observer||!curScore){status="打开乐谱后可以播放。";return;}
-   observer.score=curScore;var range=selectedAssociation>=0?associations[selectedAssociation]:observer.analysisScope(false),r=observer.navigateWorkflow(range,true);if(r.error)error(r.error);else status="正在播放乐谱。";return;
+   observer.score=curScore
+   var selected=associations[selectedAssociation]
+   if(selected){playScoreAt(selected,selected.start);return}
+   var r=observer.navigateWorkflow(observer.analysisScope(false),true)
+   if(r.error)error(r.error);else status="正在播放乐谱。"
+   return
   }
   if(!usable || !media.path){status="打开一段音频后即可播放。";return;}
   if(audioProject&&audioProject.playing){stopJoint();return;}
@@ -576,9 +667,19 @@ MuseScore {
    Desk.DeskButton {id:floatButton;text:typeof panelFloating==="boolean"&&panelFloating?"停靠":"悬浮";visible:!root.narrow;onClicked:{if(typeof root.setPanelFloating==="function")root.setPanelFloating(!root.panelFloating)}}
   }
   Flow {id:transport;Layout.fillWidth:true;Layout.preferredHeight:implicitHeight;spacing:5
-   Desk.DeskComboBox {objectName:"referenceTransportTarget";width:90;model:["原曲","乐谱","一起播放"];currentIndex:root.transportTarget;onActivated:root.transportTarget=currentIndex}
+   Desk.DeskComboBox {
+    objectName:"referenceTransportTarget";width:90;model:["原曲","乐谱","一起播放"]
+    currentIndex:root.transportTarget
+    onActivated:{root.chooseTransport(currentIndex,false);currentIndex=Qt.binding(function(){return root.transportTarget})}
+   }
    Desk.DeskButton {objectName:"referenceJointPlay";width:82;iconName:root.audioProject&&root.audioProject.playing?(root.audioProject.joint?"stop":"pause"):root.transportTarget===1&&root.observer&&root.observer.playing?"stop":"play";text:root.audioProject&&root.audioProject.playing?(root.audioProject.joint?"停止":"暂停"):root.transportTarget===1&&root.observer&&root.observer.playing?"停止":"播放";enabled:root.audioReady||root.audioProject&&root.audioProject.playing||root.transportTarget===1&&root.hasScore&&root.selectedAssociation>=0;onClicked:root.toggleReferencePlayback()}
-   Label {width:82;height:28;text:root.usable?root.time(root.shownPosition):"0:00.000";verticalAlignment:Text.AlignVCenter;color:theme.text}
+   Desk.DeskButton {
+    objectName:"referenceReplayPhrase";text:"从句首重听"
+    visible:root.selectedAssociation>=0
+    enabled:root.audioReady
+    onClicked:root.chooseTransport(root.transportTarget,true)
+   }
+   Label {width:82;height:28;text:root.usable?root.time(root.comparisonTime):"0:00.000";verticalAlignment:Text.AlignVCenter;color:theme.text}
    Common.SliderNumber {objectName:"referenceSpeed";width:root.compact?176:222;value:root.usable?root.media.speed*100:100;minimum:50;maximum:150;step:.5;decimals:1;caption:"速度";enabled:root.usable&&(!root.audioProject||!root.audioProject.playing||!root.audioProject.joint&&root.audioProject.playbackPlan.owner==="reference-panel");onEdited:root.changeSpeed(newValue/100);onEditingFinished:{root.storeTrack();root.persist()}}
    Common.SliderNumber {objectName:"referenceVolume";width:root.compact?176:222;value:root.usable?root.media.volume*100:80;caption:"音量";enabled:root.usable;onEdited:root.changeVolume(newValue/100);onEditingFinished:{root.storeTrack();root.persist()}}
    Desk.DeskSwitch {objectName:"referenceOnlyRange";text:"只播选段";checked:root.onlyRange;onClicked:{root.onlyRange=checked;root.applyLoop();root.storeTrack()}}
@@ -608,7 +709,7 @@ MuseScore {
    }
   }
   RowLayout {Layout.fillWidth:true;Layout.preferredHeight:28;visible:!root.compact
-   Label {Layout.fillWidth:true;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;text:root.readingAudioCount>0?"正在读取 "+root.readingAudioCount+" 条音频…":root.audioProject&&root.audioProject.playing?root.audioProject.status:root.status;color:theme.muted;font.pixelSize:11}
+   Label {Layout.fillWidth:true;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;text:root.transportHint||(root.readingAudioCount>0?"正在读取 "+root.readingAudioCount+" 条音频…":root.audioProject&&root.audioProject.playing?root.audioProject.status:root.status);color:theme.muted;font.pixelSize:11}
    Desk.DeskButton {objectName:"referenceCancelAudioRead";visible:root.readingAudioCount>0;iconName:"stop";text:"取消读取";onClicked:root.cancelAudioReads()}
   }
    Column {Layout.fillWidth:true;visible:!root.compact;spacing:6
@@ -631,7 +732,7 @@ MuseScore {
      for(var x=0;x<width;++x){var index=Math.floor((detail?(root.viewEnd-root.viewStart)*x/width:root.viewStart+(root.viewEnd-root.viewStart)*x/width)/duration*data.length);var level=data[Math.max(0,Math.min(data.length-1,index))]||0;var h=Math.max(1,Math.min(1,level)*height*.46);c.moveTo(x,height/2-h);c.lineTo(x,height/2+h);}c.stroke();
     }
    }
-   Rectangle {width:1;height:parent.height;color:theme.accent;x:root.usable?(root.shownPosition-root.viewStart)/(root.viewEnd-root.viewStart||1)*parent.width:0;visible:x>=0 && x<=parent.width}
+   Rectangle {width:1;height:parent.height;color:theme.accent;x:root.usable?(root.comparisonTime-root.viewStart)/(root.viewEnd-root.viewStart||1)*parent.width:0;visible:x>=0 && x<=parent.width}
    Rectangle {width:2;height:parent.height;color:theme.accent;x:(root.a-root.viewStart)/(root.viewEnd-root.viewStart||1)*parent.width}
    Rectangle {width:2;height:parent.height;color:theme.accent;x:(root.b-root.viewStart)/(root.viewEnd-root.viewStart||1)*parent.width}
    Repeater {model:root.selectedAssociation>=0&&root.selectedAssociation<root.associations.length?(root.associations[root.selectedAssociation].anchors||[]):[]

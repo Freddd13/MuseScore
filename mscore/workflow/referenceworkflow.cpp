@@ -160,10 +160,21 @@ QVariantMap ScoreObserver::startReferencePlayback(const QVariantMap& plan){
   connect(action,&QAction::toggled,session,[options,index](bool){(*options)[index].touched=true;});
  }
  connect(session,&QObject::destroyed,project,[project,guarded,options,finished]{*finished=true;QMetaObject::invokeMethod(project,"stop");if(seq&&guarded&&seq->score()==guarded->masterScore()&&seq->isPlaying())seq->stopWait();setReferenceClock({});setReferenceEndTick(-1);for(const auto& option:*options)if(option.action&&!option.touched)option.action->setChecked(option.before);});
- auto complete=[this,session,plan,finished,usesPreview,project]{
+ // A mid-phrase handoff starts with a shorter first pass. The next loop and
+ // Home should both restore the full association, including the lead-in.
+ const auto rewind=plan.contains("rewindPlan")?plan.value("rewindPlan").toMap():plan;
+ auto complete=[this,session,rewind,finished,usesPreview,project]{
   if(*finished)return;*finished=true;
   std::function<void()> restart;
-  if(project->property("repeatSelection").toBool())restart=usesPreview?playbackPreviewRepeat():std::function<void()>([this,plan,project]{if(!project->property("repeatSelection").toBool())return;auto next=plan;next["mixTracks"]=project->property("playbackPlan").toMap().value("mixTracks",plan.value("mixTracks"));next["loop"]=true;next["fromUtick"]=plan.value("startUtick",plan.value("fromUtick"));auto result=startReferencePlayback(next);if(result.contains("error"))emit workflowPlaybackError(result.value("error").toString());});
+  if(project->property("repeatSelection").toBool())restart=usesPreview?playbackPreviewRepeat():std::function<void()>([this,rewind,project]{
+   if(!project->property("repeatSelection").toBool())return;
+   auto next=rewind;
+   next["mixTracks"]=project->property("playbackPlan").toMap().value("mixTracks",rewind.value("mixTracks"));
+   next["loop"]=true;
+   next["fromUtick"]=rewind.value("startUtick",rewind.value("fromUtick"));
+   auto result=startReferencePlayback(next);
+   if(result.contains("error"))emit workflowPlaybackError(result.value("error").toString());
+  });
   session->deleteLater();
   if(restart){auto pending=new QObject(this);_workflowRepeat=pending;QTimer::singleShot(40,pending,[this,pending,restart]{_workflowRepeat.clear();pending->deleteLater();restart();});}
  };
@@ -186,10 +197,10 @@ QVariantMap ScoreObserver::startReferencePlayback(const QVariantMap& plan){
  connect(seq,&Seq::heartBeat,session,[guarded,end,natural](int,int tick,int){if(guarded&&seq->score()==guarded->masterScore()&&tick>=end){*natural=true;seq->stop();seq->stopNotes();}});
  connect(seq,&Seq::stopped,session,[session,natural,finished,end,position]{if(*finished)return;if(position()>=end-1)*natural=true;if(!*natural)session->deleteLater();});
  connect(this,&ScoreObserver::scoreChanged,session,[session,project]{QMetaObject::invokeMethod(project,"stop");if(seq&&seq->isPlaying())seq->stop();setReferenceClock({});session->deleteLater();});
- workflowContext()->setPlaybackRewind(session,[owner=QPointer<ScoreObserver>(this),guarded,plan,usesPreview]{
+ workflowContext()->setPlaybackRewind(session,[owner=QPointer<ScoreObserver>(this),guarded,rewind,usesPreview]{
   if(!owner||!guarded||!mscore||mscore->currentScore()!=guarded)return;
   owner->stopReferencePlayback();if(seq)seq->synchronizeStoppedGui();
-  auto restart=plan;
+  auto restart=rewind;
   if(usesPreview){
    if(!rewindPlaybackPreview(guarded,true))return;
    const auto audition=workflowContext()->audition();

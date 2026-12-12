@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #include "scorevideo.h"
+#include "../referenceaudio/referencecache.h"
 #include "mscore/musescore.h"
 #include "libmscore/chord.h"
 #include "libmscore/bracket.h"
@@ -249,12 +250,7 @@ void ScoreVideoDocument::prepare(const QVariantMap& fields)
         copy->updateVelo();
         for (auto value : _settings.value("staves").toList())
             build.staves.insert(value.toInt());
-        auto cache =
-            QSettings()
-                .value("spectrum/cacheDirectory",
-                       QDir("E:/").exists() ? QString("E:/MuseScoreCache") : QDir::tempPath())
-                .toString() +
-            "/score-video";
+        const auto cache = KumoAudio::referenceCacheDirectory() + "/score-video";
         QDir().mkpath(cache);
         build.snapshot.assets = std::make_shared<QTemporaryDir>(cache + "/session-XXXXXX");
         if (!build.snapshot.assets->isValid()) {

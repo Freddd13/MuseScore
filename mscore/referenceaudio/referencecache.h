@@ -13,13 +13,27 @@
 
 namespace KumoAudio {
 
+inline QString localFolder(const QString &configured, const QString &previous, const QString &fallback)
+{
+    if (QDir::isAbsolutePath(configured) && QDir().mkpath(configured) && QFileInfo(configured).isWritable())
+        return configured;
+    // Reuse a previous installation's folder. A drive letter on its own may
+    // belong to an unrelated removable drive on another computer.
+#ifdef Q_OS_WIN
+    const QFileInfo prior(previous);
+    if (prior.isDir() && prior.isWritable())
+        return previous;
+#else
+    Q_UNUSED(previous);
+#endif
+    return fallback;
+}
+
 inline QString referenceCacheDirectory()
 {
-#ifdef Q_OS_WIN
-    if (QDir("E:/").exists())
-        return "E:/MuseScoreCache";
-#endif
-    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    const auto configured = qEnvironmentVariable("KUMO_CACHE_DIR",
+        QSettings().value("spectrum/cacheDirectory").toString());
+    return localFolder(configured, "E:/MuseScoreCache", QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
 }
 
 inline void pruneReferenceCache(const QString& root, qint64 limit, const QString& keep = {})

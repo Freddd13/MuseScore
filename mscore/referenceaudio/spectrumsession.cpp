@@ -67,7 +67,7 @@ void writeCache(const QString &directory, const QString &key, const KumoAudio::S
 ReferenceSpectrumSession::ReferenceSpectrumSession(QObject *parent) : QObject(parent), _memory(128 * 1024) {
     _pool.setMaxThreadCount(1);_tempoPool.setMaxThreadCount(1);
     QSettings settings;
-    _directory = QDir(settings.value("spectrum/cacheDirectory", KumoAudio::referenceCacheDirectory()).toString())
+    _directory = QDir(KumoAudio::referenceCacheDirectory())
                      .filePath("kumo-spectrum-v1");
     _memory.setMaxCost(qBound(8, settings.value("spectrum/memoryMiB", 128).toInt(), 1024) * 1024);
     _diskMiB = qBound(0, settings.value("spectrum/diskMiB", 1024).toInt(), 16384);
@@ -104,12 +104,12 @@ QVariantMap ReferenceSpectrumSession::cacheOptions() const {
 }
 void ReferenceSpectrumSession::setCacheOptions(const QString &directory, int memoryMiB, int diskMiB) {
     cancel();
-    _directory = QDir(directory).filePath("kumo-spectrum-v1");
+    QSettings s;
+    s.setValue("spectrum/cacheDirectory", directory);
+    _directory = QDir(KumoAudio::referenceCacheDirectory()).filePath("kumo-spectrum-v1");
     {QMutexLocker lock(&_memoryMutex);
     _memory.setMaxCost(qBound(8, memoryMiB, 1024) * 1024);}
     _diskMiB = qBound(0, diskMiB, 16384);
-    QSettings s;
-    s.setValue("spectrum/cacheDirectory", directory);
     s.setValue("spectrum/memoryMiB", _memory.maxCost() / 1024);
     s.setValue("spectrum/diskMiB", _diskMiB);
     emit cacheOptionsChanged();

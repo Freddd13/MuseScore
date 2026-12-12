@@ -335,6 +335,7 @@ class PerformanceEditor : public QWidget, public MuseScoreView {
       QPointer<Seq> _sequencer;
       QVector<QMetaObject::Connection> _sequencerConnections;
       void updatePlayhead();
+      void invalidatePlayheadLine(double x);
       void seek(int);
       void playbackNotes();
       void updateHover(int);

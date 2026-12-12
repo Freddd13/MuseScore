@@ -44,7 +44,6 @@ class PerformanceIntervalIndex {
       };
 class PerformancePlayhead : public QWidget {
       PerformanceEditor* _editor;
-      int _lastX = -10000;
       void paintEvent(QPaintEvent*) override;
    public:
       explicit PerformancePlayhead(PerformanceEditor*);

@@ -5,10 +5,14 @@ namespace {
 class CombinedPaintCounter126 : public QObject {
       QMap<QObject*,int> counts;
       bool eventFilter(QObject* object,QEvent* event) override {
-            if(event->type()==QEvent::Paint)++counts[object];return false;
+            if(event->type()==QEvent::Paint)++counts[object];
+            if(event->type()==QEvent::UpdateRequest)++requests;
+            if(event->type()==QEvent::Expose)++exposures;
+            return false;
             }
 public:
-      explicit CombinedPaintCounter126(const QList<QWidget*>& widgets) {
+      int requests=0,exposures=0;
+      explicit CombinedPaintCounter126(const QList<QObject*>& widgets) {
             for(auto widget:widgets)widget->installEventFilter(this);
             }
       int count(QObject* object)const{return counts.value(object);}
@@ -194,6 +198,8 @@ void TestPluginHost::combinedPlaybackGui126()
         QTRY_VERIFY2_WITH_TIMEOUT(!session->property("busy").toBool()&&!qvariant_cast<QImage>(session->property("image")).isNull(),
             qPrintable(QString("Pass %1, %2: %3, %4").arg(round).arg(display->currentText(),session->property("status").toString(),
                 QString::fromUtf8(QJsonDocument::fromVariant(session->property("info")).toJson(QJsonDocument::Compact)))),20000);
+        const auto spectrumInfo=session->property("info").toMap();
+        QVERIFY(spectrumInfo.value("requestedBlocks").toInt()<=spectrumInfo.value("totalBlocks").toInt());
         QTRY_VERIFY_WITH_TIMEOUT(!useHarmony||!harmony->property("analysisDirty").toBool(),20000);
         const auto preparedMs=preparation.elapsed();
         QSignalSpy spectrumChanges(session,SIGNAL(changed())); QSignalSpy mediaChanges(media,SIGNAL(changed()));
@@ -215,14 +221,29 @@ void TestPluginHost::combinedPlaybackGui126()
         if(mode==0) { getAction("play")->trigger(); QTRY_VERIFY_WITH_TIMEOUT(sequence->isPlaying(),10000); }
         else if(mode==1) { reference->setProperty("transportTarget",0); QVERIFY(QMetaObject::invokeMethod(reference,"toggleReferencePlayback")); QTRY_VERIFY_WITH_TIMEOUT(media->property("playing").toBool(),10000); }
         else { QVERIFY(QMetaObject::invokeMethod(reference,"startJoint")); QTRY_VERIFY_WITH_TIMEOUT(sequence->isPlaying()&&media->property("playing").toBool(),10000); }
+        const double startPosition=media->property("position").toDouble();
         QVector<double> gaps,zooms; QElapsedTimer clock; clock.start(); qint64 previous=clock.nsecsElapsed(); QTimer ticker; ticker.setTimerType(Qt::PreciseTimer); ticker.setInterval(16);
         QObject::connect(&ticker,&QTimer::timeout,main,[&] { const auto now=clock.nsecsElapsed(); gaps.append((now-previous)/1.e6); previous=now; });
         QVariantList events,nativeEvents;
         int notePaints=0,parameterPaints=0,spectrumPaints=0;
-        { CombinedPaintCounter126 painted({notes,canvas,spectrumCanvas});PlaybackGuiProbe125 probe;
+        { CombinedPaintCounter126 painted({notes,canvas,spectrumCanvas,main,main->windowHandle()});PlaybackGuiProbe125 probe;
             PianoNativeProbe129 native(qEnvironmentVariableIsSet("P2_COMBINED_PROFILE_NATIVE"));ticker.start();
             for(int second=0;second<seconds;++second) {
                 QTest::qWait(1000);
+                if(qEnvironmentVariableIsSet("P2_COMBINED_TRACE_PAINT")) {
+                    qInfo()<<"Canvas updates"<<QDateTime::currentMSecsSinceEpoch()<<round<<second
+                           <<painted.count(notes)<<painted.count(canvas)<<painted.count(main)
+                           <<painted.requests<<painted.exposures<<main->windowHandle()->isExposed()
+                           <<main->windowHandle()->visibility()<<main->windowState()
+                           <<main->isVisible()<<main->updatesEnabled()<<main->testAttribute(Qt::WA_Mapped)
+                           <<main->testAttribute(Qt::WA_WState_InPaintEvent)<<QWidget::mouseGrabber()
+                           <<QApplication::activeModalWidget()
+#ifdef Q_OS_WIN
+                           <<GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)
+                           <<GetGuiResources(GetCurrentProcess(),GR_USEROBJECTS)
+#endif
+                           ;
+                }
                 if(vst) {
                     QCOMPARE(vst->rack().plugin(vst->pianoSlot(score->midiMapping().front().articulation()->channel())),sharedPiano);
                     if(vendorRequested)QVERIFY(sharedPiano->editorVisible());
@@ -231,10 +252,29 @@ void TestPluginHost::combinedPlaybackGui126()
                     QElapsedTimer timer; timer.start();
                     for(int step=0;step<4;++step) { auto view=main->currentScoreView(); QPointF point(view->width()/2.,view->height()/2.); QWheelEvent event(point,view->mapToGlobal(point.toPoint()),QPoint(),QPoint(0,step%2?-120:120),Qt::NoButton,Qt::ControlModifier,Qt::NoScrollPhase,false); QCoreApplication::sendEvent(view,&event); QApplication::processEvents(); }
                     zooms.append(timer.nsecsElapsed()/1.e6);
-                    auto scroll=pane->findChild<QScrollBar*>("spectrumTimeScroll"); QVERIFY(scroll); scroll->setValue(qMin(scroll->maximum(),scroll->value()+7000));
+                    auto scroll=pane->findChild<QScrollBar*>("spectrumTimeScroll");
+                    QVERIFY(scroll);
+                    // A stationary viewport at EOF correctly skips off-screen
+                    // playhead repaints. Keep browsing on later passes.
+                    const int next=scroll->value()==scroll->maximum()
+                        ? scroll->minimum() : qMin(scroll->maximum(),scroll->value()+7000);
+                    scroll->setValue(next);
                 }
             }
             ticker.stop(); events=probe.report();nativeEvents=native.report();notePaints=painted.count(notes);parameterPaints=painted.count(canvas);spectrumPaints=painted.count(spectrumCanvas);
+        }
+        // Gather the track, time and visible area before a stop changes the session.
+        auto tracksBox=pane->findChild<QComboBox*>("transcriptionTracks"); QVERIFY(tracksBox);
+        const auto clipsNow=media->property("workflowPlaybackPlan").toMap().value("clips").toList();
+        const auto trackId=clipsNow.value(0).toMap().value("id").toString();
+        const auto position=media->property("position").toDouble();
+        qInfo()<<"Playhead"<<round<<startPosition<<position<<trackId<<tracksBox->currentData()
+               <<mediaChanges.count()<<notePaints<<parameterPaints<<spectrumPaints;
+        if(!notePaints||!parameterPaints||(!spectrumPaints&&display->currentIndex()==0)) {
+            qInfo()<<"View at stop"<<media->property("status")<<media->property("diagnostics")
+                   <<session->property("info")<<notes->visibleRegion()<<canvas->visibleRegion()
+                   <<main->updatesEnabled()<<editor->updatesEnabled()<<editorDock->isVisible();
+            main->grab().save(output.filePath(QString("missing-paint-%1.png").arg(round)));
         }
         QVERIFY(notePaints>0&&parameterPaints>0);if(display->currentIndex()==0)QVERIFY(spectrumPaints>0);
         const auto sourceBuffersAfter=sourceDiagnostics();

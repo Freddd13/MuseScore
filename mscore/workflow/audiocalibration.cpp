@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #include "audiocalibration.h"
+#include "../referenceaudio/referencecache.h"
 #include "instrumentprobe.h"
 #include "scoremixstate.h"
 #include "documentsettings.h"
@@ -257,7 +258,7 @@ void AudioCalibrationPanel::start()
     preview->setChecked(false);
     if(hasPendingCfxEdits(owner)){message->setText(tr("请先关闭 CFX 音色窗口，待读取当前音色后再测量。"));return;}
     captureScoreMix(owner);saveVstEdits(owner);
-    const QString cache=qEnvironmentVariable("KUMO_CACHE_DIR",QDir("E:/").exists()?QString("E:/MuseScoreCache"):QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
+    const QString cache = KumoAudio::referenceCacheDirectory();
     QDir().mkpath(cache+"/calibration");files.reset(new QTemporaryDir(cache+"/calibration/measure-XXXXXX"));
     if(!files->isValid()){message->setText(tr("无法建立测量目录：%1").arg(cache));return;}
     const auto snapshot=files->filePath("score.mscz");

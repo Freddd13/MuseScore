@@ -377,11 +377,9 @@ void PerformanceEditor::updatePlayhead()
                   }
             }
       if(_workflowPanel&&_workflowPanel->isVisible())if(auto lane=_workflowPanel->findChild<QWidget*>("performanceWorkflowLanes"))lane->update();
-      for (QWidget* canvas : {static_cast<QWidget*>(_noteCanvas), static_cast<QWidget*>(_ruler), _canvas}) {
-            const int oldX = qRound(xForTick(comparisonPlayTick(previous), false)), newX = qRound(xForTick(comparisonPlayTick(tick), false));
-            if (previous >= 0) canvas->update(QRect(oldX - 3, 0, 7, canvas->height()));
-            canvas->update(QRect(newX - 3, 0, 7, canvas->height()));
-            }
+      if (previous >= 0)
+            invalidatePlayheadLine(xForTick(comparisonPlayTick(previous), false));
+      invalidatePlayheadLine(xForTick(comparisonPlayTick(tick), false));
       }
 void PerformanceEditor::playbackNotes()
       {

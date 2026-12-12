@@ -120,23 +120,85 @@ void showRegionalDifference(ScoreView *view, Score *other, const QVariantList &c
 }
 bool regionalAuditionEnabled(){return DocumentSettings().value("regionalVariants/auditionCompare",false).toBool();}
 void setRegionalAuditionEnabled(bool value){DocumentSettings().setValue("regionalVariants/auditionCompare",value);}
-QVariantMap switchRegionalWriting(ScoreView* view,const QString& group,const QString& variant){
-      if(!view||!view->score()||!view->score()->isMaster())return {{"error",QObject::tr("请回到可编辑的总谱。")}};
-      if (mscore->currentScoreView() != view) mscore->setCurrentScoreView(view);
-      for (auto value : RegionalVariants::state(view->score()).value("groups").toList()) {
-            const auto g=value.toMap();
-            if (g.value("id").toString()==group && g.value("active").toString()==variant)
-                  return {{"ok",true},{"unchanged",true}};
-      }
-      stopPlaybackPreview(true);auto media=referenceProject();if(media->property("playing").toBool())QMetaObject::invokeMethod(media,"stop");
-      if(seq&&seq->isPlaying())seq->stopWait();if(seq&&!seq->backgroundRenderingIdle())return {{"error",QObject::tr("声音正在准备，请稍后切换。")}};
-      setReferenceClock({});setReferenceEndTick(-1);auto score=view->score();auto result=RegionalVariants::select(score,group,variant);if(result.contains("error"))return result;mscore->endCmd();view->update();
-      if(regionalAuditionEnabled())for(auto value:RegionalVariants::state(score).value("groups").toList()){
-            auto g=value.toMap();if(g.value("id").toString()!=group)continue;
-            auto observer=view->findChild<PluginAPI::ScoreObserver*>("regionalAuditionObserver");if(!observer){observer=new PluginAPI::ScoreObserver(view);observer->setObjectName("regionalAuditionObserver");}
-            PluginAPI::Score wrapped(score);observer->setScore(&wrapped);const auto play=observer->navigateWorkflow({{"start",g.value("start")},{"end",g.value("end")},{"firstTrack",g.value("tracks").toList().front()},{"occurrence",1}},true);
-            if(play.contains("error"))result["playbackError"]=play.value("error");break;
+namespace {
+enum class RegionalAction { Writing, Combination, Replay };
+
+QVariantMap changeTake(ScoreView* view, const QString& groupId, RegionalAction action, const QString& choice)
+{
+      if (!view || !view->score() || !view->score()->isMaster())
+            return {{"error", QObject::tr("请回到可编辑的总谱。")}};
+      if (mscore->currentScoreView() != view)
+            mscore->setCurrentScoreView(view);
+      auto score = view->score();
+      QVariantMap group;
+      for (const auto& entry : RegionalVariants::state(score).value("groups").toList()) {
+            if (entry.toMap().value("id").toString() == groupId) {
+                  group = entry.toMap();
+                  break;
+                  }
+            }
+      if (group.isEmpty() && action != RegionalAction::Combination)
+            return {{"error", QObject::tr("请先选中一组写法。")}};
+      if (action == RegionalAction::Writing && group.value("active").toString() == choice)
+            return {{"ok", true}, {"unchanged", true}};
+
+      auto observer = view->findChild<PluginAPI::ScoreObserver*>("regionalAuditionObserver");
+      if (!observer) {
+            observer = new PluginAPI::ScoreObserver(view);
+            observer->setObjectName("regionalAuditionObserver");
+            }
+      PluginAPI::Score wrapped(score);
+      observer->setScore(&wrapped);
+      // Read the sounding position before stopping. Selecting a different
+      // writing can replace every chord in this range, including the cue note.
+      QVariantMap range;
+      if (!group.isEmpty() && (action == RegionalAction::Replay || regionalAuditionEnabled())) {
+            const auto position = observer->workflowStatus().value("playback").toMap();
+            const int start = group.value("start").toInt(), end = group.value("end").toInt();
+            const int tick = position.value("tick", -1).toInt();
+            const bool inside = start <= tick && tick < end;
+            range = {{"start", start}, {"end", end}, {"firstTrack", group.value("tracks").toList().value(0)},
+                     {"occurrence", inside ? position.value("occurrence").toInt() : 1},
+                     {"listenTick", inside && action != RegionalAction::Replay ? tick : start}};
+            }
+      if (observer->stopWorkflowPlayback().contains("error"))
+            return {{"error", QObject::tr("声音正在准备，请稍后切换。")}};
+      auto media = referenceProject();
+      if (media->property("playing").toBool())
+            QMetaObject::invokeMethod(media, "stop");
+      setReferenceClock({});
+      setReferenceEndTick(-1);
+      QVariantMap result{{"ok", true}};
+      if (action != RegionalAction::Replay) {
+            result = action == RegionalAction::Combination
+                  ? RegionalVariants::selectCombination(score, choice)
+                  : RegionalVariants::select(score, groupId, choice);
+            if (result.contains("error"))
+                  return result;
+            mscore->endCmd();
+            view->update();
+            }
+      if (!range.isEmpty()) {
+            const auto play = observer->navigateWorkflow(range, true);
+            if (play.contains("error"))
+                  result["playbackError"] = play.value("error");
+            else
+                  result["audition"] = range;
             }
       return result;
-      }
+}
+}
+
+QVariantMap switchRegionalWriting(ScoreView* view, const QString& group, const QString& variant)
+{
+      return changeTake(view, group, RegionalAction::Writing, variant);
+}
+QVariantMap switchRegionalCombination(ScoreView* view, const QString& group, const QString& combination)
+{
+      return changeTake(view, group, RegionalAction::Combination, combination);
+}
+QVariantMap replayRegionalWriting(ScoreView* view, const QString& group)
+{
+      return changeTake(view, group, RegionalAction::Replay, {});
+}
 }

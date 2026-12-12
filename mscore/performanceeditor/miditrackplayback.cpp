@@ -446,11 +446,8 @@ void MidiTrackPane::poll()
                 _editor->_scroll->setValue(qMax(0, tick - int(span * .12)));
                 _editor->_automaticScroll = false;
             }
-            for (QWidget* surface : {static_cast<QWidget*>(_editor->_noteCanvas), _editor->_canvas,
-                                     static_cast<QWidget*>(_editor->_ruler)})
-                for (int at : {previous, tick})
-                    surface->update(
-                        QRect(qRound(_editor->xForTick(at, false)) - 3, 0, 7, surface->height()));
+            for (int at : {previous, tick})
+                _editor->invalidatePlayheadLine(_editor->xForTick(at, false));
         } else if (!playback.value("requested").toBool()) {
             _playbackId = 0;
             if (!_scorePlayback) {

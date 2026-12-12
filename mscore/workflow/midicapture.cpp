@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL version 2.
 #include "midicapture.h"
+#include "../referenceaudio/referencecache.h"
 #include "featuregate.h"
 #include "workflowcontext.h"
 #include "mscore/musescore.h"
@@ -269,11 +270,10 @@ void MidiCaptureSession::finish() {
                   }
             track.append(QByteArray::fromHex("00ff2f00"));QByteArray data("MThd");number(data,6,4);number(data,0,2);number(data,1,2);number(data,9600,2);
             data.append("MTrk");number(data,track.size(),4);data.append(track);
-            QString defaultFolder=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/recordings";
-#ifdef Q_OS_WIN
-            if(QFileInfo("E:/").isDir())defaultFolder="E:/MuseScoreCache/recordings";
-#endif
-            const QString folder=QSettings().value("workflow/recordingDirectory",defaultFolder).toString();
+            const QString folder = KumoAudio::localFolder(
+                  QSettings().value("workflow/recordingDirectory").toString(),
+                  "E:/MuseScoreCache/recordings",
+                  QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/recordings");
             if(!QDir().mkpath(folder))return QString();const QString path=folder+"/recording-"+QUuid::createUuid().toString(QUuid::WithoutBraces)+".mid";
             QSaveFile file(path);if(!file.open(QIODevice::WriteOnly)||file.write(data)!=data.size()||!file.commit())return QString();
             // Keep the saved take accessible after its score or panel has closed.

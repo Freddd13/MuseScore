@@ -1,8 +1,16 @@
 topic	path	symbol	line	role	tests
+试写接续	mscore/workflow/regionalcomparison.cpp	changeTake	126	换写法和切组合前读取正在播放的拍位，重听时保留遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+试写试听入口	mscore/workflow/regionalpanel.cpp	void reportTake	454	显示接续拍位或句首及当前反复遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+原曲与乐谱同拍接续	share/workflow/panels/ReferencePlayer/ReferencePlayer.view.qml	function chooseTransport	546	切换播放材料前读取时钟，核对关联、遍次和内部对齐点	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+句中播放	mscore/workflow/scoreworkflow.cpp	ScoreObserver::navigateWorkflow	161	保留谱面选择，从指定遍次的目标拍开始播放	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+对听时回到句首	mscore/workflow/referenceworkflow.cpp	const auto rewind=plan.contains	165	返回关联起点，保留反复遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+播放线局部刷新	mscore/performanceeditor/performanceview.cpp	void PerformanceEditor::invalidatePlayheadLine	116	卷帘、力度与频谱按播放线新旧位置刷新	mtest/mscore/pluginhost/combined_gui_126_tests.inc#combinedPlaybackGui126
+跨电脑资料目录	mscore/referenceaudio/referencecache.h	inline QString referenceCacheDirectory	32	先用个人位置，再找已用目录和本机可写目录	mtest/mscore/pluginhost/tst_pluginhost.cpp
+内置技能示例	mscore/workflow/aiconnectionpanel.inc	void openGuide	25	用随包资料打开净书与乐句力度示例	mtest/mscore/pluginhost/tst_pluginhost.cpp
 频谱录音边界	mscore/referenceaudio/spectrum.cpp	SpectrumTile spectrum	84	尾块只读到录音结束	mtest/mscore/pluginhost/combined_gui_126_tests.inc#combinedPlaybackGui126
 整谱频谱投影	mscore/referenceaudio/spectrumsession.cpp	void ReferenceSpectrumSession::begin	128	保留整谱宽度，按录音时长限制分析与缓存	mtest/mscore/pluginhost/combined_gui_126_tests.inc#combinedPlaybackGui126
 固定连接入口	main/kumomcp.cpp	main	12	查找随包 MCP 并透传标准输入输出	mtest/mscore/pluginhost/tst_pluginhost.cpp
-连接版本和能力	mscore/workflow/aiconnectionpanel.inc	setCodexState	115	区别配置路径、运行会话、随包工具	mtest/mscore/pluginhost/ai_154_tests.inc
+连接版本和能力	mscore/workflow/aiconnectionpanel.inc	setCodexState	171	区别配置路径、运行会话、随包工具	mtest/mscore/pluginhost/ai_154_tests.inc
 按谱恢复与播放	mscore/workflow/workspaceviews.cpp	activate	394	切视图时标明布局恢复，限制回调所属谱窗	mtest/mscore/pluginhost/playback_176_tests.inc
 临时面板移动	mscore/plugin/qmlplugin.cpp	changingPanelLayout	117	原曲面板分辨临时切换和主动隐藏	mtest/mscore/pluginhost/playback_176_tests.inc
 中断后归还鼠标	mscore/performanceeditor/performanceeditor.cpp	PerformanceEditor::eventFilter	1403	按实际按键回收原生谱面手势	mtest/mscore/pluginhost/input_174_tests.inc

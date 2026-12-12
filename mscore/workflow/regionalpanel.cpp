@@ -48,6 +48,7 @@
 #include <QPushButton>
 #include <QSaveFile>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSet>
 #include <QSpinBox>
 #include <QTimer>
@@ -94,6 +95,7 @@ class RegionalPanel : public QWidget {
       QLabel *_scope;
       QLabel *_help;
       QScrollArea *_quickStrip;
+      QPushButton *_replay;
       QPushButton *_delete = nullptr, *_deleteCombination = nullptr;
       QCheckBox *_scoreButtons = nullptr;
       QHBoxLayout *_choices;
@@ -217,6 +219,8 @@ class RegionalPanel : public QWidget {
             _help->setVisible(g.isEmpty());
             _scope->setVisible(!g.isEmpty());
             _quickStrip->setVisible(!g.isEmpty());
+            _replay->setVisible(!g.isEmpty());
+            _listen->setVisible(!g.isEmpty());
             if (_delete) {
                   _delete->setEnabled(!g.isEmpty());
                   _delete->setToolTip(variant().isEmpty() ? tr("删除选中的方案组，保留当前谱面内容。")
@@ -258,6 +262,11 @@ class RegionalPanel : public QWidget {
       }
       void refresh() {
             auto master = score();
+            if (master != _master) {
+                  QSignalBlocker guard(_listen);
+                  _listen->setChecked(regionalAuditionEnabled());
+                  _status->clear();
+            }
             auto data = RegionalVariants::state(master);
             if (master == _master && data == _last){compare();return;}
             QString selectedGroupId = group(), selectedVariantId = variant();
@@ -440,7 +449,19 @@ class RegionalPanel : public QWidget {
                                        .arg(_tree->currentItem()->text(0)));
                   return;
             }
-            report(result,result.contains("playbackError")?tr("写法已切换。%1").arg(result.value("playbackError").toString()):regionalAuditionEnabled()?tr("正在从同一片段起点试听。"):tr("已切换写法，可以继续编辑。"));
+            reportTake(result, tr("已切换写法，可以继续编辑。"));
+      }
+      void reportTake(const QVariantMap &result, const QString &edited) {
+            const auto range = result.value("audition").toMap();
+            if (result.contains("playbackError"))
+                  report(result, edited + result.value("playbackError").toString());
+            else if (range.isEmpty())
+                  report(result, edited);
+            else {
+                  const auto cue = range.value("listenTick").toInt() == range.value("start").toInt()
+                             ? tr("从句首试听") : tr("从刚才的拍位继续");
+                  report(result, tr("第 %1 遍 · %2。按空格停止。").arg(range.value("occurrence").toInt()).arg(cue));
+            }
       }
       void mainChoice() {
             if (!idle())
@@ -522,21 +543,7 @@ class RegionalPanel : public QWidget {
                    tr("组合已删除，当前各段写法保持原样。Ctrl+Z可恢复。"));
       }
       void audition() {
-            if (!idle())
-                  return;
-            auto g = selectedGroup();
-            if (g.isEmpty()) {
-                  _status->setText(tr("请先选中一组方案。"));
-                  return;
-            }
-            PluginAPI::Score wrapped(score());
-            _observer->setScore(&wrapped);
-            QVariantMap range{{"start", g.value("start")},
-                              {"end", g.value("end")},
-                              {"firstTrack", g.value("tracks").toList().front()},
-                              {"occurrence", 1}};
-            report(_observer->navigateWorkflow(range, true),
-                   tr("正在从这段的进入前文试听当前组合。停止仍使用乐谱播放按钮或空格。"));
+            reportTake(replayRegionalWriting(mscore->currentScoreView(), group()), {});
       }
       void showMain() {
             if (!idle())
@@ -775,24 +782,38 @@ class RegionalPanel : public QWidget {
             _scope = new QLabel(this);
             _scope->setObjectName("regionalCurrent");
             _scope->setWordWrap(true);
-            layout->addWidget(_scope);
+            layout->insertWidget(0, _scope);
             auto strip = new QScrollArea(this);
             _quickStrip=strip;
             strip->setWidgetResizable(true);
-            strip->setFixedHeight(58);
+            strip->setFixedHeight(_delete->sizeHint().height() +
+                                  strip->horizontalScrollBar()->sizeHint().height() + 6);
             strip->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
             auto host = new QWidget(strip);
             _choices = new QHBoxLayout(host);
             _choices->setContentsMargins(0, 0, 0, 0);
             _choices->setSizeConstraint(QLayout::SetMinimumSize);
             strip->setWidget(host);
-            layout->addWidget(strip);
-            layout->removeWidget(_scope);layout->removeWidget(strip);
-            layout->insertWidget(0,_scope);layout->insertWidget(1,strip);
+            layout->insertWidget(1, strip);
+            auto auditionRow = new ControlFlowLayout;
+            layout->insertLayout(2, auditionRow);
+            _listen = new QCheckBox(tr("试听比较 · 换写法时接着听"), this);
+            _listen->setObjectName("regionalAuditionCompare");
+            _listen->setChecked(regionalAuditionEnabled());
+            auditionRow->addWidget(_listen);
+            connect(_listen, &QCheckBox::toggled, this, [](bool value) { setRegionalAuditionEnabled(value); });
+            _replay = button(auditionRow, tr("从句首重听"), "regionalAudition", [this] { audition(); });
+            _status = new QLabel(this);
+            _status->setObjectName("regionalStatus");
+            _status->setWordWrap(true);
+            _status->setMinimumHeight(_status->fontMetrics().lineSpacing() * 2);
+            layout->insertWidget(3, _status);
             _tree = new QTreeWidget(this);
             _tree->setObjectName("regionalTree");
             _tree->setColumnCount(2);
             _tree->setHeaderLabels({tr("方案与写法"), tr("范围／用途")});
+            _tree->setIndentation(14);
+            _tree->setColumnWidth(0, _tree->fontMetrics().horizontalAdvance(tr("A 流动分解伴奏")) + 44);
             _tree->setSelectionMode(QAbstractItemView::SingleSelection);
             layout->addWidget(_tree, 1);
             _tree->setToolTip(tr("单击写法名称即可切换；也可以用方向键选中后按回车。加粗并标为“当前”的写法正在谱面中编辑。"));
@@ -817,17 +838,14 @@ class RegionalPanel : public QWidget {
             _deleteCombination->setEnabled(false);
             connect(_combinations,QOverload<int>::of(&QComboBox::currentIndexChanged),this,
                     [this](int index){ _deleteCombination->setEnabled(index > 0); });
-            connect(_combinations,QOverload<int>::of(&QComboBox::activated),this,[this](int i){if(i<=0||!idle())return;report(RegionalVariants::selectCombination(score(),_combinations->itemData(i).toString()),tr("已切换整组选择；Ctrl+Z可一起恢复。"));if(regionalAuditionEnabled())audition();});
-            _listen=new QCheckBox(tr("试听比较：切换后从同处听"),this);_listen->setObjectName("regionalAuditionCompare");_listen->setChecked(regionalAuditionEnabled());layout->addWidget(_listen);connect(_listen,&QCheckBox::toggled,this,[](bool value){setRegionalAuditionEnabled(value);});
+            connect(_combinations, QOverload<int>::of(&QComboBox::activated), this, [this](int i) {
+                  if (i <= 0) return;
+                  const auto result = switchRegionalCombination(mscore->currentScoreView(), group(), _combinations->itemData(i).toString());
+                  reportTake(result, tr("已切换组合。Ctrl+Z 可一起恢复。"));
+            });
             auto transport = new ControlFlowLayout;
             layout->addLayout(transport);
             button(transport, tr("切换所选写法"), "regionalSwitch", [this] { switchTo(); });
-            button(transport, tr("从同处听"), "regionalAudition", [this] { audition(); });
-            _status = new QLabel(tr("选中要尝试的几小节，点“保存为A”。"), this);
-            _status->setObjectName("regionalStatus");
-            _status->setWordWrap(true);
-            _status->setMinimumHeight(48);
-            layout->addWidget(_status);
             _observer = new PluginAPI::ScoreObserver(this);
             _refresh.setInterval(500);
             connect(&_refresh, &QTimer::timeout, this, [this] { refresh(); });

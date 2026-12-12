@@ -36,6 +36,9 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTcpServer>
+#include <QTextBrowser>
+#include <QTextTable>
+#include <QGridLayout>
 #include <QTimer>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -131,8 +134,14 @@ QString findResearchFile(const QString &envName, const QString &repository,
   return {};
 }
 QString installedSkill(const QString &name) {
-  const auto codexHome = qEnvironmentVariable("CODEX_HOME", QDir::home().filePath(".codex"));
-  for (const auto &root : {QDir::home().filePath(".agents/skills"), QDir(codexHome).filePath("skills")}) {
+  // Match Path.home() in the MCP process, including an isolated Windows profile.
+#ifdef Q_OS_WIN
+  const QDir home(qEnvironmentVariable("USERPROFILE", QDir::homePath()));
+#else
+  const QDir home = QDir::home();
+#endif
+  const auto codexHome = qEnvironmentVariable("CODEX_HOME", home.filePath(".codex"));
+  for (const auto &root : {home.filePath(".agents/skills"), QDir(codexHome).filePath("skills")}) {
     if (auto skill = readableFile(QDir(root).filePath(name + "/SKILL.md")); !skill.isEmpty())
       return skill;
   }

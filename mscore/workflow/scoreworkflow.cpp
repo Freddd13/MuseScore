@@ -69,7 +69,19 @@ QVariantMap ScoreObserver::stopWorkflowPlayback() {
 }
 QVariantMap ScoreObserver::workflowStatus() {
  if(!_score)return {{"error","no-score"}};auto master=_score->masterScore();
- return {{"revision",analysisRevision()},{"file",master->fileInfo()->absoluteFilePath()},{"name",master->name()},{"dirty",master->dirty()},{"readOnly",master->readOnly()},{"scoreSession",workflowScoreSession(master)}};
+ QVariantMap status{{"revision",analysisRevision()},{"file",master->fileInfo()->absoluteFilePath()},{"name",master->name()},{"dirty",master->dirty()},{"readOnly",master->readOnly()},{"scoreSession",workflowScoreSession(master)}};
+ if(playing()){
+  // The selection and the previous GUI heartbeat can both trail the audio.
+  const auto& repeats=master->repeatList();
+  const int utick=seq->getCurTick(), tick=repeats.utick2tick(utick);
+  int pass=0;
+  for(auto span:repeats){
+   if(span->utick>utick)break;
+   if(tick>=span->tick&&tick<span->tick+span->len())++pass;
+  }
+  status["playback"]=QVariantMap{{"tick",tick},{"utick",utick},{"occurrence",qMax(1,pass)}};
+ }
+ return status;
 }
 QVariantMap ScoreObserver::workflowInfo() {
  if(!_score)return {{"error","no-score"}};
@@ -150,24 +162,30 @@ QVariantMap ScoreObserver::navigateWorkflow(const QVariantMap& range,bool auditi
  if(!_score||!mscore||!mscore->currentScoreView()||mscore->currentScoreView()->score()!=_score)return {{"error","select the requested score tab first"}};
  if(seq&&seq->isPlaying()){seq->stopWait();if(seq->isPlaying())return {{"error","waiting for playback to stop"}};}
  auto view=mscore->currentScoreView();int tick=range.value("start",-1).toInt(),track=range.value("firstTrack",0).toInt();
- auto segment=_score->tick2segment(Fraction::fromTicks(tick),false,SegmentType::ChordRest);
+ const bool listen=audition&&range.contains("listenTick");
+ const int cue=listen?range.value("listenTick").toInt():tick;
+ if(listen&&(cue<tick||cue>=range.value("end").toInt()))return {{"error",tr("当前位置在片段外，请从句首重听。")}};
+ // A take can start between two attacks. Use its preceding chord for context
+ // and keep the user's selection intact while changing the material heard.
+ auto segment=listen?_score->tick2leftSegment(Fraction::fromTicks(cue),false)
+                    :_score->tick2segment(Fraction::fromTicks(tick),false,SegmentType::ChordRest);
  if(!segment||track<0||track>=_score->ntracks())return {{"error","invalid range"}};
  auto element=segment->element(track);if(!element)for(int t=track;t<_score->ntracks()&&!element;++t)element=segment->element(t);
  if(range.contains("index")){auto note=resolve(range);if(!note)return {{"error","stale note; read the score again"}};element=note;}
- if(element){_score->select(element,SelectType::SINGLE,track/VOICES);view->adjustCanvasPosition(element,false);}
- view->moveCursor(Fraction::fromTicks(tick));
- if(auto editor=mscore->findChild<PerformanceEditor*>())editor->revealTick(tick);
+ if(element&&!listen){_score->select(element,SelectType::SINGLE,track/VOICES);view->adjustCanvasPosition(element,false);}
+ view->moveCursor(Fraction::fromTicks(cue));
+ if(auto editor=mscore->findChild<PerformanceEditor*>())editor->revealTick(cue);
  if(!audition)showWorkflowPositionHint(view,range);
  if(audition){
   if(!seq||!seq->driver())return {{"error","audio driver unavailable; the independent copy is open"}};
   if(!seq->backgroundRenderingIdle())return {{"error","waiting for render"}};
   auto master=_score->masterScore();int end=range.value("end",-1).toInt(),occurrence=range.value("occurrence",1).toInt();
   if(end<=tick)return {{"error","invalid audition range"}};
-  int context=tick;auto measure=_score->tick2measure(Fraction::fromTicks(tick));
+  int context=cue;auto measure=_score->tick2measure(Fraction::fromTicks(cue));
   if(measure&&measure->prevMeasure())context=measure->prevMeasure()->tick().ticks();
   // Incoming ties and pedal need real entry context rather than an artificial cut.
   if(segment)for(int t=0;t<_score->ntracks();++t){auto e=segment->element(t);if(!e||!e->isChord())continue;for(auto n:toChord(e)->notes()){QSet<Ms::Note*> seen;while(n->tieBack()&&n->tieBack()->startNote()&&!seen.contains(n)){seen.insert(n);n=n->tieBack()->startNote();context=qMin(context,n->chord()->tick().ticks());}}}
-  for(auto pair:_score->spannerMap().map()){auto span=pair.second;if(span->isPedal()&&span->tick().ticks()<tick&&span->tick2().ticks()>tick)context=qMin(context,span->tick().ticks());}
+  for(auto pair:_score->spannerMap().map()){auto span=pair.second;if(span->isPedal()&&span->tick().ticks()<cue&&span->tick2().ticks()>cue)context=qMin(context,span->tick().ticks());}
   const auto& repeats=master->repeatList();int seen=0,utick=-1,endUtick=-1;
   for(auto r:repeats){
    if(utick<0&&tick>=r->tick&&tick<r->tick+r->len()&&++seen==qMax(1,occurrence))utick=r->utick+tick-r->tick;
@@ -175,8 +193,14 @@ QVariantMap ScoreObserver::navigateWorkflow(const QVariantMap& range,bool auditi
   }
   if(utick<0||endUtick<0)return {{"error","requested repeat occurrence/range unavailable"}};
   int fromUtick=qMax(0,utick-(tick-context));int actualContext=repeats.utick2tick(fromUtick);
+  if(listen){
+   if(endUtick-utick!=end-tick)return {{"error",tr("关联跨过了反复跳转，请按遍次拆开。")}};
+   utick+=cue-tick;
+  }
   workflowContext()->finishPlaybackSession();seq->synchronizeStoppedGui();auto session=new QObject(this);workflowContext()->setPlaybackSession(session);
-  workflowContext()->setPlaybackRewind(session,[owner=QPointer<ScoreObserver>(this),range]{if(owner)owner->navigateWorkflow(range,true);});
+  auto rewind=range;
+  if(listen)rewind["listenTick"]=tick;
+  workflowContext()->setPlaybackRewind(session,[owner=QPointer<ScoreObserver>(this),rewind]{if(owner)owner->navigateWorkflow(rewind,true);});
   auto loop=getAction("loop");bool oldLoop=loop&&loop->isChecked();
   if(loop)loop->setChecked(false);
   auto touched=std::make_shared<bool>(false);

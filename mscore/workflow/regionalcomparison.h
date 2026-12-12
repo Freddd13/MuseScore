@@ -9,4 +9,6 @@ void showRegionalDifference(ScoreView*,Score* other,const QVariantList& changes,
 bool regionalAuditionEnabled();
 void setRegionalAuditionEnabled(bool);
 QVariantMap switchRegionalWriting(ScoreView*,const QString& group,const QString& variant);
+QVariantMap switchRegionalCombination(ScoreView*,const QString& group,const QString& combination);
+QVariantMap replayRegionalWriting(ScoreView*,const QString& group);
 }

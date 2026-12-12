@@ -109,16 +109,16 @@ void PerformancePlayhead::sync()
       if (_editor->_noteCanvas->isVisible()) a.setY(qMin(a.y(), _editor->_noteCanvas->mapTo(_editor, QPoint()).y()));
       const QPoint b = bottom->mapTo(_editor, bottom->rect().bottomRight());
       const QRect bounds(a, b);
-      if (geometry()!=bounds || !isVisible()) { setGeometry(bounds); show(); raise(); _lastX=-10000; update(); }
-      else {
-#ifdef SCRIPT_INTERFACE
-            if ((_editor->_midiTracks && _editor->_midiTracks->active()) ||
-                (_editor->_spectrum && _editor->_spectrum->controlsPlaybackViewport())) { _lastX=-10000; update(); return; }
-#endif
-            const int tick = _editor->_seeking ? _editor->_seekTick : _editor->_playTick;
-            const int x = qRound(_editor->xForTick(_editor->comparisonPlayTick(tick), false));
-            if (_lastX==-10000) update(); else update(QRect(_lastX-3,0,7,height()));
-            update(QRect(x-3,0,7,height())); _lastX=x;
+      if (geometry()!=bounds || !isVisible()) { setGeometry(bounds); show(); raise(); update(); }
+      }
+// An update of the transparent playhead also repaints the canvases underneath.
+// Each clock supplies its own previous and current position in timeline pixels.
+void PerformanceEditor::invalidatePlayheadLine(double x)
+      {
+      for (QWidget* surface : {static_cast<QWidget*>(_noteCanvas), _canvas,
+                              static_cast<QWidget*>(_ruler), static_cast<QWidget*>(_continuousPlayhead)}) {
+            if (surface && surface->isVisible())
+                  surface->update(QRect(qRound(x)-4, 0, 9, surface->height()));
             }
       }
 void PerformancePlayhead::paintEvent(QPaintEvent*)

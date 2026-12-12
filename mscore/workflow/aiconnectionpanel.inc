@@ -22,6 +22,42 @@ class ConnectionDialog : public QDialog {
   bool busy = false;
   QString lastWindows;
 
+  void openGuide(const QString &path, const QString &title) {
+    if (!path.endsWith("/references/guide.md")) {
+      QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+      return;
+    }
+    QFile guide(path);
+    if (!guide.open(QIODevice::ReadOnly)) {
+      status->setText(tr("请从完整程序包中恢复 %1。").arg(QDir::toNativeSeparators(path)));
+      return;
+    }
+    auto window = new QDialog(this);
+    window->setAttribute(Qt::WA_DeleteOnClose);
+    window->setWindowTitle(title);
+    auto layout = new QVBoxLayout(window);
+    auto text = new QTextBrowser(window);
+    auto font = text->font();
+    font.setPixelSize(qMax(14, text->fontMetrics().height()-2));
+    text->setFont(font);
+    text->setFrameShape(QFrame::NoFrame);
+    text->document()->setDocumentMargin(14);
+    text->setMarkdown(QString::fromUtf8(guide.readAll()));
+    for (auto frame : text->document()->rootFrame()->childFrames()) {
+      auto table = qobject_cast<QTextTable*>(frame);
+      if (!table) continue;
+      auto style = table->format();
+      style.setBorder(0);
+      style.setCellSpacing(1);
+      style.setCellPadding(5);
+      style.setWidth(QTextLength(QTextLength::PercentageLength, 100));
+      table->setFormat(style);
+    }
+    layout->addWidget(text);
+    window->resize(qMin(820, width() + 120), qMin(640, height() + 60));
+    window->show();
+  }
+
   void refreshMaterials() {
     const auto details = [](QLabel* label, const QString &text, const QString &path) {
       label->setText(text);
@@ -38,7 +74,6 @@ class ConnectionDialog : public QDialog {
                                     : tr("净书技能：%1").arg(engravingVersion), engraving);
     details(engravingLibrary, libraryVersion.isEmpty() ? tr("净书资料：未找到 1.0.0 发布记录")
                                                        : tr("净书资料：%1").arg(libraryVersion), engravingManifest);
-    engravingHelp->setEnabled(!engravingGuide.isEmpty());
 
     const QString release = "piano-expression-0.3.3";
     const QString relative = "output/releases/" + release + "/";
@@ -61,6 +96,26 @@ class ConnectionDialog : public QDialog {
     details(expressionLibrary, hasRelease ? tr("力度资料：%1").arg(release)
       : manifestPath.isEmpty() ? tr("力度资料：未找到 %1").arg(release)
                                : tr("力度资料：%1 的版本或校验值不符").arg(release), manifestPath);
+    // The portable case studies travel with the selected MCP runtime.
+    const auto portable = [&](const QString &name, const QString &subject, const QString &installed,
+                              QLabel *skillLabel, QLabel *libraryLabel, QString &guide) {
+      const QDir folder(QFileInfo(mcpProgram()).dir().filePath("skills/" + name));
+      const auto skill = readableFile(folder.filePath("SKILL.md"));
+      const auto example = readableFile(folder.filePath("references/guide.md"));
+      if (skill.isEmpty() || example.isEmpty()) return;
+      const auto version = skillVersion(skill);
+      if (installed.isEmpty())
+        details(skillLabel, tr("%1技能 · 配置 Codex 时安装随包版").arg(subject), skill);
+      else if (!version.isEmpty() && skillVersion(installed) == version)
+        details(skillLabel, tr("%1技能 · 已安装随包版 %2").arg(subject, version), installed);
+      if (guide.isEmpty() || (!version.isEmpty() && skillVersion(installed) == version)) {
+        guide = example;
+        details(libraryLabel, tr("离线示例"), guide);
+      }
+    };
+    portable("piano-engraving", tr("净书"), engraving, engravingSkill, engravingLibrary, engravingGuide);
+    portable("piano-midi-expression", tr("力度"), expression, expressionSkill, expressionLibrary, expressionGuide);
+    engravingHelp->setEnabled(!engravingGuide.isEmpty());
     expressionHelp->setEnabled(!expressionGuide.isEmpty());
   }
 
@@ -214,9 +269,10 @@ class ConnectionDialog : public QDialog {
           refreshMaterials();
         for (const auto item : result.value("skills").toArray()) {
           const auto skill = item.toObject();
-          const auto error = skill.value("configureError").toString();
+          const auto error = skill.value("configureError").toString().isEmpty()
+            ? skill.value("packageError").toString() : skill.value("configureError").toString();
           if (!error.isEmpty())
-            status->setText(status->text() + "\n" + tr("%1技能安装失败：%2").arg(skill.value("label").toString(), error));
+            status->setText(status->text() + "\n" + skill.value("label").toString() + " · " + error);
         }
         updateOperations(); refreshWindows(); refreshService(); process->deleteLater();
       });
@@ -291,20 +347,26 @@ public:
     materialsMore->setObjectName("aiMaterialsToggle"); materialsMore->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     materialsMore->setArrowType(Qt::RightArrow); row->addWidget(materialsMore); row->addStretch();
     materialsDetails = new QWidget; layout->addWidget(materialsDetails);
-    auto materials = new QVBoxLayout(materialsDetails); materials->setContentsMargins(4, 0, 0, 0);
-    auto materialLabel = [materials](const char* name) {
+    auto materials = new QGridLayout(materialsDetails); materials->setContentsMargins(4, 0, 0, 0);
+    materials->setHorizontalSpacing(12);
+    materials->setColumnStretch(0, 3);
+    materials->setColumnStretch(1, 2);
+    auto materialLabel = [materials](const char* name, int line, int column) {
       auto label = new QLabel; label->setObjectName(name); label->setWordWrap(true);
-      label->setTextFormat(Qt::PlainText); materials->addWidget(label); return label;
+      label->setTextFormat(Qt::PlainText); materials->addWidget(label, line, column); return label;
     };
-    engravingSkill = materialLabel("aiEngravingSkill"); engravingLibrary = materialLabel("aiEngravingLibrary");
-    expressionSkill = materialLabel("aiExpressionSkill"); expressionLibrary = materialLabel("aiExpressionLibrary");
-    auto materialLinks = new QHBoxLayout; materials->addLayout(materialLinks);
-    engravingHelp = new QPushButton(tr("打开净书使用说明")); materialLinks->addWidget(engravingHelp);
-    expressionHelp = new QPushButton(tr("打开力度示例说明")); materialLinks->addWidget(expressionHelp); materialLinks->addStretch();
-    connect(engravingHelp, &QPushButton::clicked, this, [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(engravingGuide)); });
-    connect(expressionHelp, &QPushButton::clicked, this, [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(expressionGuide)); });
-    connect(materialsMore, &QToolButton::toggled, this, [this](bool visible) {
+    engravingSkill = materialLabel("aiEngravingSkill", 0, 0); engravingLibrary = materialLabel("aiEngravingLibrary", 0, 1);
+    expressionSkill = materialLabel("aiExpressionSkill", 1, 0); expressionLibrary = materialLabel("aiExpressionLibrary", 1, 1);
+    engravingHelp = new QPushButton(tr("打开净书使用说明")); materials->addWidget(engravingHelp, 0, 2);
+    expressionHelp = new QPushButton(tr("打开力度示例说明")); materials->addWidget(expressionHelp, 1, 2);
+    engravingHelp->setObjectName("aiOpenEngravingGuide");
+    expressionHelp->setObjectName("aiOpenExpressionGuide");
+    connect(engravingHelp, &QPushButton::clicked, this, [this] { openGuide(engravingGuide, tr("钢琴谱的阅读顺序")); });
+    connect(expressionHelp, &QPushButton::clicked, this, [this] { openGuide(expressionGuide, tr("乐句与声部平衡")); });
+    connect(materialsMore, &QToolButton::toggled, this, [this, scroll](bool visible) {
       materialsDetails->setVisible(visible); materialsMore->setArrowType(visible ? Qt::DownArrow : Qt::RightArrow);
+      if (visible)
+        QTimer::singleShot(0, this, [this, scroll] { scroll->ensureWidgetVisible(expressionHelp, 4, 8); });
     });
     materialsDetails->hide(); refreshMaterials();
     row = new QHBoxLayout; layout->addLayout(row);
@@ -328,6 +390,8 @@ public:
     auto path = new QLabel(QCoreApplication::applicationFilePath()); path->setTextInteractionFlags(Qt::TextSelectableByMouse); path->setWordWrap(true); layout->addWidget(path); layout->addStretch();
     status = new QLabel(tr("首次使用请点击“配置 Codex”，再到 Codex 重新连接。")); status->setObjectName("aiConnectionStatus"); status->setWordWrap(true); status->setTextInteractionFlags(Qt::TextSelectableByMouse); outer->addWidget(status);
     auto buttons = new QDialogButtonBox(QDialogButtonBox::Help | QDialogButtonBox::Close); outer->addWidget(buttons);
+    buttons->button(QDialogButtonBox::Close)->setText(tr("关闭"));
+    buttons->button(QDialogButtonBox::Help)->setText(tr("帮助"));
     connect(buttons, &QDialogButtonBox::helpRequested, this, [] { showPersonalGuide("docs/AI_IMAGES_141_GUIDE.md"); });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
     operations = {configure, check, copy, use, reload, serviceToggle}; updateOperations(); refreshService();

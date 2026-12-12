@@ -116,7 +116,7 @@ SNDFILE* openConvertedAudio(const QFileInfo& source, const QString& demuxer,
                             const std::atomic_bool* cancel, QString* error)
 {
     QSettings settings;
-    const auto root = QDir(settings.value("spectrum/cacheDirectory", referenceCacheDirectory()).toString());
+    const auto root = QDir(referenceCacheDirectory());
     const auto limitMiB = qBound(0, settings.value("spectrum/diskMiB", 1024).toInt(), 16384);
     const auto maxBytes = qint64(limitMiB ? limitMiB : 1024) * 1024 * 1024;
     const auto cache = QDir(root.filePath("kumo-reference-audio-v1"));

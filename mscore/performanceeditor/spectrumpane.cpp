@@ -1285,10 +1285,17 @@ void SpectrumPane::projectChanged() {
                 _canvas->update(QRect(qRound(xAtTime(at))-4,0,9,_canvas->height()));
                 if(_editor->_score) {
                     const double x=_clip.isEmpty()?_editor->xForTick(_editor->_score->tempomap()->time2tick(at/1000.),false):xAtTime(at);
-                    for(QWidget* surface:QList<QWidget*>{_editor->_noteCanvas,_editor->_canvas,_editor->_ruler})surface->update(QRect(qRound(x)-4,0,9,surface->height()));
+                    _editor->invalidatePlayheadLine(x);
                 }
             }
-        }else {_canvas->update();_editor->_noteCanvas->update();_editor->_canvas->update();_editor->_ruler->update();}
+        } else if (wasPlaying || _sourceWasPlaying || previous != _lastAudioMs || !playing) {
+            _canvas->update();
+            _editor->_noteCanvas->update();
+            _editor->_canvas->update();
+            _editor->_ruler->update();
+            if (_editor->_continuousPlayhead)
+                _editor->_continuousPlayhead->update();
+        }
     }
 }
 void SpectrumPane::showEvent(QShowEvent *) {
