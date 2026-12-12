@@ -583,10 +583,61 @@ QString MidiTrackDocument::create(const QString& name)
     auto list = tracks();
     auto row = emptyTrack(name.trimmed().isEmpty() ? QObject::tr("临时MIDI") : name.trimmed());
     row["mute"] = false;
+    row["scratch"] = true;
     list.append(row);
     value.insert("tracks", list);
     return write(value) ? row.value("id").toString() : QString();
 }
+QString MidiTrackDocument::appendPicks(const QString& target, const QString& audio,
+                                       const QString& clip, const QString& name,
+                                       const QVariantList& picks)
+{
+    reload();
+    if (audio.isEmpty() || picks.isEmpty()) {
+        _error = QObject::tr("在频谱选一个音，或选取下方的音高标注。");
+        return {};
+    }
+    // New take + first notes share one undo command. Never append into a
+    // reference import. Use the unmodified recording time as the common axis.
+    auto value = _data;
+    auto list = tracks();
+    const int index = indexOf(target);
+    auto row = index < 0 ? emptyTrack(name) : list[index].toMap();
+    if (index >= 0 && (!row.value("scratch").toBool() ||
+            (!row.value("audioId").toString().isEmpty() &&
+             (row.value("audioId") != audio || row.value("associationId").toString() != clip)))) {
+        _error = QObject::tr("这条轨对应另一段录音。请为当前录音选择一条临时轨。");
+        return {};
+    }
+    row["scratch"] = true;
+    row["audioId"] = audio;
+    row["associationId"] = clip;
+    row["visible"] = true;
+    if (index < 0) row["mute"] = false;
+    auto notes = row.value("notes").toList();
+    for (const auto& pick : picks) {
+        auto n = pick.toMap();
+        const double from = midiTrackTime(row, n.value("start").toDouble(), true);
+        const double until = midiTrackTime(row, n.value("end").toDouble(), true);
+        if (from < 0 || until <= from) {
+            _error = QObject::tr("这个音在临时轨起点之前，请先调整对齐偏移。");
+            return {};
+        }
+        n["start"] = from;
+        n["end"] = until;
+        notes.append(n);
+    }
+    if (!validNotes(notes)) {
+        _error = QObject::tr("请检查所选音的音高和时长。");
+        return {};
+    }
+    row["notes"] = notes;
+    if (index < 0) list.append(row);
+    else list[index] = row;
+    value["tracks"] = list;
+    return write(value) ? row.value("id").toString() : QString();
+}
+
 QString MidiTrackDocument::duplicate(const QString& id)
 {
     reload();

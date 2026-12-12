@@ -265,10 +265,14 @@ bool SpectrumPane::rollEvent(QEvent* event, bool ruler)
         if (mouse->button() == Qt::LeftButton && mouse->modifiers() == Qt::NoModifier &&
             _editor->_score) {
             seekFromRoll(mouse->x());
+            // The same press sets the MIDI take's own start on the shared ruler.
+            if (_studio && _editor->_midiTracks && _editor->_midiTracks->active()) return false;
             event->accept();
             return true;
         }
     }
+    if (_studio && rollWritingAction()->isChecked() && (!_editor->_midiTracks || !_editor->_midiTracks->active()))
+        return false;
     return !ruler && overlayEvent(event);
 }
 void SpectrumPane::seekFromRoll(double x)

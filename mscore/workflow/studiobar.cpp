@@ -9,6 +9,8 @@
 #ifdef SCRIPT_INTERFACE
 #include "referencepanel.h"
 #include "referencefactory.h"
+#include "workflowcontext.h"
+#include "mscore/performanceeditor/miditrackpane.h"
 #endif
 #include <QActionGroup>
 #include <QHBoxLayout>
@@ -37,7 +39,20 @@ QObject* project() {
     return nullptr;
 #endif
 }
+// A temporary MIDI take can sound alone or own the score preview. Keep
+// the previous source selected for the next normal play command.
+constexpr int MidiPreview = 3;
+#ifdef SCRIPT_INTERFACE
+MidiTrackPane* activeMidiPreview() {
+    auto context=workflowContextIfCreated();
+    auto owner=context ? qobject_cast<MidiTrackPane*>(context->playbackOwner()) : nullptr;
+    return owner && owner->midiPlaying() ? owner : nullptr;
+}
+#endif
 int liveSource() {
+#ifdef SCRIPT_INTERFACE
+    if (activeMidiPreview()) return MidiPreview;
+#endif
     auto audio = project();
     if (audio && audio->property("playing").toBool())
         return audio->property("joint").toBool() ? 2 : 0;
@@ -267,7 +282,7 @@ void StudioBar::setWorkspace(const QString& mode) {
 void StudioBar::refresh() {
     auto score = main->currentScore();
     auto active = liveSource();
-    if (active>=0) selected=active;
+    if (active>=0 && active!=MidiPreview) selected=active;
     const int interval=active>=0 ? 64 : 240;
     if (timer.interval()!=interval) timer.setInterval(interval);
     if (play->isChecked()!=(active>=0)) play->setChecked(active>=0);
@@ -275,12 +290,19 @@ void StudioBar::refresh() {
     if (play->toolTip()!=label) { play->setToolTip(label); play->setAccessibleName(label); }
     play->setEnabled(score || active>=0);
     for (auto button:sources) {
-        button->setChecked(button->objectName().endsWith(QString::number(selected)));
+        button->setChecked(active!=MidiPreview && button->objectName().endsWith(QString::number(selected)));
         button->setEnabled(score);
     }
     const auto name=score ? score->masterScore()->fileInfo()->completeBaseName() : QString();
     title->setText(title->fontMetrics().elidedText(name.isEmpty() && score ? score->name() : name,Qt::ElideMiddle,title->width()));
     if (!score) { clock->setText("—"); pass->clear(); return; }
+#ifdef SCRIPT_INTERFACE
+    if (auto midi=activeMidiPreview()) {
+        clock->setText(timeText(midi->playbackMs()));
+        pass->setText(midi->playbackLabel());
+        return;
+    }
+#endif
     auto master=score->masterScore();
     const bool playing=seq && seq->isPlaying() && seq->score()==master;
     int t=qMax(0,score->playPos().ticks()), occurrence=0;
@@ -312,6 +334,13 @@ void StudioBar::showHint(QObject* root) {
     if (!hint.isEmpty()) main->showMessage(hint,4500);
 }
 void StudioBar::choose(int target, bool restart) {
+#ifdef SCRIPT_INTERFACE
+    if (auto midi=activeMidiPreview()) {
+        midi->stopPreview();
+        selected=target;
+        if (!restart) { toggle(); return; }
+    }
+#endif
     const int current=liveSource();
     if (current<0 && !restart) {
         selected=target;
@@ -361,6 +390,9 @@ void StudioBar::toggle() {
     refresh();
 }
 void StudioBar::stopSession() {
+#ifdef SCRIPT_INTERFACE
+    if (auto midi=activeMidiPreview()) { midi->stopPreview(); refresh(); return; }
+#endif
     if (auto audio=project()) {
         if (audio->property("playing").toBool()) {
             const bool joint=audio->property("joint").toBool();

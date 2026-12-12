@@ -15,6 +15,8 @@
 #include <memory>
 
 class QCheckBox;
+class QHBoxLayout;
+class QSplitter;
 class QAction;
 class QComboBox;
 class QDoubleSpinBox;
@@ -42,6 +44,16 @@ class MidiTrackPane final : public QWidget
     PerformanceEditor* _editor;
     MidiTrackDocument _document;
     QTreeWidget* _list;
+    double _auditionStart = 0;
+    QSplitter* _rollSplit = nullptr;
+    QSplitter* _studioColumn = nullptr;
+    bool _listWasOpen = false;
+    bool _compactActions = false;
+    QHBoxLayout* _commands = nullptr;
+    QLayout* _trackActions = nullptr;
+    QToolButton* _copy = nullptr;
+    void fitTrackActions();
+    void revealPianoRoll();
     QToolButton *_toggle, *_play, *_record, *_restore, *_delete, *_import, *_add;
     QComboBox *_source, *_tool, *_grid, *_timeView;
     QSpinBox* _velocity;
@@ -96,6 +108,7 @@ class MidiTrackPane final : public QWidget
     QHash<QString, int> _activeRows;
     QVector<Hit> _hits;
     PerformanceIntervalIndex _intervals;
+    QHash<QString, PerformanceIntervalIndex> _trackIntervals;
     QSet<QString> _selected;
     QSet<int> _pitches;
     int _lastTick = 0;
@@ -164,6 +177,13 @@ class MidiTrackPane final : public QWidget
     ~MidiTrackPane() override;
     void shutdown();
     void setWorkspaceVisible(bool);
+    void setStudioColumn(QSplitter*);
+    QString addSpectrumPicks(const QString& audio, const QString& clip, const QString& name,
+                              const QVariantList& notes);
+    bool midiPlaying() const { return _playbackId || _scorePlayback; }
+    double playbackMs() const;
+    void stopPreview();
+    QString playbackLabel() const;
     void attachParameterArea(QWidget*);
     bool active() const { return _editingMidi; }
     bool ownsPlaybackCursor() const { return active() && (_playbackId || _scorePlayback); }

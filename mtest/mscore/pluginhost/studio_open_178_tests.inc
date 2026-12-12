@@ -84,5 +84,6 @@ if (qEnvironmentVariableIsSet("KUMO_STUDIO_OPEN")) {
     QTRY_VERIFY(main->centralWidget()->isVisible());
     QTest::mouseClick(ear,Qt::LeftButton);
     QTRY_VERIFY(sources->isVisible()&&active->currentData().toMap().value("id").toString()=="tide-2");
+    #include "studio_midi_179_tests.inc"
     return;
 }

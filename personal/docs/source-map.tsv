@@ -1,7 +1,19 @@
 topic	path	symbol	line	role	tests
+频谱取音	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::sendToScratchTrack	1076	把当前落点或选中的标注送到临时轨	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+取音后重开	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::restoreNavigation	1703	恢复原曲、片段及对应的反复遍次	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+音轨与片段	mscore/performanceeditor/miditrackpane.cpp	void MidiTrackPane::setStudioColumn	373	在扒谱左栏组合录音和 MIDI 列表，按高度调整控件	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+接收取音	mscore/performanceeditor/miditrackpane.cpp	QString MidiTrackPane::addSpectrumPicks	409	选中临时轨并在卷帘定位新加入的音	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+切换 MIDI 轨	mscore/performanceeditor/miditrackpane.cpp	void MidiTrackPane::contextChanged	667	换谱时读取这份谱的轨道选择和对齐方式	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+临时轨与时长	mscore/workflow/miditracks.cpp	QString MidiTrackDocument::appendPicks	591	按录音及关联查找临时轨，保留起止和力度，一次写入	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+轨道叠加	mscore/performanceeditor/miditrackinteraction.cpp	QVector<MidiSpectrumNote> MidiTrackPane::spectrumNotes	129	按音轨查找可见时间和音高范围的音符	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+试听 MIDI	mscore/performanceeditor/miditrackplayback.cpp	void MidiTrackPane::togglePlayback	163	切换原曲与 MIDI 试听并更新顶栏播放对象	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+扒谱与卷帘	mscore/workflow/editorareas.cpp	void placeSpectrum	205	在频谱下展开卷帘，沿用已调整的高度	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+MIDI 写谱草稿	mscore/performanceeditor/miditrackalignment.cpp	void MidiTrackPane::adoptToScore	157	查看草稿时切回谱面轨，保留频谱与左栏	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+扒谱预览草稿	mscore/performanceeditor/rollwriting.cpp	void RollWritingBar::setWritingEnabled	261	启动写音时保留当前扒谱工具页	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+扒谱定位	mscore/performanceeditor/spectrumguides.cpp	bool SpectrumPane::rollEvent	212	让时间尺点击也用于 MIDI 试听	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
 五个工作区	mscore/workflow/workspaceviews.cpp	void activate	480	按乐谱与布局恢复主画布、工具栏、左右栏和编辑区域	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
-播放与工作区	mscore/workflow/studiobar.cpp	StudioBar::StudioBar	144	同一处换页、选播放材料和回到经典布局	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
-播放位置	mscore/workflow/studiobar.cpp	void StudioBar::refresh	267	从实际声音位置读取录音时钟、原谱拍位和反复遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+播放与工作区	mscore/workflow/studiobar.cpp	StudioBar::StudioBar	159	同一处换页、选播放材料和回到经典布局	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+播放位置	mscore/workflow/studiobar.cpp	void StudioBar::refresh	282	从实际声音位置读取录音时钟、原谱拍位和反复遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 首次进入扒谱	mscore/workflow/referencepanel.cpp	QObject* referenceTransport	131	载入已有录音和关联，保留原曲参考面板的显隐	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 编曲与演奏	mscore/workflow/editorareas.cpp	void arrangeTools	182	按当前用途安排编辑工具和画布高度	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 扒谱波形	mscore/performanceeditor/spectrumoverview.h	class SpectrumOverview	12	在整条录音上显示可见区和播放线并定位	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176

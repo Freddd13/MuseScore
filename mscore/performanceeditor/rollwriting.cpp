@@ -266,8 +266,11 @@ void RollWritingBar::setWritingEnabled(bool enabled) {
     qApp->removeEventFilter(this);
   setVisible(enabled);
   if (enabled) {
-    if (auto tabs = _editor->findChild<QTabBar *>("workflowExpressionTabs"))
-      tabs->setCurrentIndex(0);
+    if (auto tabs = _editor->findChild<QTabBar *>("workflowExpressionTabs")) {
+      const bool studioRoll = tabs->currentIndex()==2 && mscore &&
+          mscore->property("kumoEditorLayout").toString()=="studio/transcribe";
+      if (!studioRoll) tabs->setCurrentIndex(0);
+    }
     _editor->cancelGesture();
     if (_editor->score() && _editor->score()->noteEntryMode() && _editor->_view)
       _editor->_view->cmd("escape");

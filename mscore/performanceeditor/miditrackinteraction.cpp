@@ -136,8 +136,11 @@ QVector<MidiSpectrumNote> MidiTrackPane::spectrumNotes(const QString& audioId,do
         const auto id=track.value("id").toString();
         const auto first=tickForSeconds(track,midiTrackTime(track,from/1000.,true));
         const auto last=tickForSeconds(track,midiTrackTime(track,until/1000.,true));
-        for(int i:_intervals.query(qMin(first,last)-2,qMax(first,last)+2,low,high)) {
-            const auto& row=_rows[i];if(row.track!=id)continue;
+        const auto index=_trackIntervals.constFind(id);
+        if (!_trackIntervals.isEmpty() && index==_trackIntervals.cend()) continue;
+        const auto& intervals = index==_trackIntervals.cend() ? _intervals : index.value();
+        for(int i:intervals.query(qMin(first,last)-2,qMax(first,last)+2,low,high)) {
+            const auto& row=_rows[i];
             const double begin=midiTrackTime(track,row.start)*1000.,end=midiTrackTime(track,row.end)*1000.;
             if(end<=from || begin>=until)continue;
             result.append({begin,end,row.pitch,row.velocity,row.active,row.active&&_selected.contains(row.id),track.value("mute",true).toBool()});
@@ -212,7 +215,9 @@ void MidiTrackPane::updateMode()
     _editor->_status->setVisible(!editing);
     if (auto toolbar = _editor->findChild<QWidget*>("performanceControlScroll")) {
         auto tabs = _editor->findChild<QTabBar*>("workflowExpressionTabs");
-        toolbar->setVisible(!editing && (!tabs || tabs->currentIndex() != 3));
+        const bool listening = mscore && mscore->property("kumoEditorLayout").toString()=="studio/transcribe"
+                               && tabs && tabs->currentIndex()==2;
+        toolbar->setVisible(!listening && !editing && (!tabs || tabs->currentIndex() != 3));
     }
     syncInset();
     for (auto box : {_editor->_parameter, _editor->_axis, _editor->_tool})
@@ -236,6 +241,7 @@ void MidiTrackPane::rebuildRows()
     _activeRows.clear();
     _hits.clear();
     _intervals.clear();
+    _trackIntervals.clear();
     _pitches.clear();
     _lastTick = 0;
     if (!_enabled || !_editor->_score)
@@ -265,10 +271,14 @@ void MidiTrackPane::rebuildRows()
     }
     std::stable_sort(_rows.begin(), _rows.end(),
                      [](const Row& a, const Row& b) { return a.tick < b.tick; });
+    // Bound tracks may map the same audio span to different bars. Keep
+    // their ranges separate so each repaint visits visible notes only once.
+    const bool multiple=_document.tracks().size()>1;
     QSet<QString> valid;
     for (int i = 0; i < _rows.size(); ++i) {
         const auto& row = _rows[i];
         _intervals.add(i, row.tick, row.until, row.pitch);
+        if (multiple) _trackIntervals[row.track].add(i,row.tick,row.until,row.pitch);
         if (row.active) {
             valid.insert(row.id);
             _activeRows.insert(row.id, i);
@@ -280,7 +290,7 @@ void MidiTrackPane::rebuildRows()
 }
 void MidiTrackPane::revealMaterial(double seconds)
 {
-    if (!_enabled || !isVisible() || !_editor)
+    if (!_enabled || (!isVisible() && !_studioColumn) || !_editor)
         return;
     const auto track = _document.track(_activeId);
     const int target = tickForSeconds(track, seconds);

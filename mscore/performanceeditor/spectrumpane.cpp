@@ -22,6 +22,7 @@
 #include "spectrumdisplay.h"
 #include "spectrumoverview.h"
 #include "studiosources.h"
+#include "miditrackpane.h"
 #include <QJSValue>
 #include <QMenu>
 #include "spectrumlisten.h"
@@ -418,7 +419,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     _sourceToggle=new QToolButton;
     _sourceToggle->setObjectName("studioSourceToggle");
     _sourceToggle->setText(tr("音轨与片段"));
-    _sourceToggle->setToolTip(tr("在频谱左边选择录音和反复遍次，调整静音和独听"));
+    _sourceToggle->setToolTip(tr("选择录音和遍次，导入 MIDI 或新建临时轨，调整静音和独听"));
     _sourceToggle->setCheckable(true);
     _sourceToggle->hide();
     connect(_sourceToggle,&QToolButton::clicked,this,[this](bool checked){
@@ -438,9 +439,20 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     _workspaceSplitter->setChildrenCollapsible(false);_workspaceSplitter->addWidget(_displayPanel);
     _sourceArea=new QSplitter(Qt::Horizontal);
     _sourceArea->setChildrenCollapsible(false);
-    _sources=new StudioSources(this);
-    _sourceArea->addWidget(_sources);
-    _sources->hide();
+    _sourceColumn=new QSplitter(Qt::Vertical);
+    _sourceColumn->setObjectName("studioSourceColumn");
+    _sourceColumn->setMinimumWidth(224);
+    _sourceColumn->setMaximumWidth(420);
+    _sourceColumn->setChildrenCollapsible(false);
+    _sources=new StudioSources(_sourceColumn);
+    _sourceColumn->addWidget(_sources);
+    _sourceArea->addWidget(_sourceColumn);
+    _sourceColumn->hide();
+    connect(_sourceColumn,&QSplitter::splitterMoved,this,[this]{
+        if (_studio && _sourceColumn->isVisible() && _sourceColumn->height()>0)
+            DocumentSettings().setValue("spectrum/studio/audioFraction",
+                double(_sources->height())/_sourceColumn->height());
+    });
     _sourceArea->addWidget(_workspaceSplitter);
     _sourceArea->setStretchFactor(0,0);
     _sourceArea->setStretchFactor(1,1);
@@ -606,6 +618,15 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     mark->setToolTip(tr("保存点击选中的音高和时间；鼠标移动后仍保留刚才的选择。"));
     connect(mark, &QToolButton::clicked, this, &SpectrumPane::markPitch);
     bottom->addWidget(mark);
+    _toMidi = new QToolButton;
+    _toMidi->setText(tr("放入临时轨"));
+    _toMidi->setObjectName("studioSendToMidi");
+    _toMidi->setToolTip(tr("单击取音时从落点开始，先放半拍。选了标注就采用标注的起止。放入后可在卷帘里改，Ctrl+Z 撤销。"));
+    setComponentToolIcon(_toMidi, "midi");
+    _toMidi->setVisible(false);
+    _toMidi->setEnabled(false);
+    connect(_toMidi,&QToolButton::clicked,this,&SpectrumPane::sendToScratchTrack);
+    bottom->addWidget(_toMidi);
     auto remove = new QToolButton;
     remove->setText(tr("删除选中标注"));
     setComponentToolIcon(remove, "delete");
@@ -679,6 +700,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
         if (index >= 0 && index < tracks.size() && _media->property("selectedTrack").toInt() != index)
             _media->setProperty("selectedTrack", index);
         const auto path = _track.value("path").toString();
+        if (previousTrack!=_track.value("id")) _hasPick=false;
         if (path != _path) {
             _path = path;
             _drawingMark = false;
@@ -715,25 +737,24 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
             _clips->addItem(tr("按谱对齐 · %1").arg(a.value("name", tr("对应片段")).toString()), a);
         }
         int selected = 0;
-        const auto savedView = DocumentSettings().value(timeViewKey()).toString();
+        const bool resuming=_pendingNavigation.contains("clip") &&
+            _pendingNavigation.value("track")==_track.value("id");
+        const auto savedView = resuming ? _pendingNavigation.value("clip").toString()
+                                        : DocumentSettings(_editor->score()).value(timeViewKey()).toString();
         for (int i = 1; i < _clips->count(); ++i)
             if (!savedView.isEmpty() && _clips->itemData(i).toMap().value("id").toString() == savedView) {
                 selected = i;
                 break;
             }
-        if (previousTrack == _track.value("id")) {
-            if (previousClip.isEmpty())
-                selected = 0;
-            else
-                for (int i = 1; i < _clips->count(); ++i) {
-                    auto c = _clips->itemData(i).toMap();
-                    if ((!previousClip.value("id").toString().isEmpty() &&
-                         c.value("id") == previousClip.value("id")) ||
-                        c == previousClip) {
-                        selected = i;
-                        break;
-                    }
+        if (!resuming && previousTrack==_track.value("id") && !previousClip.isEmpty()) {
+            for (int i=1;i<_clips->count();++i) {
+                const auto c=_clips->itemData(i).toMap();
+                if ((!previousClip.value("id").toString().isEmpty() &&
+                      c.value("id")==previousClip.value("id")) || c==previousClip) {
+                    selected=i;
+                    break;
                 }
+            }
         }
         _clips->setCurrentIndex(selected);
         _clip = _clips->currentData().toMap();
@@ -1034,9 +1055,7 @@ void SpectrumPane::selectMark(const QString &id) {
     }
     updateActions();
 }
-void SpectrumPane::markPitch() {
-    if (_path.isEmpty() || !_editor->score())
-        return;
+QVariantMap SpectrumPane::pickedInterval() const {
     auto mark = pitchMark();
     auto info = _info;
     info["tuning"] = _tuning->value();
@@ -1044,9 +1063,45 @@ void SpectrumPane::markPitch() {
     const auto extent = estimateSpectrumExtent(_rawImage, info, _pickMs, _pickFrequency);
     for (auto i = extent.cbegin(); i != extent.cend(); ++i)
         mark[i.key()] = i.value();
+    return mark;
+}
+void SpectrumPane::markPitch() {
+    if (_path.isEmpty() || !_editor->score())
+        return;
+    auto mark = pickedInterval();
     _annotations.append(mark);
     saveMarks();
     selectMark(mark.value("id").toString());
+}
+void SpectrumPane::sendToScratchTrack()
+{
+    if (!_editor->_midiTracks || !_audio || !_toMidi->isEnabled()) return;
+    QVariantList intervals;
+    for (auto item : _marks->selectedItems()) intervals.append(item->data(Qt::UserRole+1));
+    // A single pick is a point in time. Sustained harmonics can extend well
+    // outside the attack under the pointer. Use extents only for marked notes.
+    if (intervals.isEmpty() && _hasPick) intervals.append(pitchMark());
+    const double duration=_audio->property("duration").toDouble();
+    const double halfBeat=30000./qMax(1.,_beatControls->values().value("bpm",120.).toDouble());
+    QVariantList notes;
+    for (const auto& entry : intervals) {
+        const auto mark=entry.toMap();
+        const int pitch=inputPitch(mark);
+        const double from=mark.value("ms").toDouble();
+        double until=mark.value("until").toDouble();
+        if (until<=from) until=from+halfBeat;
+        until=qMin(duration,until);
+        if (from<0 || until<=from || pitch<0 || pitch>127) {
+            setStatus(tr("请核对选中标注的起止位置和移调后的音高。"));
+            return;
+        }
+        notes.append(QVariantMap{{"pitch",pitch},{"start",from/1000.},{"end",until/1000.}});
+    }
+    if (!_sourceToggle->isChecked()) _sourceToggle->click();
+    const QString name=_clip.isEmpty()?_track.value("name").toString():_clip.value("name").toString();
+    setStatus(_editor->_midiTracks->addSpectrumPicks(_track.value("id").toString(),
+            _clip.value("id").toString(),name,notes));
+    _canvas->update();
 }
 void SpectrumPane::finishDrawnMark() {
     _drawingMark = false;
@@ -1165,17 +1220,22 @@ void SpectrumPane::syncOverview() {
 void SpectrumPane::showSources(bool on) {
     DocumentSettings settings;
     _sourceToggle->setChecked(on);
-    _sources->setVisible(on);
+    // Folding the sidebar changes only the list, not MIDI editing or monitoring.
+    if (_editor->_midiTracks)
+        _editor->_midiTracks->setStudioColumn(_studio ? _sourceColumn : nullptr);
+    _sourceColumn->setVisible(on);
     _tracks->setVisible(!on);
     _clips->setVisible(!on);
     if (on) {
-        const int w=qBound(178,settings.value("spectrum/studio/sourceWidth",240).toInt(),420);
+        const int w=qBound(224,settings.value("spectrum/studio/sourceWidth",256).toInt(),420);
+        const double fraction=qBound(.15,settings.value("spectrum/studio/audioFraction",.46).toDouble(),.85);
+        _sourceColumn->setSizes({qRound(fraction*1000),qRound((1.-fraction)*1000)});
         _sourceArea->setSizes({w,qMax(360,width()-w)});
         refreshSources();
     }
 }
 void SpectrumPane::refreshSources() {
-    if (!_studio || _sources->isHidden() || !_media) return;
+    if (!_studio || _sourceColumn->isHidden() || !_media) return;
     auto rows=_media->property("tracks").toList();
     // The live mix can change before the document is written at playback stop.
     if (auto reference=referenceTransport()) {
@@ -1202,9 +1262,9 @@ void SpectrumPane::chooseSource(const QString& id,const QString& clip) {
         for (int i=0;i<links.size();++i) {
             const auto link=links.at(i).toMap();
             if (link.value("id")!=clip) continue;
-            const bool playing=_media->property("playing").toBool();
-            QMetaObject::invokeMethod(root,"focusAssociation",Q_ARG(QVariant,i),Q_ARG(QVariant,playing));
-            if (!playing) _cursorMs=link.value("from").toDouble();
+            const bool keepPosition=_media->property("playing").toBool();
+            QMetaObject::invokeMethod(root,"focusAssociation",Q_ARG(QVariant,i),Q_ARG(QVariant,keepPosition));
+            if (!keepPosition) _cursorMs=link.value("from").toDouble();
             break;
         }
     }
@@ -1219,6 +1279,7 @@ void SpectrumPane::setStudioWorkspace(bool on) {
     if (_studio==on) return;
     _studio=on;
     _sourceToggle->setVisible(on);
+    _toMidi->setVisible(on);
     showSources(on && DocumentSettings().value("spectrum/studio/sourceList",_editor->window()->width()>=1580).toBool());
     _displayControls->setStudio(on);
     roll->setVisible(on);
@@ -1455,6 +1516,7 @@ void SpectrumPane::playSource() {
         setStatus(tr("这条录音已静音。在“音轨与片段”点 M 即可恢复。"));
         return;
     }
+    if (_studio && _editor->_midiTracks) _editor->_midiTracks->stopPreview();
     const double begin = _loop->isChecked() && _a >= 0 ? _a
                          : _clip.isEmpty()             ? 0
                                                        : _clip.value("from").toDouble();
@@ -1495,9 +1557,16 @@ void SpectrumPane::seekSource(double ms) {
     const bool playing = ownsPlayback() && _media->property("playing").toBool();
     if (playing)
         QMetaObject::invokeMethod(_media, "stop");
-    _cursorMs = ms;
+    _cursorMs = _lastAudioMs = ms;
     if (_audio)
         QMetaObject::invokeMethod(_audio, "seek", Q_ARG(double, ms));
+    if (_studio) {
+        _overview->setPosition(ms);
+        auto root=referenceTransport();
+        if (root && root->property("selectedTrack").toInt()==_tracks->currentIndex() &&
+            root->property("audioReady").toBool() && !_media->property("playing").toBool())
+            QMetaObject::invokeMethod(root,"seekAudio",Q_ARG(QVariant,ms));
+    }
     if (playing)
         playSource();
 }
@@ -1618,6 +1687,7 @@ void SpectrumPane::scoreChanged() {
         refreshMarks();
     }
     refreshTracks();
+    restoreNavigation();
     viewChanged();
 }
 void SpectrumPane::captureDocumentState() {
@@ -1633,13 +1703,31 @@ void SpectrumPane::captureDocumentState() {
 void SpectrumPane::restoreNavigation() {
     if(!_audioLoaded||_pendingNavigation.isEmpty()||_pendingNavigation.value("track")!=_track.value("id"))return;
     const auto value=_pendingNavigation;_pendingNavigation.clear();
+    // The recording and association list can become ready in either order.
+    // Restore directly by ID without triggering the user's “fit” or seek action.
+    if (value.contains("clip")) {
+        const auto saved=value.value("clip").toString();
+        QSignalBlocker block(_clips);
+        for (int i=0;i<_clips->count();++i) {
+            const auto clip=_clips->itemData(i).toMap();
+            if (clip.value("id").toString()!=saved) continue;
+            _clips->setCurrentIndex(i);
+            _clip=clip;
+            break;
+        }
+        if (_studio) refreshSources();
+    }
     _from=qMax(0.,value.value("from").toDouble());_span=qMax(250.,value.value("span",8000.).toDouble());
     _low=value.value("low",20.5).toDouble();_high=qMax(_low+1.,value.value("high",108.5).toDouble());
-    _cursorMs=value.value("cursor",0.).toDouble();_pickFrequency=value.value("pickFrequency",440.).toDouble();
+    _lastAudioMs=_cursorMs=value.value("cursor",0.).toDouble();
+    _pickFrequency=value.value("pickFrequency",440.).toDouble();
+    _cursorPitch=69.+12.*std::log2(qMax(.01,_pickFrequency)/_tuning->value());
     _hasPick=value.value("hasPick").toBool();_pickMs=value.value("pickMs").toDouble();_a=value.value("a",-1.).toDouble();_b=value.value("b",-1.).toDouble();
     _loop->setChecked(value.value("loop").toBool());_harmonics->setChecked(value.value("harmonics").toBool());
     _tool->setCurrentIndex(qBound(0,value.value("tool").toInt(),_tool->count()-1));
-    _listenControls->setFrequency(_pickFrequency);viewChanged();
+    _listenControls->setFrequency(_pickFrequency);
+    updateActions();
+    viewChanged();
 }
 void SpectrumPane::viewChanged() {
     if (!isVisible())
@@ -2122,6 +2210,8 @@ void SpectrumPane::pointer(QMouseEvent *e, bool release) {
             _hasPick = true;
             _pickMs = ms;
             _pickFrequency = frequency;
+            // A fresh pick replaces the previous list selection for all destinations.
+            if (_marks) _marks->clearSelection();
             _listenControls->setFrequency(_pickFrequency);
             _cursorMs = ms;
             _cursorPitch = pitch;
@@ -2258,6 +2348,11 @@ void SpectrumPane::updateActions() {
         remove->setEnabled(_marks && !_marks->selectedItems().isEmpty());
     const bool editable =
         _editor->score() && !_editor->score()->masterScore()->readOnly() && (!seq || !seq->isPlaying());
+    if (_toMidi) {
+        const int count=_marks->selectedItems().size();
+        _toMidi->setText(count>1 ? tr("放入临时轨 · %1 音").arg(count) : tr("放入临时轨"));
+        _toMidi->setEnabled(editable && _audioLoaded && (count || (_hasPick && !_image.isNull())));
+    }
     if (auto button = findChild<QToolButton *>("transcriptionMark"))
         button->setEnabled(editable && _hasPick && !_image.isNull());
     if (auto button = findChild<QToolButton *>("transcriptionInput"))

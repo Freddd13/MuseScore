@@ -18,6 +18,7 @@
 #include "libmscore/staff.h"
 #include "mscore/musescore.h"
 #include <QCheckBox>
+#include <QResizeEvent>
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
@@ -39,6 +40,7 @@
 #include <QSplitter>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QUuid>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QtConcurrent>
@@ -67,6 +69,22 @@ QAction* midiTracksAction()
 }
 namespace
 {
+// A wrapped tool row needs its actual second line even when the splitter
+// allocates the rest of the height to the roll.
+class MidiControls final : public QWidget {
+public:
+    using QWidget::QWidget;
+    QSize minimumSizeHint() const override {
+        const auto hint=QWidget::minimumSizeHint();
+        if (!layout() || width()<1) return hint;
+        return QSize(hint.width(),qMax(hint.height(),layout()->heightForWidth(width())));
+    }
+protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QWidget::resizeEvent(event);
+        if (event->size().width()!=event->oldSize().width()) updateGeometry();
+    }
+};
 QToolButton* trackButton(QWidget* parent, const QString& text, const QString& icon)
 {
     auto button = new QToolButton(parent);
@@ -85,6 +103,7 @@ MidiTrackPane::MidiTrackPane(PerformanceEditor* editor, QWidget* area, QVBoxLayo
     layout->setContentsMargins(3, 0, 3, 0);
     layout->setSpacing(3);
     auto commands = new QHBoxLayout;
+    _commands=commands;
     commands->setSpacing(3);
     _import = trackButton(this, tr("导入"), "open");
     _import->setObjectName("midiTrackImport");
@@ -107,7 +126,8 @@ MidiTrackPane::MidiTrackPane(PerformanceEditor* editor, QWidget* area, QVBoxLayo
         else {
             _activeId = id;
             rebuild();
-            showMessage(tr("临时MIDI已建立，选择画音或录制开始写作。"));
+            revealPianoRoll();
+            showMessage(tr("临时 MIDI 已建立。选“画音”在卷帘写几个音，或点“录制”。"));
         }
     });
     _list = new QTreeWidget(this);
@@ -117,6 +137,10 @@ MidiTrackPane::MidiTrackPane(PerformanceEditor* editor, QWidget* area, QVBoxLayo
     _list->setColumnCount(4);
     _list->setHeaderLabels({tr("音轨"), tr("显"), "M", "S"});
     _list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    connect(_list, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item, int column) {
+        if (_studioColumn && !column && !item->data(0,Qt::UserRole).toString().isEmpty())
+            revealPianoRoll();
+    });
     _list->header()->setStretchLastSection(false);
     for (int c = 1; c < 4; ++c) {
         _list->header()->setSectionResizeMode(c, QHeaderView::Fixed);
@@ -126,6 +150,9 @@ MidiTrackPane::MidiTrackPane(PerformanceEditor* editor, QWidget* area, QVBoxLayo
     _list->headerItem()->setToolTip(2, tr("静音"));
     _list->headerItem()->setToolTip(3, tr("独听；可同时独听多轨"));
     _list->setMinimumSize(0, 72);
+    _list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    _list->header()->setDefaultAlignment(Qt::AlignCenter);
+    _list->headerItem()->setTextAlignment(0,Qt::AlignLeft|Qt::AlignVCenter);
     layout->addWidget(_list, 1);
     connect(_list, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
         if (item && !_internal)
@@ -133,8 +160,10 @@ MidiTrackPane::MidiTrackPane(PerformanceEditor* editor, QWidget* area, QVBoxLayo
     });
     connect(_list, &QTreeWidget::itemChanged, this, &MidiTrackPane::changeItem);
     auto bottom = new ControlFlowLayout;
+    _trackActions=bottom;
     layout->addLayout(bottom);
     auto copy = trackButton(this, tr("复制"), "copy");
+    _copy=copy;
     copy->setObjectName("midiTrackCopy");
     bottom->addWidget(copy);
     connect(copy, &QToolButton::clicked, this, &MidiTrackPane::duplicateTrack);
@@ -151,7 +180,7 @@ MidiTrackPane::MidiTrackPane(PerformanceEditor* editor, QWidget* area, QVBoxLayo
     _status->setWordWrap(true);
     _status->hide();
 
-    _bar = new QWidget(area);
+    _bar = new MidiControls(area);
     _bar->setObjectName("midiTrackControls");
     auto tools = new ControlFlowLayout(_bar);
     tools->setContentsMargins(3, 1, 3, 1);
@@ -280,6 +309,7 @@ MidiTrackPane::MidiTrackPane(PerformanceEditor* editor, QWidget* area, QVBoxLayo
     _bar->hide();
     auto canvas = _editor->_noteCanvas;
     auto split = new QSplitter(Qt::Horizontal, area);
+    _rollSplit = split;
     split->setObjectName("midiTrackListSplitter");
     split->setChildrenCollapsible(false);
     split->addWidget(this);
@@ -292,7 +322,7 @@ MidiTrackPane::MidiTrackPane(PerformanceEditor* editor, QWidget* area, QVBoxLayo
     split->setSizes({DocumentSettings().value("performanceEditor/midiTrackWidth", 220).toInt(),
                      qMax(300, editor->width() - 220)});
     connect(split, &QSplitter::splitterMoved, this, [this, split] {
-        if (isVisible() && width() > 80)
+        if (!_studioColumn && isVisible() && width() > 80)
             DocumentSettings().setValue("performanceEditor/midiTrackWidth", split->sizes().first());
         syncInset();
     });
@@ -316,6 +346,12 @@ MidiTrackPane::MidiTrackPane(PerformanceEditor* editor, QWidget* area, QVBoxLayo
             clearMidiTrackSounds(seq->synti(), this);
         }
     });
+    connect(documentUiState(), &DocumentUiState::captureRequested, this, [this](Score* score) {
+        if (_closing || !_enabled || !score || score->masterScore()!=_document.score()) return;
+        DocumentSettings settings(score);
+        settings.setValue("performanceEditor/midiView", QVariantMap{
+            {"track", _activeId}, {"seconds", _cursorSeconds}, {"byScore", _timeView->currentIndex()==1}});
+    });
     connect(workflowContext(), &WorkflowContext::midiTracksChanged, this, [this](Score* score) {
         if (_enabled && score && score->masterScore() == _document.score())
             contextChanged();
@@ -325,6 +361,117 @@ MidiTrackPane::MidiTrackPane(PerformanceEditor* editor, QWidget* area, QVBoxLayo
             selectTrack({});
     });
 }
+void MidiTrackPane::revealPianoRoll()
+{
+    if (!_studioColumn) return;
+    auto area=_editor->findChild<QWidget*>("performanceNotesArea");
+    if (area && !area->isVisible()) setEditorAreaVisible(_editor,"performanceNotesArea",true);
+}
+
+// The track list has one owner at a time. Keep its model, selection, monitor
+// and signal connections when docking it below the recording list.
+void MidiTrackPane::setStudioColumn(QSplitter* column)
+{
+    if (_closing || column == _studioColumn)
+        return;
+    finishGesture(true);
+    if (column)
+        _listWasOpen = _enabled;
+    _studioColumn = column;
+    _toggle->setVisible(!column);
+    findChild<QToolButton*>("midiTrackClose")->setVisible(!column);
+    _list->setHeaderLabels({column ? tr("乐谱与 MIDI") : tr("音轨"),tr("显"),"M","S"});
+    _volumeSlider->setFixedWidth(column?64:80);
+    _withScore->setText(column?tr("带乐谱"):tr("和乐谱一起"));
+    _import->setText(column ? tr("导入 MIDI") : tr("导入"));
+    _list->setStyleSheet(column ? QStringLiteral(
+        "QTreeWidget#midiTrackList {background:#1a1e25; border:0; color:#dae2ed;}"
+        "QTreeWidget#midiTrackList::item {min-height:27px; padding:0 2px;}"
+        "QTreeWidget#midiTrackList::item:hover {background:#303945;}"
+        "QTreeWidget#midiTrackList::item:selected {background:#27435c; color:#e8f3ff;}"
+        "QHeaderView::section {height:26px; background:#20242b; border:none; color:#b6c8dc;}"
+    ) : QString());
+    _add->setText(column ? tr("新建轨") : tr("新建"));
+    fitTrackActions();
+    if (column) {
+        column->addWidget(this);
+        setWorkspaceVisible(true);
+    } else {
+        _rollSplit->insertWidget(0,this);
+        _rollSplit->setCollapsible(0,true);
+        const int w=DocumentSettings().value("performanceEditor/midiTrackWidth",220).toInt();
+        _rollSplit->setSizes({w,qMax(200,_rollSplit->width()-w)});
+        setWorkspaceVisible(_listWasOpen || active() || midiPlaying());
+    }
+    syncInset();
+}
+
+QString MidiTrackPane::addSpectrumPicks(const QString& audio, const QString& clip,
+                                        const QString& name, const QVariantList& picks)
+{
+    if (_closing || !_enabled || picks.isEmpty())
+        return tr("先在频谱里点选一个音。");
+    contextChanged();
+    if (!_document.score() || !_editor->score() ||
+        _document.score()!=_editor->score()->masterScore())
+        return tr("请打开要保存临时轨的乐谱。");
+    if (!_add->isEnabled())
+        return tr("录制或导入结束后就能加音。");
+    finishGesture(true);
+    QString target;
+    // An explicitly selected empty take is a request to start a new layer.
+    for (const auto& entry : _document.tracks()) {
+        const auto row=entry.toMap();
+        if (!row.value("scratch").toBool()) continue;
+        const auto id=row.value("id").toString();
+        const bool matches=row.value("audioId")==audio && row.value("associationId").toString()==clip;
+        const bool empty=row.value("audioId").toString().isEmpty() && row.value("notes").toList().isEmpty();
+        if (id==_activeId && (matches || empty)) {
+            target=id;
+            break;
+        }
+        if (matches && target.isEmpty()) target=id;
+    }
+    const auto previous=_document.track(target);
+    auto rows=picks;
+    QSet<QString> selection;
+    double first=86400.;
+    for (auto& item : rows) {
+        auto note=item.toMap();
+        const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
+        note.insert("id",id);
+        note.insert("velocity",_velocity->value());
+        note.insert("channel",0);
+        note.insert("port",0);
+        item=note;
+        selection.insert(id);
+        first=qMin(first,note.value("start").toDouble());
+    }
+    if (midiPlaying()) stopTransport();
+    const auto id=_document.appendPicks(target,audio,clip,tr("临时 · %1").arg(name),rows);
+    if (id.isEmpty()) return _document.error();
+    _activeId=id;
+    _selected=selection;
+    {
+        QSignalBlocker blocked(_timeView);
+        _timeView->setCurrentIndex(clip.isEmpty()?0:1);
+    }
+    _cursorSeconds=midiTrackTime(previous,first,true);
+    rebuild();
+    revealPianoRoll();
+    QTimer::singleShot(0,this,[this,id]{
+        if (!_closing && _activeId==id) revealMaterial(_cursorSeconds);
+    });
+    _editor->invalidateVisual();
+    const auto track=_document.track(id);
+    const QString result=tr("已将 %1 个音放入“%2”。%3")
+        .arg(picks.size()).arg(track.value("name").toString(),
+                track.value("mute").toBool()?tr("取消 M 静音后试听。"):tr("点“播放MIDI”试听，在卷帘里拖动修改。"));
+    // Send the confirmation to the pick location, not both status rows.
+    showMessage({});
+    return result;
+}
+
 void MidiTrackPane::setWorkspaceVisible(bool on)
 {
     if (_closing)
@@ -363,16 +510,45 @@ void MidiTrackPane::syncInset()
 {
     if (!_parameterInset || !_editor)
         return;
-    const int width = _enabled && _editor->_noteCanvas->isVisible() &&
+    const int width = _enabled && !_studioColumn && _editor->_noteCanvas->isVisible() &&
                               _editor->_noteCanvas->window() == _parameterInset->window()
-                          ? this->width() + qobject_cast<QSplitter*>(parentWidget())->handleWidth()
+                          ? this->width() + _rollSplit->handleWidth()
                           : 0;
     if (_parameterInset->width() != width)
         _parameterInset->setFixedWidth(width);
 }
+// In a short pane, use the spare space beside Import and New for the
+// three track actions. The buttons keep their shortcuts and connections.
+void MidiTrackPane::fitTrackActions()
+{
+    const bool compact=_studioColumn && height()<205;
+    if (_compactActions==compact) return;
+    _compactActions=compact;
+    _import->setText(compact || !_studioColumn ? tr("导入") : tr("导入 MIDI"));
+    _import->setToolTip(tr("导入 MIDI 文件"));
+    _add->setText(compact || !_studioColumn ? tr("新建") : tr("新建轨"));
+    _add->setToolTip(tr("新建临时 MIDI 轨"));
+    int position=_commands->indexOf(_add)+1;
+    for (auto button : {_copy,_delete,_restore}) {
+        button->setToolTip(button->text()+tr("音轨"));
+        button->setAccessibleName(button->toolTip());
+        button->setToolButtonStyle(compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+        if (compact) {
+            _trackActions->removeWidget(button);
+            _commands->insertWidget(position++,button);
+        } else {
+            _commands->removeWidget(button);
+            _trackActions->addWidget(button);
+        }
+        button->show();
+    }
+}
 void MidiTrackPane::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
+    fitTrackActions();
+    if (_studioColumn && _list->currentItem() && event->size().height()<event->oldSize().height())
+        _list->scrollToItem(_list->currentItem());
     syncInset();
 }
 void MidiTrackPane::showEvent(QShowEvent* event)
@@ -382,6 +558,7 @@ void MidiTrackPane::showEvent(QShowEvent* event)
         _poll.start();
         QTimer::singleShot(0, this, [this] {
             contextChanged();
+            if (_studioColumn && _list->currentItem()) _list->scrollToItem(_list->currentItem());
             syncInset();
         });
     }
@@ -491,7 +668,7 @@ void MidiTrackPane::contextChanged()
 {
     if (_closing || _internal || !_enabled)
         return;
-    if (!isVisible() && !_playbackId && !_scorePlayback &&
+    if (!isVisible() && !_studioColumn && !_playbackId && !_scorePlayback &&
         !(_capture && (_capture->state().value("recording").toBool() ||
                        _capture->state().value("saving").toBool())))
         return;
@@ -503,7 +680,15 @@ void MidiTrackPane::contextChanged()
         if (_document.score())
             _chosenTracks[_document.score()] = _activeId;
         _document.setScore(master);
-        _activeId = _chosenTracks.value(master);
+        showMessage({});
+        const auto view = master ? DocumentSettings(master).value("performanceEditor/midiView").toMap()
+                                 : QVariantMap();
+        _activeId = _chosenTracks.value(master,view.value("track").toString());
+        _cursorSeconds = qMax(0.,view.value("seconds").toDouble());
+        {
+            QSignalBlocker blocked(_timeView);
+            _timeView->setCurrentIndex(view.value("byScore").toBool()?1:0);
+        }
         _selected.clear();
         if (master && !_chosenTracks.contains(master)) {
             _chosenTracks.insert(master, {});
@@ -540,8 +725,9 @@ void MidiTrackPane::rebuild()
         item->setIcon(0, componentToolIcon("midi"));
         item->setFlags(item->flags() | Qt::ItemIsEditable);
         item->setData(0, Qt::UserRole, track.value("id"));
-        item->setToolTip(
-            0, tr("%1个音符；双击名称可改名。").arg(track.value("notes").toList().size()));
+        item->setToolTip(0, tr("<qt>%1<br>%2 个音，双击名称可改名。</qt>")
+                                .arg(item->text(0).toHtmlEscaped())
+                                .arg(track.value("notes").toList().size()));
         for (int c = 1; c < 4; ++c)
             item->setCheckState(c, track.value(c == 1   ? "visible"
                                                : c == 2 ? "mute"
@@ -555,6 +741,7 @@ void MidiTrackPane::rebuild()
     if (chosen == score && !_activeId.isEmpty())
         _activeId.clear();
     _list->setCurrentItem(chosen);
+    if (_studioColumn) _list->scrollToItem(chosen);
     rebuildRows();
     updateMode();
     updateActions();
@@ -614,7 +801,8 @@ void MidiTrackPane::importFile(const QString& path)
         showMessage(tr("个人扩展功能已关闭。"));
         return;
     }
-    _editor->showMidiTracks(true);
+    if (_studioColumn) revealPianoRoll();
+    else _editor->showMidiTracks(true);
     loadPath(path, true);
 }
 void MidiTrackPane::loadPath(const QString& path, bool reveal)
@@ -678,6 +866,7 @@ void MidiTrackPane::loadFinished()
                         : prepared.value("tracks").toList().first().toMap().value("id").toString();
         if (_enabled) {
             rebuild();
+            revealPianoRoll();
             const double at = _recordImport ? _recordAt : 0;
             QTimer::singleShot(0, this, [this, at] { revealMaterial(at); });
         }
@@ -707,6 +896,7 @@ void MidiTrackPane::restoreTrack()
     if (_document.restore()) {
         _activeId = _document.tracks().last().toMap().value("id").toString();
         rebuild();
+        revealPianoRoll();
         showMessage(tr("音轨已恢复。"));
     }
 }
@@ -805,7 +995,8 @@ void MidiTrackPane::updateActions()
     }
     const auto track = _document.track(_activeId);
     const auto full = track.value("name").toString();
-    _label->setText(track.isEmpty() ? tr("乐谱")
+    _label->setText(_studioColumn && !track.isEmpty() ? tr("已选 %1 音").arg(_selected.size())
+                                    : track.isEmpty() ? tr("乐谱")
                                     : tr("MIDI：%1 · 已选%2音")
                                           .arg(fontMetrics().elidedText(full, Qt::ElideRight, 180))
                                           .arg(_selected.size()));

@@ -43,6 +43,9 @@ class MidiTrackDocument
     bool appendRecording(const QString& id, const QVariantMap& prepared, double startSeconds);
     bool setScoreOptions(const QVariantMap&);
     QString create(const QString& name);
+    // Each row has the original recording time (seconds) and the auditioned pitch.
+    QString appendPicks(const QString& target, const QString& audio, const QString& clip,
+                        const QString& name, const QVariantList& picks);
     QString duplicate(const QString& id);
     bool remove(const QString& id);
     bool restore(const QString& id = {});

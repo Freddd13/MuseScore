@@ -14,6 +14,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 namespace Ms
 {
@@ -209,7 +210,13 @@ void MidiTrackPane::adoptToScore()
                 }
                 const int target = trackBox->currentData().toInt();
                 const bool selectedScope = scope->currentIndex() == 0;
-                setWorkspaceVisible(false);
+                if (_studioColumn) {
+                    // Keep the shared sidebar available while the score draft owns the roll.
+                    stopTransport();
+                    _list->setCurrentItem(_list->topLevelItem(0));
+                } else {
+                    setWorkspaceVisible(false);
+                }
                 _editor->_rollWriting->openMidiDraft(rows, target, selectedScope);
                 dialog->close();
             });

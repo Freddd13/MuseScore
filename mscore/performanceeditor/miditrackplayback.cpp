@@ -8,6 +8,8 @@
 #include "mscore/workflow/playbackpreview.h"
 #include "mscore/workflow/toolicons.h"
 #include "mscore/workflow/workflowcontext.h"
+#include "mscore/workflow/referencefactory.h"
+#include "mscore/workflow/referencepanel.h"
 #include "mscore/pianotools.h"
 #include "mscore/musescore.h"
 #include "audio/midi/msynthesizer.h"
@@ -146,6 +148,18 @@ bool MidiTrackPane::prepareMonitor()
     _soundTail.stop();
     return _monitorId != 0;
 }
+double MidiTrackPane::playbackMs() const
+{
+    return midiTrackTime(_document.track(_activeId),_cursorSeconds)*1000.;
+}
+QString MidiTrackPane::playbackLabel() const
+{
+    return _withScore->isChecked() ? tr("MIDI 和乐谱") : tr("MIDI 试听");
+}
+void MidiTrackPane::stopPreview()
+{
+    if (midiPlaying()) stopTransport();
+}
 void MidiTrackPane::togglePlayback()
 {
     if(_capture&&_capture->state().value("recording").toBool()){toggleRecording();return;}
@@ -166,6 +180,13 @@ void MidiTrackPane::togglePlayback()
     if (!seq->backgroundRenderingIdle()) {
         showMessage(tr("正在准备声音，完成后可播放。"));
         return;
+    }
+    if (_studioColumn) {
+        auto audio=referenceProject();
+        if (audio && audio->property("playing").toBool()) {
+            if (auto root=referenceTransport()) QMetaObject::invokeMethod(root,"stopJoint");
+            else QMetaObject::invokeMethod(audio,"stop");
+        }
     }
     stopPlaybackPreview(true);
     if (seq->isPlaying())
@@ -329,7 +350,8 @@ void MidiTrackPane::togglePlayback()
     }
     if (plan.error.isEmpty())
         _playbackId = startMidiTrackPlayback(std::move(plan));
-    registerPlaybackSession(follow ? _cursorSeconds : 0, follow);
+    _auditionStart = follow || _studioColumn ? _cursorSeconds : 0;
+    registerPlaybackSession(_auditionStart, follow);
     _editor->_following = true;
     _editor->_followButton->setChecked(true);
     _editor->_followButton->setText(tr("跟随播放"));
@@ -453,7 +475,7 @@ void MidiTrackPane::poll()
             if (!_scorePlayback) {
                 if (_playSession)
                     workflowContext()->finishPlaybackSession();
-                _cursorSeconds = 0;
+                _cursorSeconds = _studioColumn ? _auditionStart : 0;
                 _soundTail.start(10000);
                 showMessage(tr("MIDI播放结束，可再次播放；点时间尺可另选起点。"));
             }

@@ -73,7 +73,10 @@ class SpectrumPane : public QWidget {
     QWidget *_canvas = nullptr;
     SpectrumOverview *_overview = nullptr;
     StudioSources *_sources = nullptr;
-    QSplitter *_sourceArea = nullptr;
+    QSplitter *_sourceArea = nullptr, *_sourceColumn = nullptr;
+    QToolButton *_toMidi = nullptr;
+    QVariantMap pickedInterval() const;
+    void sendToScratchTrack();
     QToolButton *_sourceToggle = nullptr;
     void refreshSources();
     void chooseSource(const QString& id,const QString& clip);

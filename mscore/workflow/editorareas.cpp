@@ -200,6 +200,19 @@ class EditorAreas : public QObject {
     toggle->setChecked(compact && DocumentSettings().value("performanceEditor/moreTools/"+workspace(),false).toBool());
     showTools(!compact || toggle->isChecked());
   }
+  // The spectrum is the main canvas in Studio. Move the widget, keeping
+  // its zoom, transport and focus; on exit put it back in classic order.
+  void placeSpectrum(QWidget* spectrum, bool first) {
+    if (split->indexOf(spectrum)<0) return;
+    int index=0;
+    if (!first) {
+      const auto order=spectrum->property("kumoAreaOrder").toInt();
+      for (int i=0;i<split->count();++i)
+        if (split->widget(i)->property("kumoAreaOrder").toInt()<order) ++index;
+    }
+    if (split->indexOf(spectrum)!=index)
+      split->insertWidget(index,spectrum);
+  }
   void applyPage() {
     if (updating)
       return;
@@ -245,8 +258,10 @@ class EditorAreas : public QObject {
     }
 #ifdef SCRIPT_INTERFACE
     const bool listen = workspace()=="studio/transcribe" && page==2 && !isDetachedPage(2);
-    if (auto spectrum=editor->findChild<SpectrumPane*>("transcriptionSpectrumPane"))
+    if (auto spectrum=editor->findChild<SpectrumPane*>("transcriptionSpectrumPane")) {
+      placeSpectrum(spectrum,listen);
       spectrum->setStudioWorkspace(listen);
+    }
     if (auto strip=editor->findChild<QWidget*>("performanceControlScroll"))
       strip->setVisible(!listen && page!=3);
     if (auto header=editor->findChild<QWidget*>("performancePageHeader")) {
@@ -265,6 +280,19 @@ class EditorAreas : public QObject {
           heights.contains(split->widget(i)->objectName()))
         sizes[i] =
             qMax(48, heights.value(split->widget(i)->objectName()).toInt());
+#ifdef SCRIPT_INTERFACE
+    if (listen && !heights.contains("performanceNotesArea")) {
+      const int roll=split->indexOf(editor->findChild<QWidget*>("performanceNotesArea"));
+      const int plot=split->indexOf(editor->findChild<QWidget*>("transcriptionSpectrumPane"));
+      if (roll>=0 && plot>=0 && !split->widget(roll)->isHidden()) {
+        // A newly shown pane has size zero. Give the keyboard useful space
+        // below its tools while leaving most of the window for the spectrum.
+        const int available=qMax(500,split->height());
+        sizes[roll]=qBound(190,available/3,320);
+        sizes[plot]=available-sizes.at(roll);
+      }
+    }
+#endif
     split->setSizes(sizes);
     ensureEditorAreas(split);
     updating = false;
@@ -294,7 +322,7 @@ class EditorAreas : public QObject {
       area.ruler->hide();
     if (remember && mscore)
       mscore->showPerformanceEditor(true);
-    if (remember && tabs)
+    if (remember && tabs && !(area.page==0 && workspace()=="studio/transcribe"))
       tabs->setCurrentIndex(area.page);
     applyPage();
     area.widget->setProperty("kumoAreaMoving", false);
@@ -587,6 +615,9 @@ public:
         }
         if (openSaved(area.widget))
           return true;
+        if (tabs && tabs->currentIndex()==2 && name=="performanceNotesArea" &&
+            workspace()=="studio/transcribe")
+          return setVisibleArea(name,true);
         if (tabs)
           tabs->setCurrentIndex(area.page);
         area.widget->show();
