@@ -15,6 +15,9 @@ class ConnectionDialog : public QDialog {
   QString engravingGuide, expressionGuide;
   QList<QPushButton *> operations;
   QJsonObject lastCodex;
+  QLabel *versions = nullptr, *toolCheck = nullptr;
+  QPushButton *configure = nullptr;
+  QStringList liveVersions;
   QTimer refresh;
   bool busy = false;
   QString lastWindows;
@@ -112,6 +115,19 @@ class ConnectionDialog : public QDialog {
   }
   void setCodexState(const QJsonObject &value) {
     if (!value.isEmpty()) lastCodex = value;
+    const auto command = lastCodex.value("program").toString();
+    const auto application = lastCodex.value("application").toString();
+    const auto configured = lastCodex.value("configured").toBool();
+    const bool old = configured && QFileInfo(command) != QFileInfo(codexEntry());
+    const bool otherApp = !application.isEmpty() && QFileInfo(application) != QFileInfo(QCoreApplication::applicationFilePath());
+    const auto runtime = QFileInfo(mcpProgram()).dir().dirName();
+    versions->setText(tr("MuseScore %1    随包 MCP %2    %3\n%4")
+        .arg(KUMO_PERSONAL_VERSION, runtime, liveVersions.isEmpty() ? tr("等待 Codex 启动工具") : tr("活动会话 %1").arg(liveVersions.join("、")),
+             !configured ? tr("首次使用请配置 Codex") : old ? tr("Codex 仍指向其它入口，请更新连接")
+             : otherApp ? tr("工具已更新，当前配置读取另一安装目录的乐谱")
+             : tr("Codex 已使用此目录的连接工具")));
+    versions->setToolTip(command + "\n" + application);
+    configure->setText(configured && (old || otherApp) ? tr("更新连接") : tr("配置 Codex"));
     QSignalBlocker block(codexEnabled);
     codexEnabled->setChecked(lastCodex.value("enabled").toBool());
     codexEnabled->setToolTip(lastCodex.value("configured").toBool()
@@ -170,9 +186,23 @@ class ConnectionDialog : public QDialog {
       [this, process, mode](int, QProcess::ExitStatus) {
         busy = false;
         const auto result = QJsonDocument::fromJson(process->readAllStandardOutput()).object();
+        if (result.contains("runningVersions")) {
+          liveVersions.clear();
+          for (const auto &v : result.value("runningVersions").toArray()) liveVersions.append(v.toString());
+        }
+        if (result.contains("codex")) setCodexState(result.value("codex").toObject());
+        if (result.contains("sessions")) updateSessions(result.value("sessions").toArray());
+        if (mode == "--diagnose") {
+          const auto tools = result.value("tools").toArray();
+          QStringList available;
+          if (tools.contains("get_score_image")) available << tr("原生谱图");
+          if (tools.contains("propose_velocity_adjustment")) available << tr("力度建议");
+          if (tools.contains("read_engraving_layout") && tools.contains("compare_engraving_option")
+              && tools.contains("save_engraving_copy")) available << tr("雕版对比与副本");
+          toolCheck->setText(tools.isEmpty() ? QString() : tr("随包可用 %1 项工具    %2").arg(tools.size()).arg(available.join(" · ")));
+          toolCheck->setVisible(!tools.isEmpty());
+        }
         if (result.value("ok").toBool()) {
-          if (result.contains("codex")) setCodexState(result.value("codex").toObject());
-          if (result.contains("sessions")) updateSessions(result.value("sessions").toArray());
           if (mode == "--sessions") status->setText(result.value("message").toString(tr("已读取连接。结束所选项会断开该 Codex 会话的 MuseScore 工具。")));
           else status->setText(result.value("message").toString(tr("连接成功。Codex 可以读取当前乐谱。")));
         } else {
@@ -209,7 +239,9 @@ public:
     auto scroll = new QScrollArea; scroll->setWidgetResizable(true); scroll->setFrameShape(QFrame::NoFrame); scroll->setObjectName("aiConnectionScroll");
     outer->addWidget(scroll, 1); auto page = new QWidget; scroll->setWidget(page); auto layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 4, 0); layout->setSpacing(8);
-    auto intro = new QLabel(tr("在这里控制 AI 读谱、Codex 启动和已打开的连接。")); intro->setWordWrap(true); layout->addWidget(intro);
+    versions = new QLabel(tr("正在读取连接版本…")); versions->setObjectName("aiVersionSummary");
+    versions->setWordWrap(true); layout->addWidget(versions);
+    toolCheck = new QLabel; toolCheck->setWordWrap(true); toolCheck->hide(); layout->addWidget(toolCheck);
     connectionState = new QLabel; connectionState->setObjectName("aiReadServiceStatus"); connectionState->setWordWrap(true); layout->addWidget(connectionState);
     auto row = new QHBoxLayout; layout->addLayout(row);
     serviceToggle = new QPushButton; serviceToggle->setObjectName("aiReadServiceToggle"); row->addWidget(serviceToggle);
@@ -236,11 +268,11 @@ public:
       }
     });
     row = new QHBoxLayout; layout->addLayout(row);
-    auto configure = new QPushButton(tr("配置 Codex")); setComponentToolIcon(configure, "settings"); configure->setObjectName("aiConfigureCodex"); row->addWidget(configure);
-    auto check = new QPushButton(tr("检查连接")); setComponentToolIcon(check, "refresh"); check->setObjectName("aiCheckConnection"); row->addWidget(check);
+    configure = new QPushButton(tr("配置 Codex")); setComponentToolIcon(configure, "settings"); configure->setObjectName("aiConfigureCodex"); row->addWidget(configure);
+    auto check = new QPushButton(tr("检查连接和工具")); setComponentToolIcon(check, "refresh"); check->setObjectName("aiCheckConnection"); row->addWidget(check);
     auto copy = new QPushButton(tr("复制配置")); setComponentToolIcon(copy, "copy"); row->addWidget(copy); row->addStretch();
     connect(configure, &QPushButton::clicked, this, [this] {
-      refreshMaterials(); materialsMore->setChecked(true); run("--register-codex");
+      refreshMaterials(); run("--register-codex");
     });
     connect(check, &QPushButton::clicked, this, [this] {
       refreshMaterials(); run("--diagnose");
@@ -249,7 +281,7 @@ public:
       const auto item = windows->currentItem();
       const auto target = item ? item->data(Qt::UserRole + 1).toString() : QCoreApplication::applicationFilePath();
       const auto args = QString::fromUtf8(QJsonDocument(QJsonArray{"--stdio", "--application", target}).toJson(QJsonDocument::Compact));
-      QApplication::clipboard()->setText("[mcp_servers.musescore]\ncommand = " + quoted(mcpProgram()) + "\nargs = " + args + "\nenabled = true\nstartup_timeout_sec = 20\ntool_timeout_sec = 60\n");
+      QApplication::clipboard()->setText("[mcp_servers.musescore]\ncommand = " + quoted(codexEntry()) + "\nargs = " + args + "\nenabled = true\nstartup_timeout_sec = 20\ntool_timeout_sec = 60\n");
       status->setText(tr("已复制。在 Codex 配置文件中加入这段内容，再重新连接。"));
     });
     codexEnabled = new QCheckBox(tr("允许 Codex 启动 MuseScore MCP")); codexEnabled->setObjectName("aiCodexEnabled"); codexEnabled->setEnabled(false); layout->addWidget(codexEnabled);

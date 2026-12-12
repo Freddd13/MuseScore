@@ -474,7 +474,20 @@ MuseScore {
   linkFromScore();
  }
  Component.onDestruction:{if(audioProject&&audioProject.playing&&observer)observer.stopReferencePlayback();cancelAudioReads();for(var i=0;i<sessions.length;++i)sessions[i].pause();if(usable)media.pause();storeTrack();documentTimer.stop();saveScoreProject();persist()}
- onVisibleChanged:{if(!visible){spaceDown=false;spacePanned=false;if(usable&&pauseWhenHidden&&(typeof root.panelMinimized!=="function"||!root.panelMinimized())){if(audioProject&&audioProject.playing)stopJoint();else media.pause();}storeTrack();saveScoreProject();persist()}}
+ onVisibleChanged: {
+  if (visible) return
+  spaceDown=false
+  spacePanned=false
+  // Moving this view or restoring a workspace keeps the shared player alive.
+  if (typeof root.changingPanelLayout==="function" && root.changingPanelLayout()) return
+  if (usable && pauseWhenHidden && (typeof root.panelMinimized!=="function" || !root.panelMinimized())) {
+   if (audioProject && audioProject.playing) stopJoint()
+   else media.pause()
+  }
+  storeTrack()
+  saveScoreProject()
+  persist()
+ }
  Connections {target:observer;ignoreUnknownSignals:true;onWorkflowPlaybackError:root.status=message;onActiveScoreChanged:root.bindScore();onConfigurationSaveRequested:root.persist()}
  Connections {target:media;ignoreUnknownSignals:true;onFileReady:{if(root.selectedTrack<0)root.updateFile(info)}onFileError:{if(root.selectedTrack<0){root.relocating=false;root.status=Messages.readable(message)}}onWaveformChanged:wave.requestPaint();onWaveformReady:{root.peaksFrom=from;root.peaksUntil=until;root.viewportPeaks=peaks;wave.requestPaint()}}
  Rectangle {anchors.fill:parent;color:theme.background}

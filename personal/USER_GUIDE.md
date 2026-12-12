@@ -1,8 +1,8 @@
 # MuseScore Evolution 个人功能说明
 
-**Kumo branch / Freddd13 · 0.176.0**
+**Kumo branch / Freddd13 · 0.177.0**
 
-本轮修复切谱后钢琴声音变化，补齐音源文件的跨电脑查找，并整理载入失败和音量校准界面。见[切谱、找回音源和搬工程](docs/ROUND_176_GUIDE.md)。上一轮的[CFX 连续编辑修复](docs/ROUND_175_GUIDE.md)继续保留。下表可查找其它功能。
+想边听原曲边改谱，可以在播放时切换编曲和 DAW。想让 Codex 看到当前谱图，打开“视图 → AI 连接”，点“检查连接和工具”。见[切换工作视图和更新 Codex](docs/ROUND_177_GUIDE.md)。搬工程、找回钢琴预设见[音源与混音](docs/ROUND_176_GUIDE.md)。
 
 在软件里打开“帮助 → 个人功能说明”，可按下面表格查到操作。Ctrl+F 查找关键词，导航栏可以返回刚读过的章节。
 
@@ -589,7 +589,7 @@ Ctrl+Z撤销，编辑菜单中的“重做”可恢复这一步。节点位置�
 
 “停止读谱连接”暂停AI读写；“启动软件时自动开启”控制下次打开软件。“允许Codex启动MuseScore MCP”控制Codex端，展开“Codex连接”可刷新和结束所选进程。完整步骤见[开启、停止和管理MCP](docs/AI_CONNECTION_133_GUIDE.md)。
 
-打开“视图 → AI连接”，选择当前MuseScore窗口，点“配置Codex”，再点“检查连接”。程序使用安装目录里附带的连接工具。连接成功后，在Codex询问“当前谱名和选区是什么”，便可开始读取和讨论编配。完整例子见[第一次连接](docs/WORKSPACE_063_GUIDE.md)。
+打开“视图 → AI 连接”，选择当前窗口。初次点“配置 Codex”，从旧版迁移时点“更新连接”，然后点“检查连接和工具”。在 Codex 重新连接 MuseScore 后，问“当前谱名和选区是什么？请对照原生谱图看看左手。” 见[完整例子](docs/ROUND_177_GUIDE.md)。
 
 ### 使用VST或回到SF2
 

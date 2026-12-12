@@ -21,25 +21,25 @@ void TestPluginHost::aiConnectionRuntimeVersions154()
         process->start(root.filePath(process==&oldClient?"MuseScoreMCP.exe":directory+"/MuseScoreMCP.exe"),{"--stdio","--application",QCoreApplication::applicationFilePath()});
         QVERIFY(process->waitForStarted(5000));process->write(initialize);
         QByteArray response;QTRY_VERIFY_WITH_TIMEOUT((response+=process->readAllStandardOutput()).contains("serverInfo"),15000);
-        if(process==&newClient)QVERIFY(response.contains("2.7.2"));
+        if(process==&newClient)QVERIFY(response.contains(directory.toUtf8()));
         process->write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
     }
     showAIConnection();auto box=main->findChild<QDialog*>("kumoAIConnection");QVERIFY(box);box->resize(680,640);
     auto reload=box->findChild<QPushButton*>("aiRefreshSessions");auto status=box->findChild<QLabel*>("aiConnectionStatus");QVERIFY(reload&&status);
     QTRY_VERIFY_WITH_TIMEOUT(reload->isEnabled(),15000);QTest::mouseClick(reload,Qt::LeftButton);
-    QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("2.7.2")&&status->text().contains(QString::fromUtf8("旧版本连接")),15000);
+    QTRY_VERIFY_WITH_TIMEOUT(status->text().contains(directory)&&status->text().contains(QString::fromUtf8("旧版本连接")),15000);
     auto more=box->findChild<QToolButton*>("aiSessionDetailsToggle");QVERIFY(more);if(!more->isChecked())QTest::mouseClick(more,Qt::LeftButton);
     auto tree=box->findChild<QTreeWidget*>("aiMcpSessions");QVERIFY(tree);QCOMPARE(tree->topLevelItemCount(),2);
     bool oldFound=false,newFound=false;
     for(int i=0;i<tree->topLevelItemCount();++i){auto row=tree->topLevelItem(i);const auto token=row->data(0,Qt::UserRole).toString();
         if(token.startsWith(QString::number(oldClient.processId())+":")){oldFound=true;QCOMPARE(row->text(1),QString("2.3.0"));}
-        if(token.startsWith(QString::number(newClient.processId())+":")){newFound=true;QCOMPARE(row->text(1),QString("2.7.2"));QVERIFY(!row->text(4).contains(QString::fromUtf8("旧连接")));QVERIFY(row->text(3)!=QString::fromUtf8("未记录"));}
+        if(token.startsWith(QString::number(newClient.processId())+":")){newFound=true;QCOMPARE(row->text(1),directory);QVERIFY(!row->text(4).contains(QString::fromUtf8("旧连接")));QVERIFY(row->text(3)!=QString::fromUtf8("未记录"));}
     }
     QVERIFY(oldFound&&newFound);
     auto check=box->findChild<QPushButton*>("aiCheckConnection");QVERIFY(check&&check->isEnabled());
     auto scroll=box->findChild<QScrollArea*>("aiConnectionScroll");QVERIFY(scroll);scroll->ensureWidgetVisible(check);QTest::mouseClick(check,Qt::LeftButton);
     QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled()&&status->text().contains(QString::fromUtf8("已连接")),15000);
-    QVERIFY(status->text().contains("2.7.2"));QVERIFY(status->text().contains(QString::fromUtf8("旧版本连接")));
+    QVERIFY(status->text().contains(directory));QVERIFY(status->text().contains(QString::fromUtf8("旧版本连接")));
     QVERIFY(oldClient.state()!=QProcess::NotRunning&&newClient.state()!=QProcess::NotRunning);
     QTest::qWait(100);QVERIFY(box->grab().save(QDir(qEnvironmentVariable("HARMONY_TEST_ARTIFACTS",state.path())).filePath("ai-versions-154.png")));
     box->close();

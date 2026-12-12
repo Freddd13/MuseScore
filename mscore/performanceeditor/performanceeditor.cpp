@@ -1403,6 +1403,14 @@ bool PerformanceEditor::observeInput(QObject* object, QEvent* event)
 bool PerformanceEditor::eventFilter(QObject* object, QEvent* event)
       {
       const bool onScore = object == _view;
+      // A cancelled score drag may have no final mouse release. A new press
+      // or move carries the current physical buttons, even after reparenting.
+      if (onScore && (event->type() == QEvent::UngrabMouse || event->type() == QEvent::WindowDeactivate
+                      || event->type() == QEvent::Hide))
+            _nativeScoreButtons = Qt::NoButton;
+      if (onScore && _nativeScoreButtons && (event->type() == QEvent::MouseMove
+            || event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick))
+            _nativeScoreButtons &= static_cast<QMouseEvent*>(event)->buttons();
       if (onScore && event->type() == QEvent::MouseButtonRelease) {
             const auto button = static_cast<QMouseEvent*>(event)->button();
             if (_nativeScoreButtons & button) {

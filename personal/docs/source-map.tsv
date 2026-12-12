@@ -1,4 +1,9 @@
 topic	path	symbol	line	role	tests
+固定连接入口	main/kumomcp.cpp	main	12	查找随包 MCP 并透传标准输入输出	mtest/mscore/pluginhost/tst_pluginhost.cpp
+连接版本和能力	mscore/workflow/aiconnectionpanel.inc	setCodexState	115	区别配置路径、运行会话、随包工具	mtest/mscore/pluginhost/ai_154_tests.inc
+按谱恢复与播放	mscore/workflow/workspaceviews.cpp	activate	394	切视图时标明布局恢复，限制回调所属谱窗	mtest/mscore/pluginhost/playback_176_tests.inc
+临时面板移动	mscore/plugin/qmlplugin.cpp	changingPanelLayout	117	原曲面板分辨临时切换和主动隐藏	mtest/mscore/pluginhost/playback_176_tests.inc
+中断后归还鼠标	mscore/performanceeditor/performanceeditor.cpp	PerformanceEditor::eventFilter	1403	按实际按键回收原生谱面手势	mtest/mscore/pluginhost/input_174_tests.inc
 按谱恢复演奏控制	audio/vst/rack.cpp	void messages()	421	恢复当前谱表情、亮度、压力和弯音；按键与踏板另行释放	mtest/mscore/pluginhost/source_panel_178_tests.inc
 项目音源位置	mscore/workflow/vstpanel.cpp	QString relativeSourceFile(	201	从目标谱目录计算相对位置，保留实际绝对位置与插件身份	mtest/mscore/pluginhost/source_panel_178_tests.inc
 音频输出的本机音源	mscore/workflow/vstpanel.cpp	SynthesizerState localSourceState(	1480	播放、原生载入、导出及校准共用本机位置解析	mtest/mscore/pluginhost/source_panel_178_tests.inc

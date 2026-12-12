@@ -509,3 +509,10 @@ set (MSCORE_EXECUTABLE_NAME "${MSCORE_EXECUTABLE_NAME}" PARENT_SCOPE)
 if (BUILD_PCH)
     target_use_pch(mscore)
 endif (BUILD_PCH)
+
+# Keep Codex registration independent of the packaged Python runtime directory.
+if (WIN32)
+    add_executable(KumoMCP kumomcp.cpp)
+    target_link_libraries(KumoMCP Qt5::Core)
+    install(TARGETS KumoMCP RUNTIME DESTINATION bin)
+endif()

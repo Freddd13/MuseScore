@@ -975,13 +975,21 @@ class TestPluginHost : public QObject {
             showAIConnection();auto box=main->findChild<QDialog*>("kumoAIConnection");QVERIFY(box&&box->isVisible());
             auto status=box->findChild<QLabel*>("aiConnectionStatus");QVERIFY(status);
             auto configure=box->findChild<QPushButton*>("aiConfigureCodex");QVERIFY(configure);
+            QTRY_VERIFY_WITH_TIMEOUT(configure->isEnabled(),20000);
             QTest::mouseClick(configure,Qt::LeftButton);
             const auto config=QDir(qEnvironmentVariable("CODEX_HOME")).filePath("config.toml");
             QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(config),20000);
             auto check=box->findChild<QPushButton*>("aiCheckConnection");QVERIFY(check);
             QTRY_VERIFY_WITH_TIMEOUT(status->text().contains(QString::fromUtf8("已配置")),20000);
             QTest::mouseClick(check,Qt::LeftButton);
-            QTRY_VERIFY_WITH_TIMEOUT(status->text().contains(QString::fromUtf8("连接成功")),20000);
+            QTRY_VERIFY_WITH_TIMEOUT(status->text().contains(QString::fromUtf8("连接成功"))
+                  || status->text().contains(QString::fromUtf8("已连接")),20000);
+            auto summary=box->findChild<QLabel*>("aiVersionSummary");QVERIFY(summary);
+            QVERIFY(summary->text().contains(QString::fromUtf8("Codex 已使用此目录")));
+            if (QFileInfo::exists(QCoreApplication::applicationDirPath()+"/KumoMCP.exe")) {
+                  QFile registered(config); QVERIFY(registered.open(QIODevice::ReadOnly));
+                  QVERIFY(registered.readAll().contains("KumoMCP.exe"));
+            }
             QDir output(qEnvironmentVariable("HARMONY_TEST_ARTIFACTS",_settings.path()));
             QVERIFY(box->grab().save(output.filePath("ai-connection-063.png")));
             showPersonalGuide("docs/WORKSPACE_063_GUIDE.md");QTest::qWait(150);

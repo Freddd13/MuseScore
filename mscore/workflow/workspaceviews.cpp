@@ -296,6 +296,10 @@ public:
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { save(); });
     connect(documentUiState(), &DocumentUiState::captureRequested, this, [this](Score*) { save(); });
     connect(documentUiState(), &DocumentUiState::scoreChanged, this, [this](Score* score) {
+      // Never apply queued dock sizes or a score offset to the next document.
+      ++restoreSerial;
+      restoring = false;
+      if (window) window->setProperty("kumoRestoringWorkspace", false);
       if (!score || !personalFeaturesEnabled()) return;
       initialRestorePending = false;
       const auto mode = DocumentSettings().value(key("current"), "arrange").toString();
@@ -408,6 +412,7 @@ public:
       save();
     changing = true;
     restoring = true;
+    window->setProperty("kumoRestoringWorkspace", true);
     const auto serial = ++restoreSerial;
     for(auto dock:window->findChildren<QDockWidget*>())
       if(auto controls=dock->findChild<QObject*>("kumoPanelWindowControls",Qt::FindDirectChildrenOnly))
@@ -470,7 +475,8 @@ public:
       window->QWidget::layout()->activate();
     restoreSideWidths(mode);
     // Restore internal heights after the main window has restored dock sizes.
-    QTimer::singleShot(0, this, [this, mode, serial] {
+    const QPointer<ScoreView> targetView = window->currentScoreView();
+    QTimer::singleShot(0, this, [this, mode, serial, targetView] {
       if (window && current == mode && restoreSerial == serial) {
         if (auto editor = window->findChild<PerformanceEditor*>())
           settleEditorAreaLayout(editor);
@@ -481,12 +487,14 @@ public:
           if(auto controls=dock->findChild<QObject*>("kumoPanelWindowControls",Qt::FindDirectChildrenOnly))
             static_cast<PanelWindowControls*>(controls)->restoreDocumentState(panels.value(dock->objectName()).toMap());
         const auto scoreView=DocumentSettings().value(scoreViewKey()).toMap();
-        if(!scoreView.isEmpty())if(auto view=window->currentScoreView()) {
+        if(!scoreView.isEmpty() && targetView && targetView == window->currentScoreView()) {
+          auto view = targetView.data();
           auto zoom=view->logicalZoom();zoom.level=scoreView.value("zoom",zoom.level).toDouble();
           zoom.index=ZoomIndex(scoreView.value("zoomIndex",int(zoom.index)).toInt());
           view->setLogicalZoom(zoom);view->setOffset(scoreView.value("x").toDouble(),scoreView.value("y").toDouble());
         }
         restoring = false;
+        window->setProperty("kumoRestoringWorkspace", false);
       }
     });
     selected->setChecked(true);

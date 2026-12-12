@@ -98,6 +98,17 @@ void TestPluginHost::panelsPlaybackRecovery176()
             QVERIFY(QMetaObject::invokeMethod(root,"toggleReferencePlayback"));QTRY_VERIFY_WITH_TIMEOUT(project->property("playing").toBool(),10000);
             if(round>=4)QTRY_VERIFY_WITH_TIMEOUT(sequence->isPlaying(),10000);
             QTest::qWait(100);
+            if (round == 2) {
+                root->setProperty("pauseWhenHidden", true);
+                auto daw=main->findChild<QAction*>("kumo-workspace-daw");
+                auto arrange=main->findChild<QAction*>("kumo-workspace-arrange");
+                QVERIFY(daw && arrange);
+                daw->trigger(); QTest::qWait(80);
+                QVERIFY(!quick->isVisible()); QVERIFY(project->property("playing").toBool());
+                arrange->trigger(); QTest::qWait(80);
+                QVERIFY(quick->isVisible()); QVERIFY(project->property("playing").toBool());
+                root->setProperty("pauseWhenHidden", false);
+            }
             if(round==3){
                 root->forceActiveFocus();QTest::keyPress(quick,Qt::Key_Space);
                 QTRY_VERIFY_WITH_TIMEOUT(!project->property("playing").toBool(),6000);

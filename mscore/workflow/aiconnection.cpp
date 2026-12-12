@@ -81,6 +81,10 @@ QString mcpProgram() {
   }
   return root.filePath("MuseScoreMCP.exe");
 }
+QString codexEntry() {
+  const auto entry = QDir(QCoreApplication::applicationDirPath()).filePath("KumoMCP.exe");
+  return QFileInfo(entry).isFile() ? entry : mcpProgram();
+}
 bool alive(qint64 pid) {
   if (pid <= 0)
     return false;
