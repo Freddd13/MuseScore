@@ -1,4 +1,6 @@
 topic	path	symbol	line	role	tests
+频谱录音边界	mscore/referenceaudio/spectrum.cpp	SpectrumTile spectrum	84	尾块只读到录音结束	mtest/mscore/pluginhost/combined_gui_126_tests.inc#combinedPlaybackGui126
+整谱频谱投影	mscore/referenceaudio/spectrumsession.cpp	void ReferenceSpectrumSession::begin	128	保留整谱宽度，按录音时长限制分析与缓存	mtest/mscore/pluginhost/combined_gui_126_tests.inc#combinedPlaybackGui126
 固定连接入口	main/kumomcp.cpp	main	12	查找随包 MCP 并透传标准输入输出	mtest/mscore/pluginhost/tst_pluginhost.cpp
 连接版本和能力	mscore/workflow/aiconnectionpanel.inc	setCodexState	115	区别配置路径、运行会话、随包工具	mtest/mscore/pluginhost/ai_154_tests.inc
 按谱恢复与播放	mscore/workflow/workspaceviews.cpp	activate	394	切视图时标明布局恢复，限制回调所属谱窗	mtest/mscore/pluginhost/playback_176_tests.inc

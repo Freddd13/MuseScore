@@ -62,12 +62,18 @@ void TestPluginHost::combinedPlaybackGui126()
         QVERIFY2(!descriptors.isEmpty(),qPrintable(error));
         auto channel=const_cast<Channel*>(scores.front()->midiMapping().front().articulation());
         QVERIFY(!assignVstInstrument(scores.front(),channel,descriptors.front().toMap(),isolated).contains("error"));
+        // Isolated instruments are prepared off the GUI thread. Import into the
+        // requested instance once it has arrived, not the previous slot.
+        QTRY_VERIFY_WITH_TIMEOUT(!vst->rack().preparingSources() && vst->rack().plugin(channel->bank()),60000);
         auto own=vst->rack().plugin(channel->bank());QVERIFY(own);
         if(sourceKind=="CFX")QVERIFY2(own->importPreset("E:/music_fonts/CFX Concert Grand/Presets/com.Plogue.Aria/02- Compact/Player/00_Default.ariax",&error),qPrintable(error));
         saveVstEdits(scores.front());
         auto settings=commonPianoSettings();settings["enabled"]=true;
         settings["instance"]=commonPianoFromCurrent(scores.front(),channel);settings["name"]="Combined playback piano";
         QVERIFY(!applyCommonPianoSettings(scores.front(),settings).contains("error"));
+        // This test deliberately joins all four scores to one common piano.
+        QVERIFY(!setScoreOwnPiano(scores.front(),false).contains("error"));
+        QTRY_VERIFY_WITH_TIMEOUT(!vst->rack().preparingSources(),60000);
         sharedPiano=vst->rack().plugin(vst->pianoSlot(channel->channel()));QVERIFY(sharedPiano);
     }
     auto sequence=new Seq; Ms::seq=sequence;
@@ -185,7 +191,9 @@ void TestPluginHost::combinedPlaybackGui126()
         splitter->setSizes(sizes);editorDock->show();editorDock->raise();QTest::qWait(60);
         qInfo()<<"Combined visible"<<splitter->sizes()<<canvas->geometry()<<notes->geometry()<<pane->geometry();
         QTRY_VERIFY(!canvas->visibleRegion().isEmpty()&&!notes->visibleRegion().isEmpty());
-        QTRY_VERIFY_WITH_TIMEOUT(!session->property("busy").toBool()&&!qvariant_cast<QImage>(session->property("image")).isNull(),20000);
+        QTRY_VERIFY2_WITH_TIMEOUT(!session->property("busy").toBool()&&!qvariant_cast<QImage>(session->property("image")).isNull(),
+            qPrintable(QString("Pass %1, %2: %3, %4").arg(round).arg(display->currentText(),session->property("status").toString(),
+                QString::fromUtf8(QJsonDocument::fromVariant(session->property("info")).toJson(QJsonDocument::Compact)))),20000);
         QTRY_VERIFY_WITH_TIMEOUT(!useHarmony||!harmony->property("analysisDirty").toBool(),20000);
         const auto preparedMs=preparation.elapsed();
         QSignalSpy spectrumChanges(session,SIGNAL(changed())); QSignalSpy mediaChanges(media,SIGNAL(changed()));

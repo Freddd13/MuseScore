@@ -147,8 +147,9 @@ void ReferenceSpectrumSession::begin(const QVariantMap& values) {
         QThread::currentThread()->setPriority(QThread::LowPriority);
         QElapsedTimer clock;clock.start();
         constexpr double blockMs=4000.;
-        const int first=int(std::floor(r.fromMs/blockMs)),last=int(std::ceil(r.untilMs/blockMs))-1;
-        const int count=last-first+1;
+        const int first=int(std::floor(r.fromMs/blockMs));
+        int last=int(std::ceil(r.untilMs/blockMs))-1;
+        int count=last-first+1;
         auto load=[&](int index,bool force,bool& found) {
             const auto raw=KumoAudio::spectrumBlock(r,index);
             const auto key=KumoAudio::spectrumKey(raw);
@@ -159,7 +160,7 @@ void ReferenceSpectrumSession::begin(const QVariantMap& values) {
                block.image.height()!=raw.rows || block.lowPitch!=raw.lowPitch || block.highPitch!=raw.highPitch ||
                block.fromMs!=raw.fromMs || block.untilMs!=raw.untilMs || block.sampleRate<=0))found=false;
             if(!found)block=KumoAudio::spectrum(raw,*cancelled);
-            if(*cancelled || !block.error.isEmpty() || block.image.isNull())return block;
+            if(*cancelled || !block.error.isEmpty() || block.image.isNull() || raw.fromMs>=block.durationMs)return block;
             if(!found)writeCache(directory,key,block,diskMiB);
             {QMutexLocker lock(&_memoryMutex);if(!*cancelled)_memory.insert(key,new KumoAudio::SpectrumTile(block),qMax(1,int(qint64(block.image.bytesPerLine())*block.image.height()/1024)));}
             return block;
@@ -172,8 +173,16 @@ void ReferenceSpectrumSession::begin(const QVariantMap& values) {
             if(*cancelled)break;
             if(!block.error.isEmpty()){tile.error=block.error;break;}
             if(block.image.isNull()){tile.error=tr("这一段的频谱尚未生成，请重新分析。");break;}
-            if(found)++cached;else ++computed;
             tile.durationMs=block.durationMs;tile.sampleRate=block.sampleRate;
+            if (index == first) {
+                // The score timeline may extend beyond the audio. Keep the
+                // original projection width, but read only real source blocks.
+                last=qMin(last,int(std::ceil(tile.durationMs/blockMs))-1);
+                count=qMax(0,last-first+1);
+                if (!count)
+                    break;
+            }
+            if(found)++cached;else ++computed;
             if(fundamentalMix>0) {
                 const auto key=KumoAudio::spectrumKey(KumoAudio::spectrumBlock(r,index))+":fundamental:"+QString::number(qRound(fundamentalMix*1000));
                 bool filtered=false;
@@ -192,7 +201,7 @@ void ReferenceSpectrumSession::begin(const QVariantMap& values) {
         if(!tile.error.isEmpty() || completed!=count)tile.image={};
         const auto elapsed=clock.elapsed();
         const int total=tile.durationMs>0?int(std::ceil(tile.durationMs/blockMs)):0;
-        const bool background=preload && total>0 && tile.error.isEmpty() && !tile.image.isNull() && !*cancelled;
+        const bool background=preload && count>0 && total>0 && tile.error.isEmpty() && !tile.image.isNull() && !*cancelled;
         QMetaObject::invokeMethod(this,[this,tile,version,cancelled,elapsed,computed,cached,count,background,total,path=r.path] {
             _busy=false;
             if(version!=_generation && _pending.isEmpty())_status=tr("频谱分析已停止，已有结果保留。");

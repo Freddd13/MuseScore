@@ -1,8 +1,8 @@
 # MuseScore Evolution 个人功能说明
 
-**Kumo branch / Freddd13 · 0.177.0**
+**Kumo branch / Freddd13 · 0.177.1**
 
-想边听原曲边改谱，可以在播放时切换编曲和 DAW。想让 Codex 看到当前谱图，打开“视图 → AI 连接”，点“检查连接和工具”。见[切换工作视图和更新 Codex](docs/ROUND_177_GUIDE.md)。搬工程、找回钢琴预设见[音源与混音](docs/ROUND_176_GUIDE.md)。
+想边听原曲边改谱，可以在播放时切换编曲和 DAW。只录了一段也能把频谱叠在整首谱上。想让 Codex 看到当前谱图，打开“视图 → AI 连接”，点“检查连接和工具”。见[听原曲、对照整谱和更新 Codex](docs/ROUND_177_GUIDE.md)。搬工程、找回钢琴预设见[音源与混音](docs/ROUND_176_GUIDE.md)。
 
 在软件里打开“帮助 → 个人功能说明”，可按下面表格查到操作。Ctrl+F 查找关键词，导航栏可以返回刚读过的章节。
 

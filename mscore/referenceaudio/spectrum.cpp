@@ -81,6 +81,10 @@ SpectrumTile spectrum(const SpectrumRequest &r, const std::atomic_bool &cancel) 
     qint64 buffered = -1;
     for (int x = 0; x < r.columns && !cancel; ++x) {
         const double ms = r.fromMs + (x + .5) / r.columns * (r.untilMs - r.fromMs);
+        // The last fixed-size block may end in the middle of a column.
+        // Leave the remaining pixels silent without seeking past the recording.
+        if (ms >= tile.durationMs)
+            break;
         const qint64 wanted = qint64(std::llround(ms * rate / 1000.)) - n / 2;
         // Reuse the overlap. A pan/zoom request never decodes an entire file into memory.
         const qint64 advance = wanted - buffered;
