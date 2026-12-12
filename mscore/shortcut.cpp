@@ -3387,6 +3387,13 @@ Shortcut Shortcut::_sc[] = {
        QT_TRANSLATE_NOOP("action","悬浮／放回编辑器"),
        QT_TRANSLATE_NOOP("action","切换演奏表达的悬浮和停靠；播放保持当前位置"),
        Icons::Invalid_ICON, Qt::ApplicationShortcut},
+      // The spectrum owns the press and release, including in a detached dock.
+      // Keep the key configurable without a second window-wide QAction.
+      {MsWidget::MAIN_WINDOW, STATE_NEVER,
+       "spectrum-peek-score", QT_TRANSLATE_NOOP("action","频谱扒谱：按住看谱"),
+       QT_TRANSLATE_NOOP("action","按住看谱"),
+       QT_TRANSLATE_NOOP("action","按住查看这一拍的乐谱，松开回到频谱"),
+       Icons::Invalid_ICON, Qt::WidgetWithChildrenShortcut},
       {MsWidget::MAIN_WINDOW, STATE_NORMAL | STATE_NOTE_ENTRY | STATE_PLAY | STATE_EDIT,
        "editor-float-spectrum", QT_TRANSLATE_NOOP("action","频谱扒谱：悬浮／放回"),
        QT_TRANSLATE_NOOP("action","悬浮／放回编辑器"),

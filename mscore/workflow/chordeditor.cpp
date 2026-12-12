@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL version 2.
 #include "mscore/plugin/api/scoreobserver.h"
+#include "pointergesture.h"
 #include "mscore/scoreview.h"
 #include "mscore/musescore.h"
 #include "libmscore/measure.h"
@@ -71,16 +72,32 @@ class ChordEditor final : public QWidget {
             painter.setPen(QPen(accent,1.5));auto fill=palette().color(QPalette::Base);painter.setBrush(fill);
             for(int i=0;i<2;++i){auto point=handles[i];if(gesture==i+2)point+=delta;painter.drawRoundedRect(QRectF(point-QPointF(5,8),QSizeF(10,16)),3,3);painter.drawLine(point-QPointF(0,4),point+QPointF(0,4));}
             }
+      void endGesture() {
+            gesture=0;
+            delta={};
+            unsetCursor();
+            update();
+            }
+      bool event(QEvent* e) override {
+            // Starting playback hides this layer before a release can arrive.
+            // Use QWidget's implicit button routing, never a persistent grab.
+            if (e->type()==QEvent::Hide || e->type()==QEvent::WindowDeactivate
+                || e->type()==QEvent::UngrabMouse)
+                  endGesture();
+            return QWidget::event(e);
+            }
       void mousePressEvent(QMouseEvent* event) override {
             if(event->button()!=Qt::LeftButton || !valid()){event->ignore();return;}
             gesture=body.contains(event->pos())?1:0;for(int i=0;i<2;++i)if(QRectF(handles[i]-QPointF(9,10),QSizeF(18,20)).contains(event->pos()))gesture=i+2;
-            if(!gesture){event->ignore();return;}origin=event->pos();delta={};setFocus(Qt::MouseFocusReason);grabMouse();event->accept();
+            if(!gesture){event->ignore();return;}origin=event->pos();delta={};setFocus(Qt::MouseFocusReason);event->accept();
             }
       void mouseMoveEvent(QMouseEvent* event) override {
+            if (gesture && staleHoverDuringDrag(event, Qt::LeftButton)) return;
+            if(gesture && !(event->buttons() & Qt::LeftButton))endGesture();
             if(!gesture){bool handle=false;for(auto point:handles)if(QRectF(point-QPointF(9,10),QSizeF(18,20)).contains(event->pos()))handle=true;setCursor(handle?Qt::SizeHorCursor:Qt::SizeAllCursor);event->ignore();return;}delta=event->pos()-origin;update();event->accept();
             }
       void mouseReleaseEvent(QMouseEvent* event) override {
-            if(!gesture){event->ignore();return;}const int mode=gesture;delta=event->pos()-origin;gesture=0;releaseMouse();view->setFocus();
+            if(!gesture || event->button()!=Qt::LeftButton){event->ignore();return;}const int mode=gesture;delta=event->pos()-origin;gesture=0;view->setFocus();
             if(valid() && delta.manhattanLength()>=QApplication::startDragDistance()) {
                   if(mode==1){const qreal unit=qMax(.01,source->spatium()*view->matrix().m11());emit observer->previewPositionEdited(start,track,offsetX+delta.x()/unit,offsetY+delta.y()/unit);}
                   else {const int at=tickFor(event->pos(),mode==2?start:end);if(mode==2&&at<end)emit observer->previewRangeEdited(at,end,track);else if(mode==3&&at>start)emit observer->previewRangeEdited(start,at,track);}
@@ -88,7 +105,7 @@ class ChordEditor final : public QWidget {
             delta={};position();event->accept();
             }
       void mouseDoubleClickEvent(QMouseEvent* event) override {if(valid())observer->activatePreview(start,track);event->accept();}
-      void keyPressEvent(QKeyEvent* event) override {if(event->key()==Qt::Key_Escape){gesture=0;delta={};releaseMouse();view->setFocus();position();event->accept();}else QWidget::keyPressEvent(event);}
+      void keyPressEvent(QKeyEvent* event) override {if(event->key()==Qt::Key_Escape){endGesture();view->setFocus();position();event->accept();}else QWidget::keyPressEvent(event);}
 public:
       ChordEditor(ScoreView* target,PluginAPI::ScoreObserver* owner):QWidget(target),observer(owner),view(target) {
             setObjectName("harmonyScoreRangeEditor");setAttribute(Qt::WA_NoSystemBackground);setFocusPolicy(Qt::StrongFocus);setMouseTracking(true);setToolTip(tr("拖记号调整位置，拖两端手柄修改作用范围。"));view->installEventFilter(this);hide();connect(owner,&QObject::destroyed,this,&QObject::deleteLater);

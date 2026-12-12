@@ -1,4 +1,5 @@
 #include "performanceeditor.h"
+#include "../workflow/pointergesture.h"
 #include "mscore/workflow/toolicons.h"
 #include "../workflow/featuregate.h"
 #include "../workflow/workspaceviews.h"
@@ -1383,6 +1384,8 @@ bool PerformanceEditor::observeInput(QObject* object, QEvent* event)
       // The next pointer event can arrive through a native child window after
       // Windows has already released the button. End the old gesture before
       // dispatching this new input to another tool.
+      if (gestureOwner == object && staleHoverDuringDrag(event, gestureButton))
+            return true;
       const bool releasedBeforeMove = object == gestureOwner && event->type() == QEvent::MouseMove
             && !(static_cast<QMouseEvent*>(event)->buttons() & gestureButton);
       const bool nextPress = gestureOwner && event->type() == QEvent::MouseButtonPress
@@ -1415,6 +1418,8 @@ bool PerformanceEditor::eventFilter(QObject* object, QEvent* event)
       if (onScore && (event->type() == QEvent::UngrabMouse || event->type() == QEvent::WindowDeactivate
                       || event->type() == QEvent::Hide))
             _nativeScoreButtons = Qt::NoButton;
+      if (onScore && _nativeScoreButtons && staleHoverDuringDrag(event, _nativeScoreButtons))
+            return true;
       if (onScore && _nativeScoreButtons && (event->type() == QEvent::MouseMove
             || event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick))
             _nativeScoreButtons &= static_cast<QMouseEvent*>(event)->buttons();

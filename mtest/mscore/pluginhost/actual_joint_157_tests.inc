@@ -39,13 +39,14 @@ void TestPluginHost::actualJointOutput157()
     QVERIFY2(driver->init(),qPrintable(driver->error));
     synth->setSampleRate(driver->sampleRate());
     synth->init();
-    // Isolate the reference tones while measuring each track's amplitude.
-    synth->setGain(0.f);
     QVERIFY(synth->synthesizer("Fluid")->loadSoundFonts({qEnvironmentVariable("P0_TEST_SOUNDFONT")}));
     Ms::seq = sequence;
     QScopedValueRollback<Sequencer*> events(MScore::seq,sequence);
     QVERIFY2(sequence->init(),qPrintable(driver->error));
     sequence->setScoreView(main->currentScoreView());
+    // Set after per-score mixer restoration. A piano partial near one of the
+    // probe frequencies would otherwise look like bleed from a muted track.
+    synth->setGain(0.f);
     QObject::connect(sequence,SIGNAL(started()),main,SLOT(seqStarted()));
     QObject::connect(sequence,SIGNAL(stopped()),main,SLOT(seqStopped()));
     QSignalSpy starts(sequence,&Seq::started);
@@ -199,7 +200,7 @@ void TestPluginHost::actualJointOutput157()
     report["media"]=diagnostics();
     QVERIFY(invoke("stopJoint"));
     QTRY_VERIFY_WITH_TIMEOUT(!sequence->isPlaying()&&!media->property("playing").toBool(),3000);
-    QVERIFY(!getAction("play")->isChecked());
+    QTRY_VERIFY_WITH_TIMEOUT(!getAction("play")->isChecked()&&!score->isPlaying(),250);
     QVERIFY(!QWidget::mouseGrabber());
 
     // Turn the real piano back on, then let the reference panel repeat itself.
@@ -221,7 +222,7 @@ void TestPluginHost::actualJointOutput157()
     QTRY_VERIFY_WITH_TIMEOUT(!sequence->isPlaying()&&!media->property("playing").toBool(),3000);
     QTest::qWait(500);
     QVERIFY(!sequence->isPlaying()&&!media->property("playing").toBool());
-    QVERIFY(!getAction("play")->isChecked());
+    QTRY_VERIFY_WITH_TIMEOUT(!getAction("play")->isChecked()&&!score->isPlaying(),250);
     QVERIFY(!QWidget::mouseGrabber());
     QVERIFY(click("referenceLoop"));
     QVERIFY(!panel->property("looping").toBool());
@@ -230,7 +231,7 @@ void TestPluginHost::actualJointOutput157()
     QVERIFY(invoke("startJoint"));
     QTRY_VERIFY_WITH_TIMEOUT(sequence->isPlaying()&&media->property("playing").toBool(),15000);
     QTRY_VERIFY_WITH_TIMEOUT(!sequence->isPlaying()&&!media->property("playing").toBool(),15000);
-    QVERIFY(!getAction("play")->isChecked());
+    QTRY_VERIFY_WITH_TIMEOUT(!getAction("play")->isChecked()&&!score->isPlaying(),250);
     QVERIFY(!QWidget::mouseGrabber());
     report["naturalEnd"]=driver->metrics();
     report["finalStarts"]=starts.count();

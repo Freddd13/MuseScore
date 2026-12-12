@@ -190,6 +190,7 @@ class TestPluginHost : public QObject {
       void sourceRelink178();
       void cfxControllerReturn178();
       void panelsPlaybackRecovery176();
+      void studioTiming180();
       void savedPianoChoice176();
       void referencePanelsAfterPlayback120();
       void resizePanelsAfterPlayback121();
@@ -825,7 +826,11 @@ class TestPluginHost : public QObject {
             struct SettingsRestore{QVariantMap values;SettingsRestore(){QSettings settings;for(auto key:settings.allKeys())values[key]=settings.value(key);}~SettingsRestore(){QSettings settings;settings.clear();for(auto i=values.cbegin();i!=values.cend();++i)settings.setValue(i.key(),i.value());}} restoreSettings;
             auto main=Ms::mscore;auto score=main->readScore(QString(TESTROOT)+"/mtest/mscore/scoreobserver/piano.mscx");QVERIFY(score);main->setCurrentScoreView(main->appendScore(score));main->resize(1280,1000);main->show();score->select(score->findCR(Fraction(),0));main->showPerformanceEditor(true);QTest::qWait(100);
             auto editor=main->performanceEditor();auto bar=editor->findChild<RollWritingBar*>("rollWritingBar");auto canvas=editor->findChild<QWidget*>("performanceNoteCanvas");auto toggle=editor->findChild<QToolButton*>("rollWriteToggle");QVERIFY(bar&&canvas&&toggle);QVERIFY(!toggle->isChecked());
-            floatAreaTest175("performanceNotesArea")->trigger();auto area=qobject_cast<QDockWidget*>(canvas->parentWidget()->property("kumoDetachedDock").value<QObject*>());QVERIFY(area);area->resize(1000,720);QTest::qWait(120);QTest::mouseClick(toggle,Qt::LeftButton);QTRY_VERIFY_WITH_TIMEOUT(bar->state()["ready"].toBool(),5000);
+            auto floatNotes=floatAreaTest175("performanceNotesArea"); QVERIFY(floatNotes&&floatNotes->isEnabled());
+            floatNotes->trigger();
+            auto area=main->findChild<QDockWidget*>("kumoEditorArea/performanceNotesArea");
+            QTRY_VERIFY(area && area->isFloating() && area->isVisible() && area->isAncestorOf(canvas));
+            area->resize(1000,720);QTest::qWait(120);QTest::mouseClick(toggle,Qt::LeftButton);QTRY_VERIFY_WITH_TIMEOUT(bar->state()["ready"].toBool(),5000);
             const auto scope=bar->state()["scope"].toMap();const auto original=rollNotationIdentity(score,scope);const int before=score->undoStack()->getCurIdx();const auto geometry=bar->state();const double step=geometry["quarterPixels"].toDouble(),x=geometry["fromX"].toDouble();const QPoint start(qRound(x+.5*step),canvas->height()/2),end(qRound(x+1.5*step),start.y());
             QTest::mousePress(canvas,Qt::LeftButton,Qt::NoModifier,start);QTest::mouseMove(canvas,end,30);QTest::mouseRelease(canvas,Qt::LeftButton,Qt::NoModifier,end);QTRY_VERIFY_WITH_TIMEOUT(!bar->state()["busy"].toBool()&&bar->state()["ready"].toBool(),5000);QTRY_COMPARE(score->undoStack()->getCurIdx(),before+1);QVERIFY(rollNotationIdentity(score,scope)!=original);QVERIFY(!bar->state()["selected"].toList().isEmpty());
             const auto afterDirect=rollNotationIdentity(score,scope);EditData edit;score->undoRedo(true,&edit);QTRY_COMPARE(rollNotationIdentity(score,scope),original);score->undoRedo(false,&edit);QTRY_COMPARE(rollNotationIdentity(score,scope),afterDirect);QTRY_VERIFY(bar->state()["ready"].toBool());
@@ -1709,6 +1714,7 @@ class TestPluginHost : public QObject {
 #include "upstream_155_tests.inc"
 #include "actual_audio_157_tests.inc"
 #include "actual_joint_157_tests.inc"
+#include "studio_timing_180_tests.inc"
 #include "playback_159_tests.inc"
 #include "miditracks_160_tests.inc"
 #include "timing_161_tests.inc"

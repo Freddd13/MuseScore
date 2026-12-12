@@ -4,6 +4,8 @@
 #include "mscore/plugin/api/scoreobserver.h"
 #include "referencefactory.h"
 #include "referencebus.h"
+#include "referencealignment.h"
+#include "libmscore/tempo.h"
 #include "workflowcontext.h"
 #include "playbackpreview.h"
 #include "mscore/seq.h"
@@ -44,12 +46,6 @@ QVariantMap ScoreObserver::updateEditorComparisonState(const QVariantMap& data){
  QVariantMap state;for(const char* name:{"selectedScoreId","selectedMidiId","busy","previewCanUndo","previewCanRedo","applyCounts"})if(data.contains(name))state[name]=data.value(name);
  context->updateExpression(state);return {{"ok",true}};
 }
-namespace {
-double audioAt(const QVariantMap& a,int tick){
- QVariantList points=a.value("anchors").toList();points.prepend(QVariantMap{{"tick",a.value("start")},{"ms",a.value("from")}});points.append(QVariantMap{{"tick",a.value("end")},{"ms",a.value("until")}});
- for(int i=1;i<points.size();++i){auto p=points[i-1].toMap(),q=points[i].toMap();if(tick<=q.value("tick").toInt())return p.value("ms").toDouble()+(tick-p.value("tick").toInt())*(q.value("ms").toDouble()-p.value("ms").toDouble())/(q.value("tick").toInt()-p.value("tick").toInt());}return a.value("until").toDouble();
-}
-}
 QString ScoreObserver::referenceStructureKey() const {
  if(!_score)return {};
  QByteArray bytes;QDataStream out(&bytes,QIODevice::WriteOnly);
@@ -71,14 +67,51 @@ QVariantMap ScoreObserver::referencePlan(const QVariantMap& request){
  if(until<0||until-from!=end-start)return {{"error",tr("片段跨过了反复跳转。请拆成几段，并分别选择播放第几遍。")}};
  const double origin=PlaybackTiming::time(master,from);
  auto seconds=[&](int tick){return PlaybackTiming::time(master,from+tick-start);};
- QVariantList clockValues;QVector<QPair<double,double>> clock;
- auto leader=request.value("leader").toMap();const double speed=request.value("speed",1).toDouble();
+ // Playback is linear in seconds between clock points. An alignment is
+ // linear in ticks, so it needs a clock point at each change of tempo too.
+ const auto leader=request.value("leader").toMap();
+ const ReferenceAlignment conductor(leader);
+ const double speed=request.value("speed",1).toDouble();
  if(!std::isfinite(speed)||speed<.5||speed>1.5)return {{"error",tr("播放速度应在 50–150% 之间。")}};
- if(mode==2){if(leader.value("start").toInt()>start||leader.value("end").toInt()<end||leader.value("stale").toBool())return {{"error",tr("选定音频的关联应覆盖整段乐谱，并已经核对。")}};
-  QVector<int> ticks{start,end};for(auto v:leader.value("anchors").toList()){int t=v.toMap().value("tick").toInt();if(t>start&&t<end)ticks.append(t);}std::sort(ticks.begin(),ticks.end());
-  for(int tick:ticks){double normal=seconds(tick),output=origin+(audioAt(leader,tick)-audioAt(leader,start))/1000/speed;clock.append({normal,output});clockValues.append(QVariantMap{{"score",normal},{"output",output}});}
+ if (mode==2 && (!conductor.valid() || leader.value("start").toInt()>start
+                  || leader.value("end").toInt()<end || leader.value("stale").toBool()))
+    return {{"error",tr("选定音频的关联应覆盖整段乐谱，并已经核对。")}};
+ const double leadIn=conductor.milliseconds(start);
+ auto outputAt=[&](int tick) {
+    return mode==2 ? origin+(conductor.milliseconds(tick)-leadIn)/(1000.*speed) : seconds(tick);
+ };
+ auto divisions=[&](int first,int last,const ReferenceAlignment& mapping) {
+    QVector<int> ticks{first,last};
+    if (mode!=0) {
+        mapping.appendBoundaries(ticks,first,last);
+        if (mode==2) conductor.appendBoundaries(ticks,first,last);
+        else {
+            // A recording that follows the score needs a new rate only at
+            // an actual tempo or alignment boundary.
+            auto tempo=master->tempomap();
+            for (auto it=tempo->upper_bound(first);it!=tempo->end() && it->first<last;++it)
+                ticks.append(it->first);
+        }
+        std::sort(ticks.begin(),ticks.end());
+        ticks.erase(std::unique(ticks.begin(),ticks.end()),ticks.end());
+    }
+    return ticks;
+ };
+ QVariantList clockValues;
+ if (mode==2) {
+    QVector<int> ticks{start,end};
+    conductor.appendBoundaries(ticks,start,end);
+    auto tempo=master->tempomap();
+    for (auto it=tempo->upper_bound(start);it!=tempo->end() && it->first<=end;++it) {
+        // A written pause belongs at this attack, not across the previous bar.
+        if (it->second.pause>0 && it->first>start+1) ticks.append(it->first-1);
+        ticks.append(it->first);
+    }
+    std::sort(ticks.begin(),ticks.end());
+    ticks.erase(std::unique(ticks.begin(),ticks.end()),ticks.end());
+    for (int tick:ticks)
+        clockValues.append(QVariantMap{{"score",seconds(tick)},{"output",outputAt(tick)}});
  }
- auto outputAt=[&](int tick){return mode==2?origin+(audioAt(leader,tick)-audioAt(leader,start))/1000/speed:seconds(tick);};
  QVariantList clips,mixTracks;bool solo=false;for(auto value:request.value("tracks").toList())if(value.toMap().value("participate",true).toBool()&&value.toMap().value("solo").toBool())solo=true;
  for(auto value:request.value("tracks").toList()){
   auto track=value.toMap();mixTracks.append(QVariantMap{{"id",track.value("id")},{"volume",track.value("volume",1.)},{"mute",track.value("mute",false)},{"solo",track.value("solo",false)},{"participate",track.value("participate",true)}});
@@ -96,10 +129,10 @@ QVariantMap ScoreObserver::referencePlan(const QVariantMap& request){
    const int first=qMax(start,a.value("start").toInt()),last=qMin(end,a.value("end").toInt());
    if(previousEnd>first)return {{"error",tr("音轨“%1”在同一谱位选了多个片段。请在关联列表中选择本次使用的一条；需要叠加时可放入另一音轨。").arg(track.value("name").toString())}};
    const double independentAt=previousEnd<0?(seconds(first)-origin)*1000:previousOutputEnd+(seconds(first)-seconds(previousEnd))*1000;
-   QVector<int> ticks{first,last};
-   if(mode!=0){for(int t=first+120;t<last;t+=120)ticks.append(t);for(auto v:a.value("anchors").toList()){int t=v.toMap().value("tick").toInt();if(t>first&&t<last)ticks.append(t);}if(mode==2)for(auto v:leader.value("anchors").toList()){int t=v.toMap().value("tick").toInt();if(t>first&&t<last)ticks.append(t);}}
-   std::sort(ticks.begin(),ticks.end());ticks.erase(std::unique(ticks.begin(),ticks.end()),ticks.end());
-   for(int i=1;i<ticks.size();++i){int p=ticks[i-1],q=ticks[i];double audioFrom=audioAt(a,p),audioUntil=audioAt(a,q),at=mode==0?independentAt:(outputAt(p)-origin)*1000,duration=mode==0?(audioUntil-audioFrom)/trackSpeed:(outputAt(q)-outputAt(p))*1000;
+   const ReferenceAlignment take(a);
+   if (!take.valid()) return {{"error",tr("请检查音轨“%1”的片段起止和内部对齐点顺序。").arg(track.value("name").toString())}};
+   const auto ticks=divisions(first,last,take);
+   for(int i=1;i<ticks.size();++i){int p=ticks[i-1],q=ticks[i];double audioFrom=take.milliseconds(p),audioUntil=take.milliseconds(q),at=mode==0?independentAt:(outputAt(p)-origin)*1000,duration=mode==0?(audioUntil-audioFrom)/trackSpeed:(outputAt(q)-outputAt(p))*1000;
     if(duration<=0)return {{"error",tr("对齐点顺序不正确。")}};
     const double required=(audioUntil-audioFrom)/duration;
     if(!std::isfinite(required)||required<.499999||required>1.500001)return {{"error",tr("“%1”的这段录音需要 %2% 速度。当前范围是 50–150%；调整片段或谱段长度后可再试，也可选“开头对齐，各自播放”。").arg(track.value("name").toString(),QString::number(required*100.,'f',1))},{"requiredSpeed",required},{"track",track.value("id")}};

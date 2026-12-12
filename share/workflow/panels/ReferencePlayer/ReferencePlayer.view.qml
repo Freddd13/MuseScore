@@ -527,7 +527,19 @@ MuseScore {
   persist()
  }
  Connections {target:observer;ignoreUnknownSignals:true;onWorkflowPlaybackError:root.status=message;onActiveScoreChanged:root.bindScore();onConfigurationSaveRequested:root.persist()}
- Connections {target:media;ignoreUnknownSignals:true;onFileReady:{if(root.selectedTrack<0)root.updateFile(info)}onFileError:{if(root.selectedTrack<0){root.relocating=false;root.status=Messages.readable(message)}}onWaveformChanged:wave.requestPaint();onWaveformReady:{root.peaksFrom=from;root.peaksUntil=until;root.viewportPeaks=peaks;wave.requestPaint()}}
+ Connections {
+  target:media
+  ignoreUnknownSignals:true
+  function onFileReady(info){if(root.selectedTrack<0)root.updateFile(info)}
+  function onFileError(path,message){if(root.selectedTrack<0){root.relocating=false;root.status=Messages.readable(message)}}
+  function onWaveformChanged(){wave.requestPaint()}
+  function onWaveformReady(from,until,peaks){
+   root.peaksFrom=from
+   root.peaksUntil=until
+   root.viewportPeaks=peaks
+   wave.requestPaint()
+  }
+ }
  Rectangle {anchors.fill:parent;color:theme.background}
  DropArea {anchors.fill:parent;onDropped:{
   if(!drop.urls.length)return;
@@ -561,27 +573,34 @@ MuseScore {
   if(!replay&&!music&&!audio){transportTarget=target;return}
   var current=audio?(audioProject.joint?2:0):1
   if(!replay&&current===target){transportTarget=target;return}
-  var item=associations[selectedAssociation]
-  if(!item||item.stale||!curScore||!observer){
-   if(replay&&target===0){seekAudio(a);return}
-   explainTransport(item&&item.stale?"请在关联行核对这段录音。":"选中录音和谱段，点“关联当前选段”即可从同一拍切换。")
-   return
-  }
-  if(audioProject.expressionPreview){explainTransport("当前在试听演奏建议。请先结束比较。");return}
+  if(audioProject&&audioProject.expressionPreview){explainTransport("当前在试听演奏建议。请先结束比较。");return}
   if(target!==1&&(!audioReady||selectedTrack<0||tracks[selectedTrack].mute)){
    explainTransport("请选择已读完、已取消静音的音轨。");return
+  }
+  var index=selectedAssociation
+  var pos=null
+  if(!replay&&curScore&&observer){
+   if(current===0&&selectedTrack>=0&&media)
+    pos={ms:audioProject.sourcePosition(media.path,tracks[selectedTrack].id)}
+   else if(current!==0)
+    pos=observer.workflowStatus().playback
+   index=pos?Project.takeAt(associations,index,pos):-1
+  }
+  var item=associations[index]
+  if(!item||item.stale||!curScore||!observer){
+   if(replay&&target===0){seekAudio(a);return}
+   if(index===-2)explainTransport("这里有多条关联，请先在“音轨与片段”里选择要听的那一条。")
+   else if(associations[selectedAssociation]&&associations[selectedAssociation].stale)explainTransport("请在关联行核对这段录音。")
+   else if(associations.length&&curScore)explainTransport("当前位置没有对应片段。可以选一条关联，从句首重听。")
+   else explainTransport("选中录音和谱段，点“关联当前选段”即可从同一拍切换。")
+   return
   }
   var tick=item.start,ms=item.from
   if(!replay){
    if(current===0){
-    ms=audioProject.sourcePosition(media.path,tracks[selectedTrack].id)
-    if(ms<item.from||ms>=item.until){explainTransport("播放位置在关联外。点“从句首重听”回到这段录音。");return}
+    ms=pos.ms
     tick=Math.min(item.end-1,tickAtRecording(item,ms))
    }else{
-    var pos=observer.workflowStatus().playback
-    if(!pos||pos.tick<item.start||pos.tick>=item.end||pos.occurrence!==(item.occurrence||1)){
-     explainTransport("请选择覆盖当前拍位和遍次的关联，或点“从句首重听”。");return
-    }
     tick=pos.tick
     ms=Project.mapped(item,tick)
    }
@@ -591,6 +610,7 @@ MuseScore {
    var stopped=observer.stopWorkflowPlayback()
    if(stopped.error){error(stopped.error);return}
   }
+  if(index!==selectedAssociation)focusAssociation(index,true)
   transportTarget=target
   lastLinkedTick=tick
   if(target===0){

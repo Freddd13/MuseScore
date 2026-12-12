@@ -8,6 +8,7 @@ class ActualOutput157 final : public Driver {
     PaStream* stream = nullptr;
     bool initialized = false, started = false;
     int rate = 44100;
+    const bool silent = qEnvironmentVariableIsSet("KUMO_TEST_SILENT_DEVICE");
     std::atomic<Transport> transport{Transport::STOP};
     std::atomic<qulonglong> blocks{0}, frames{0}, underflows{0}, late{0};
     std::atomic<unsigned long> largestBlock{0};
@@ -45,6 +46,8 @@ class ActualOutput157 final : public Driver {
                     driver->capturing.store(false, std::memory_order_release);
             }
         }
+        if (driver->silent)
+            std::fill_n(static_cast<float*>(output), size_t(count)*2, 0.f);
         return paContinue;
     }
 public:
@@ -100,7 +103,7 @@ public:
                 {"blocks",qulonglong(blocks.load())},{"frames",qulonglong(frames.load())},
                 {"largestBlock",uint(largestBlock.load())},{"peak",peak.load()},
                 {"processMaximumMilliseconds",maximumMs.load()},{"lateBlocks",qulonglong(late.load())},
-                {"outputUnderflows",qulonglong(underflows.load())}};
+                {"silentOutput",silent},{"outputUnderflows",qulonglong(underflows.load())}};
     }
 };
 }
@@ -141,7 +144,9 @@ void TestPluginHost::actualAudioOutput157() {
             : VstHost::scanVst3("C:/Program Files/Common Files/VST3/Pianoteq 9/Pianoteq 9.vst3",&error);
         QVERIFY2(!found.isEmpty(),qPrintable(error));auto channel=const_cast<Channel*>(score->midiMapping().front().articulation());
         QVERIFY(!assignVstInstrument(score,channel,found.front().toMap()).contains("error"));
-        auto engine=static_cast<VstSynth*>(synth->synthesizer("KumoVST"));auto plugin=engine->rack().plugin(channel->bank());QVERIFY(plugin);
+        auto engine=static_cast<VstSynth*>(synth->synthesizer("KumoVST"));
+        QTRY_VERIFY_WITH_TIMEOUT(!engine->rack().preparingSources() && engine->rack().plugin(channel->bank()),60000);
+        auto plugin=engine->rack().plugin(channel->bank());
         if(kind=="CFX")
             QVERIFY2(plugin->importPreset("E:/music_fonts/CFX Concert Grand/Presets/com.Plogue.Aria/02- Compact/Player/00_Default.ariax",&error),qPrintable(error));
         saveVstEdits(score);
@@ -152,6 +157,13 @@ void TestPluginHost::actualAudioOutput157() {
     QVariantList rounds;
     for(int round=0;round<2;++round) {
         main->setWindowTitle("Sound-card check - "+kind+QString(" - %1/2[*]").arg(round+1));
+        auto diagnostics=[&]() -> QVariantMap {
+            if(kind=="SF3")return {};
+            auto engine=static_cast<VstSynth*>(synth->synthesizer("KumoVST"));
+            auto source=engine->rack().plugin(score->midiMapping().front().articulation()->bank());
+            return source?source->processingDiagnostics():QVariantMap{};
+        };
+        const auto before=diagnostics();
         score->setPlayPos(Fraction());driver->resetMetrics();getAction("play")->trigger();
         QTRY_VERIFY_WITH_TIMEOUT(sequence->isPlaying(),10000);
         if (round == 0) {
@@ -163,9 +175,19 @@ void TestPluginHost::actualAudioOutput157() {
             QTRY_VERIFY_WITH_TIMEOUT(!sequence->isPlaying(),35000);
         }
         sequence->synchronizeStoppedGui();sequence->waitForStoppedRendering();
-        QVERIFY(!getAction("play")->isChecked());QVERIFY(!score->isPlaying());QVERIFY(!QWidget::mouseGrabber());
+        QTRY_VERIFY_WITH_TIMEOUT(!getAction("play")->isChecked()&&!score->isPlaying(),250);QVERIFY(!QWidget::mouseGrabber());
         auto result=driver->metrics();QVERIFY(result["frames"].toULongLong()>qulonglong(driver->sampleRate()));
         QVERIFY(std::isfinite(result["peak"].toDouble()));QVERIFY(result["peak"].toDouble()>.00001);
+        if(kind!="SF3") {
+            const auto after=diagnostics();
+            result["instrumentBefore"]=before;
+            result["instrumentAfter"]=after;
+            if(kind=="CFX") {
+                QVERIFY(after["workerProcessId"].toUInt()!=0);
+                QCOMPARE(after["workerProcessId"],before["workerProcessId"]);
+                QVERIFY(after["outputBuffers"].toULongLong()>before["outputBuffers"].toULongLong());
+            }
+        }
         result["round"]=round+1;result["ending"]=round==0 ? "manual-stop" : "natural-end";
         rounds.append(result);qInfo()<<kind<<"actual sound card"<<result;
         QTest::qWait(250);

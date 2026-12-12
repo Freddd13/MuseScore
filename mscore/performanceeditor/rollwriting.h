@@ -58,6 +58,7 @@ class RollWritingBar final : public QWidget {
   QVariantMap _previousBuilt;
   bool _enabled = false, _ready = false, _busy = false, _internal = false,
        _closing = false, _moved = false;
+  Qt::MouseButton _gestureButton = Qt::NoButton;
   bool _gesture = false, _marquee = false, _copy = false, _tail = false,
        _changed = false;
   QPointF _press, _marqueeEnd;

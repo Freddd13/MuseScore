@@ -9,6 +9,8 @@
 #include <QKeyEvent>
 #include <QPointer>
 #include <QScreen>
+#include <QRegion>
+#include <QVector>
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QTimer>
@@ -17,6 +19,34 @@
 #include <functional>
 
 namespace Ms {
+
+// A restored window may straddle two displays or sit in the gap between
+// monitors of unequal height. Keep the user's placement wherever it fits.
+inline QRect restoredPanelFrame(const QRect& frame, const QVector<QRect>& available,
+                                const QRect& fallback)
+{
+    if (!frame.isValid()) return frame;
+    QRegion missing(frame);
+    QRect target = fallback;
+    qint64 largest = 0;
+    for (const auto& screen : available) {
+        missing -= screen;
+        const QRect visible = frame.intersected(screen);
+        const qint64 overlap = qint64(visible.width()) * visible.height();
+        if (overlap > largest || (overlap && overlap == largest && screen.contains(frame.center()))) {
+            largest = overlap;
+            target = screen;
+        }
+    }
+    if (missing.isEmpty() || !target.isValid()) return frame;
+    const QRect bounds = target.adjusted(6, 6, -6, -6);
+    if (!bounds.isValid()) return frame;
+    QRect placed(frame.topLeft(), frame.size().boundedTo(bounds.size()));
+    placed.moveLeft(qBound(bounds.left(), frame.left(), bounds.right()-placed.width()+1));
+    placed.moveTop(qBound(bounds.top(), frame.top(), bounds.bottom()-placed.height()+1));
+    return placed;
+}
+
 // QMainWindow holds the dock layout. The strip keeps an entry for each tool
 // that the user minimized and can stop its own playback while it is hidden.
 class PanelWindowControls final : public QObject {
@@ -205,6 +235,9 @@ public:
         _transportTimer.setInterval(200);
         connect(&_transportTimer, &QTimer::timeout, this, [this] { updateTransport(); });
         dock->installEventFilter(this);
+        connect(qApp, &QGuiApplication::screenRemoved, this, [this] {
+            QTimer::singleShot(0, this, [this] { fitOnScreen(); });
+        });
         connect(dock, &QDockWidget::topLevelChanged, this, [this] {
             QTimer::singleShot(0, this, [this] { fitOnScreen(); });
         });
@@ -259,21 +292,18 @@ public:
             _dock->isFullScreen() || _dock->isMaximized() || _fitting ||
             QApplication::mouseButtons() != Qt::NoButton)
             return;
-        auto screen = QGuiApplication::screenAt(_dock->frameGeometry().center());
-        if (!screen)
-            screen = _dock->parentWidget() ? _dock->parentWidget()->screen() : QGuiApplication::primaryScreen();
-        if (!screen)
-            return;
-        _fitting = true;
-        const auto area = screen->availableGeometry().adjusted(6, 6, -6, -6);
+        auto fallback = _dock->parentWidget() ? _dock->parentWidget()->screen() : QGuiApplication::primaryScreen();
+        QVector<QRect> displays;
+        for (const auto screen : QGuiApplication::screens())
+            displays.append(screen->availableGeometry());
         const auto frame = _dock->frameGeometry();
+        const auto placed = restoredPanelFrame(frame, displays, fallback ? fallback->availableGeometry() : QRect());
+        if (placed == frame) return;
+        _fitting = true;
         const auto border = frame.size() - _dock->size();
-        const auto wanted = frame.size().boundedTo(area.size()) - border;
-        if (_dock->size() != wanted)
-            _dock->resize(wanted);
-        const auto size = _dock->frameGeometry().size();
-        _dock->move(qBound(area.left(), frame.left(), qMax(area.left(), area.right() - size.width() + 1)),
-                    qBound(area.top(), frame.top(), qMax(area.top(), area.bottom() - size.height() + 1)));
+        if (placed.size() != frame.size())
+            _dock->resize(placed.size() - border);
+        _dock->move(placed.topLeft());
         _fitting = false;
     }
 };

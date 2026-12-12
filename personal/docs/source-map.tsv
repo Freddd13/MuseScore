@@ -1,4 +1,13 @@
 topic	path	symbol	line	role	tests
+听原曲看谱	mscore/performanceeditor/spectrumscorepeek.cpp	void SpectrumScorePeek::sync	112	根据录音位置、内部对齐点和反复遍次显示谱行	mtest/mscore/pluginhost/studio_open_178_tests.inc#panelsPlaybackRecovery176
+看谱按键	mscore/performanceeditor/spectrumscorepeek.cpp	bool SpectrumScorePeek::handleKey	76	按住期间显示谱行，松开或失去焦点时返回频谱	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+录音与谱位	mscore/workflow/referencealignment.h	class ReferenceAlignment	12	录音毫秒与谱面 tick 双向换算	mtest/mscore/pluginhost/studio_timing_180_tests.inc#studioTiming180
+原曲变速	mscore/workflow/referenceworkflow.cpp	QVariantMap ScoreObserver::referencePlan	56	按实际变速、停顿与对齐点准备联合播放	mtest/mscore/pluginhost/studio_timing_180_tests.inc#studioTiming180
+多段对听	share/workflow/panels/WorkflowCommon/Workspace.js	function takeAt	43	优先选定片段，再找覆盖当前拍和遍次的唯一片段	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
+频谱平移	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::cancelPointer	2092	在键盘上松手或取消拖动后清除状态	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+手柄中断	mscore/workflow/chordeditor.cpp	void endGesture	75	和弦范围手柄隐藏、失焦时结束拖动	mtest/mscore/pluginhost/harmony_display_075_tests.inc#chordHandlesStayAtMusicRange
+框选移动	mscore/workflow/pointergesture.h	inline bool staleHoverDuringDrag	11	区分拖动时迟到的悬停与真正松手	mtest/mscore/pluginhost/editor_172_tests.inc#sharedEditorSelection172
+多屏恢复	mscore/workflow/panelwindowcontrols.h	inline QRect restoredPanelFrame	25	保留可见跨屏布局，屏幕变化后按实际工作区恢复	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
 频谱分栏	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::restoreSidebars	1210	窄窗一次展开一栏，宽窗恢复上次选择	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
 频谱窄窗	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::selectSidebar	1200	区分音轨、设置与收起，按窗口宽度记住选择	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
 频谱取音	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::sendToScratchTrack	1076	把当前落点或选中的标注送到临时轨	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176

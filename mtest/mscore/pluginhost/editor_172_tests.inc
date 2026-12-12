@@ -17,10 +17,21 @@ static void rightBox172(QWidget* widget,bool add=false,bool subtract=false)
     POINT client;const auto window=inputWindow171(widget,from,&client);
     DWORD process=0;GetWindowThreadProcessId(window,&process);QVERIFY(process==GetCurrentProcessId());
     const WPARAM modifier=add?MK_CONTROL:0;
-    SendMessageW(window,WM_RBUTTONDOWN,MK_RBUTTON|modifier,MAKELPARAM(client.x,client.y));QTest::qWait(5);
+    SendMessageW(window,WM_RBUTTONDOWN,MK_RBUTTON|modifier,MAKELPARAM(client.x,client.y));
+    // A queued hover above the canvas can arrive after capture starts. A
+    // displaced move must neither end the box nor extend it to the wrong note.
+    // Win32 posts the translated Qt press to the window system queue.
+    const bool pressed = QTest::qWaitFor([] {
+        return QGuiApplication::mouseButtons().testFlag(Qt::RightButton);
+    }, 250);
+    QMouseEvent hover(QEvent::MouseMove,QPointF(widget->width()-90,-54),
+                      Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+    QCoreApplication::sendEvent(widget,&hover);
+    QTest::qWait(5);
     auto global=widget->mapToGlobal(to);POINT last{global.x(),global.y()};ScreenToClient(window,&last);
     SendMessageW(window,WM_MOUSEMOVE,MK_RBUTTON|modifier,MAKELPARAM(last.x,last.y));QTest::qWait(5);
     SendMessageW(window,WM_RBUTTONUP,modifier,MAKELPARAM(last.x,last.y));QTest::qWait(5);
+    QVERIFY2(pressed, "Native right press did not reach Qt before the injected hover");
     QVERIFY(!QWidget::mouseGrabber());QVERIFY(!implicitOwner171());
 }
 #endif
@@ -54,7 +65,12 @@ void TestPluginHost::sharedEditorSelection172()
         rightBox172(parameter,false,true);QCOMPARE(score->selection().noteList().size(),size_t(0));
         QCOMPARE(score->state(),content);
         auto ruler=editor->findChild<QWidget*>("performanceRuler");QVERIFY(ruler);
-        nativeClick171(ruler,QPoint(ruler->width()/2,ruler->height()/2));QVERIFY(score->playPos().ticks()>0);
+        QVERIFY(ruler->isVisible());
+        const auto previous=score->playPos().ticks();
+        const int x=previous>1320?ruler->width()/3:ruler->width()/2;
+        nativeClick171(ruler,QPoint(x,ruler->height()/2));
+        QTRY_VERIFY_WITH_TIMEOUT(score->playPos().ticks()!=previous,250);
+        QVERIFY(score->playPos().ticks()>0);
     }
     workflowContext()->setExpression(score,{{"revision","selection172"},{"candidate",QVariantMap{{"velocity",QVariantList{QVariantMap{{"tick",0},{"track",0},{"index",0},{"id","first"},{"target",96}}}}}}});
     QTest::qWait(50);rightBox172(parameter);QCOMPARE(score->selection().noteList().size(),size_t(10));

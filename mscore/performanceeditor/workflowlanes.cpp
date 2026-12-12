@@ -3,6 +3,7 @@
 #include "performanceeditor.h"
 #include "../workflow/workflowcontext.h"
 #include "../workflow/referencefactory.h"
+#include "../workflow/referencealignment.h"
 #include "../workflow/toolicons.h"
 #include "../scoreview.h"
 #include "../shortcut.h"
@@ -56,7 +57,7 @@ QString selectedPitch(const QVariantMap& note,bool performed=false){
       static const QStringList names={"C","C♯","D","E♭","E","F","F♯","G","A♭","A","B♭","B"};
       return names[qBound(0,pitch,127)%12]+QString::number(pitch/12-1);
 }
-double audioAt(const QVariantMap& a,double tick){auto points=a.value("anchors").toList();points.prepend(QVariantMap{{"tick",a.value("start")},{"ms",a.value("from")}});points.append(QVariantMap{{"tick",a.value("end")},{"ms",a.value("until")}});for(int i=1;i<points.size();++i){auto p=points[i-1].toMap(),q=points[i].toMap();if(tick<=q.value("tick").toDouble())return p.value("ms").toDouble()+(tick-p.value("tick").toDouble())*(q.value("ms").toDouble()-p.value("ms").toDouble())/qMax(1.,q.value("tick").toDouble()-p.value("tick").toDouble());}return a.value("until").toDouble();}
+
 }
 WorkflowLanes::WorkflowLanes(PerformanceEditor* editor):QWidget(editor),_editor(editor){
       setObjectName("performanceWorkflowLanes");setMinimumHeight(100);setMouseTracking(true);setFocusPolicy(Qt::StrongFocus);connect(workflowContext(),&WorkflowContext::changed,this,&WorkflowLanes::refreshExpression);refreshExpression();
@@ -201,7 +202,8 @@ void WorkflowLanes::paintEvent(QPaintEvent*){
             p.save();p.setClipRect(QRect(gutter,row,width()-gutter,60));
             for(auto av:t.value("associations").toList()){auto a=av.toMap();double first=x(a.value("start").toDouble()),last=x(a.value("end").toDouble());if(last<gutter||first>width())continue;
                   QColor color=theme.highlight().color();color.setAlpha(a.value("active",true).toBool()?35:12);p.fillRect(QRectF(first,row+4,last-first,48),color);p.setPen(a.value("stale").toBool()?theme.mid().color():theme.text().color());
-                  if(duration>0&&!peaks.isEmpty())for(int pixel=qMax(gutter,int(first));pixel<qMin(width(),int(last));pixel+=2){int tick=_editor->tickForX(pixel,false);double ms=audioAt(a,tick);int pi=qBound(0,int(ms/duration*peaks.size()),peaks.size()-1);double peak=qMin(1.,peaks[pi].toDouble())*19;p.drawLine(QPointF(pixel,row+29-peak),QPointF(pixel,row+29+peak));}
+                  const ReferenceAlignment alignment(a);
+                  if(duration>0&&!peaks.isEmpty()&&alignment.valid())for(int pixel=qMax(gutter,int(first));pixel<qMin(width(),int(last));pixel+=2){int tick=_editor->tickForX(pixel,false);double ms=alignment.milliseconds(tick);int pi=qBound(0,int(ms/duration*peaks.size()),peaks.size()-1);double peak=qMin(1.,peaks[pi].toDouble())*19;p.drawLine(QPointF(pixel,row+29-peak),QPointF(pixel,row+29+peak));}
                   p.drawText(QRectF(first+3,row+3,last-first-6,16),a.value("name").toString());
                   }
             p.restore();p.setPen(theme.mid().color());p.drawLine(0,row+59,width(),row+59);

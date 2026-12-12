@@ -161,7 +161,7 @@ void RollWritingBar::begin(QPointF point, Qt::KeyboardModifiers modifiers, bool 
   if (marquee) {
     if (!(modifiers & (Qt::ControlModifier | Qt::ShiftModifier))) _selected.clear();
     _gesture = _marquee = true; _marqueeEnd = point;
-    _editor->_noteCanvas->grabMouse(); _editor->updateSurfaces(); return;
+    _editor->updateSurfaces(); return;
   }
   if (_tool->currentIndex() == 2) {
     if (index >= 0) {
@@ -239,8 +239,6 @@ void RollWritingBar::begin(QPointF point, Qt::KeyboardModifiers modifiers, bool 
   for (int i = 0; i < _rows.size(); ++i)
     if (_selected.contains(_rows[i].toMap()["id"].toString()))
       _gestureIndices.append(i);
-  if (_gesture)
-    _editor->_noteCanvas->grabMouse();
   _editor->updateSurfaces();
 }
 void RollWritingBar::move(QPointF point) {
@@ -338,7 +336,7 @@ void RollWritingBar::finish(QPointF point) {
     return;
   move(point);
   _gesture = false;
-  _editor->_noteCanvas->releaseMouse();
+  _gestureButton = Qt::NoButton;
   _indexDirty = true;
   if (_marquee) {
     const QRectF box = QRectF(_press, _marqueeEnd).normalized();
@@ -364,7 +362,7 @@ void RollWritingBar::cancelGesture() {
   _selected = _beforeSelected;
   _gesture = _marquee = false;
   _indexDirty = true;
-  _editor->_noteCanvas->releaseMouse();
+  _gestureButton = Qt::NoButton;
   _editor->updateSurfaces();
 }
 void RollWritingBar::eraseSelected() {
@@ -517,13 +515,18 @@ bool RollWritingBar::handle(QEvent *event) {
     }
     if (event->type() == QEvent::MouseButtonPress &&
         (mouse->button() == Qt::LeftButton || mouse->button() == Qt::RightButton)) {
+      if (_gesture) {
+        if (mouse->button()!=_gestureButton) return true;
+        cancelGesture();
+      }
+      _gestureButton = mouse->button();
       begin(mouse->localPos(), mouse->modifiers(), mouse->button() == Qt::RightButton);
       return true;
     }
     if (_gesture) {
-      if (event->type() == QEvent::MouseButtonRelease)
-        finish(mouse->localPos());
-      else
+      if (event->type() == QEvent::MouseButtonRelease) {
+        if (mouse->button()==_gestureButton) finish(mouse->localPos());
+      } else
         move(mouse->localPos());
       return true;
     }

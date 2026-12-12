@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #include "rhythmpane.h"
+#include "../workflow/pointergesture.h"
 #include "mscore/workflow/toolicons.h"
 #include "../workflow/editorareas.h"
 #include "../workflow/controlflowlayout.h"
@@ -243,12 +244,16 @@ class RhythmCanvas : public QWidget {
             _pane->_draftTimer.stop();
             _pane->_observer.cancelReadOnlyJob();
             _pane->_calculating = false;
-            grabMouse();
         }
     }
     void mouseMoveEvent(QMouseEvent *e) override {
         if (_drag < 0)
             return;
+        if (staleHoverDuringDrag(e, Qt::LeftButton)) return;
+        if (!(e->buttons() & Qt::LeftButton)) {
+            cancelDrag();
+            return;
+        }
         auto row = _pane->_rows[_drag].toMap();
         int value =
             _pane->quantize(_original + qRound((e->pos().x() - _press) / qMax(1, width() - 64) * span()));
@@ -274,11 +279,9 @@ class RhythmCanvas : public QWidget {
                                .arg(row["velocity"].toInt()),
                            this);
     }
-    void mouseReleaseEvent(QMouseEvent *) override {
-        if (_drag >= 0) {
+    void mouseReleaseEvent(QMouseEvent *e) override {
+        if (_drag >= 0 && e->button()==Qt::LeftButton) {
             _drag = -1;
-            if (QWidget::mouseGrabber() == this)
-                releaseMouse();
             QToolTip::hideText();
             _pane->commitRows(_before, _wasManual, _wasApplied);
         }
@@ -293,22 +296,21 @@ class RhythmCanvas : public QWidget {
         } else QWidget::keyPressEvent(e);
     }
 
-    void hideEvent(QHideEvent *e) override {
-        cancelDrag();
-        if (QWidget::mouseGrabber() == this)
-            releaseMouse();
-        _drag = -1;
-        QWidget::hideEvent(e);
+    bool event(QEvent* e) override {
+        if (e->type()==QEvent::Hide || e->type()==QEvent::WindowDeactivate
+            || e->type()==QEvent::UngrabMouse)
+            cancelDrag();
+        return QWidget::event(e);
     }
 
   public:
+    bool dragging() const { return _drag >= 0; }
     void cancelDrag() {
         if (_drag < 0) return;
         _pane->_rows = _before;
         _pane->_manualRows = _wasManual;
         _pane->_applied = _wasApplied;
         _drag = -1;
-        if (QWidget::mouseGrabber() == this) releaseMouse();
         QToolTip::hideText();
         _pane->queueDraft();
     }
@@ -1184,7 +1186,7 @@ bool RhythmPane::eventFilter(QObject *, QEvent *event) {
     if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress) return false;
     if (focus->inherits("QLineEdit") || focus->inherits("QAbstractSpinBox")) return false;
     auto key = static_cast<QKeyEvent *>(event);
-    if ((key->key() == Qt::Key_Escape || key->matches(QKeySequence::Undo)) && focus == _canvas && QWidget::mouseGrabber() == _canvas) {
+    if ((key->key() == Qt::Key_Escape || key->matches(QKeySequence::Undo)) && focus == _canvas && _canvas->dragging()) {
         if (event->type() == QEvent::KeyPress) _canvas->cancelDrag();
         event->accept();
         return true;

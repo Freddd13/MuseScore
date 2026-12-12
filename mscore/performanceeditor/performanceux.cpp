@@ -2,6 +2,7 @@
 #include "performanceeditor.h"
 #ifdef SCRIPT_INTERFACE
 #include "miditrackpane.h"
+#include "spectrumpane.h"
 #endif
 #include "mscore/workflow/toolicons.h"
 #include "editorsettings.h"
@@ -52,6 +53,9 @@ class PerformancePeekKeys : public QObject {
                           || (object->property("performanceExtraRuler").toBool() && object->parent() == _editor->_noteCanvas->parent())))
                         if (_editor->eventFilter(object, event)) return true;
                   }
+#ifdef SCRIPT_INTERFACE
+            if (_editor->_spectrum && _editor->_spectrum->peekScoreEvent(object,event)) return true;
+#endif
             return _editor->peekKeyEvent(object,event);
             }
       };

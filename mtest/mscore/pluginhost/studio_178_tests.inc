@@ -61,8 +61,13 @@ if (qEnvironmentVariableIsSet("KUMO_STUDIO_TEST")) {
     QVERIFY(sequence->isPlaying()&&sequence->getCurTick()>atScore);
     QVERIFY(keep->selected());
     QVERIFY(qAbs(before-palette->width())<6);
+    // Browsing another take during playback must not jump back to pass one.
+    QVERIFY(QMetaObject::invokeMethod(root,"focusAssociation",Q_ARG(QVariant,0),Q_ARG(QVariant,true)));
+    QCOMPARE(root->property("selectedAssociation").toInt(),0);
     QVERIFY(click("listen-2"));
     QTRY_VERIFY_WITH_TIMEOUT(sequence->isPlaying()&&project->property("joint").toBool(),6000);
+    QCOMPARE(root->property("selectedAssociation").toInt(),1);
+    QVERIFY(sequence->getCurTick()>=pass);
     QVERIFY(click("replay"));
     QTRY_VERIFY_WITH_TIMEOUT(sequence->isPlaying()&&project->property("joint").toBool()&&qAbs(sequence->getCurTick()-pass)<210,6000);
     QVERIFY(click("play"));

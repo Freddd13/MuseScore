@@ -31,6 +31,25 @@ void TestPluginHost::chordHandlesStayAtMusicRange()
     QVERIFY(qAbs(end.x()-barEnd.x())<1.);
     view->grab().save(QDir(qEnvironmentVariable("HARMONY_TEST_ARTIFACTS",_settings.path()))
                           .filePath("harmony-independent-range-075.png"));
+
+    // A playback position update can hide the handles while the button is
+    // still down. The release belongs to another window in this case.
+    QTest::mousePress(handles,Qt::LeftButton,Qt::NoModifier,end.toPoint());
+    observer.setChordEditRegion({});
+    const bool ownedAfterHide=QWidget::mouseGrabber()==handles;
+    QTest::mouseRelease(view,Qt::LeftButton,Qt::NoModifier,end.toPoint());
+    QVERIFY2(!ownedAfterHide,"Hidden chord range editor retained its explicit mouse grab");
+    observer.setChordEditRegion(region);
+    QTRY_VERIFY(handles->isVisible());
+    QSignalSpy moves(&observer,&PluginAPI::ScoreObserver::previewRangeEdited);
+    QTest::mousePress(handles,Qt::LeftButton,Qt::NoModifier,end.toPoint());
+    QEvent interrupted(QEvent::WindowDeactivate);
+    QApplication::sendEvent(handles,&interrupted);
+    QTest::mouseRelease(handles,Qt::LeftButton,Qt::NoModifier,(start+end).toPoint()/2);
+    QCOMPARE(moves.size(),0);
+    QTest::mousePress(handles,Qt::LeftButton,Qt::NoModifier,end.toPoint());
+    QTest::mouseRelease(handles,Qt::LeftButton,Qt::NoModifier,(start+end).toPoint()/2);
+    QCOMPARE(moves.size(),1);
     observer.clearAllPreviews();
 }
 

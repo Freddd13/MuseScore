@@ -32,10 +32,15 @@ void TestPluginHost::velocityFocusAndSelection174()
     editor->findChild<QComboBox*>("performanceAxis")->setCurrentIndex(0);
     editor->fit();QTest::qWait(100);
     auto canvas=editor->findChild<QWidget*>("performanceParameterCanvas");QVERIFY(canvas&&canvas->isVisible());
-    auto view=main->currentScoreView();view->setFocus();QTest::qWait(10);
+    auto view=main->currentScoreView();
+    view->setFocus();
+    QTRY_VERIFY_WITH_TIMEOUT(view->hasFocus(), 500);
     ReflowOnParameterFocus174 reflow(editor);canvas->installEventFilter(&reflow);
     const QPoint stem(PerformanceViewport::timelineStart,canvas->height()-PerformanceViewport::parameterPadding-2);
     nativeClick171(canvas,stem);
+    if (!reflow.fired)
+        qInfo() << "Parameter press" << canvas->size() << stem << canvas->visibleRegion().contains(stem)
+                << main->childAt(canvas->mapTo(main,stem)) << QApplication::focusWidget();
     QVERIFY2(reflow.fired,"The click exercised the focus/reflow path");
     qInfo()<<"after focus/reflow and release"<<QWidget::mouseGrabber()<<implicitOwner171()<<QGuiApplication::mouseButtons();
     QVERIFY2(!QWidget::mouseGrabber(),"A layout change during a velocity press must not leave an ownerless mouse grab");

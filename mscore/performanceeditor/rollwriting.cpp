@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "rollwriting.h"
+#include "../workflow/pointergesture.h"
 #include "mscore/workflow/toolicons.h"
 #include "libmscore/chord.h"
 #include "libmscore/input.h"
@@ -394,8 +395,12 @@ void RollWritingBar::showEvent(QShowEvent *event) {
     });
 }
 bool RollWritingBar::eventFilter(QObject *object, QEvent *event) {
+  if (_gesture && object == _editor->_noteCanvas && staleHoverDuringDrag(event, _gestureButton))
+    return true;
   if (_gesture &&
-      (QWidget::mouseGrabber() != _editor->_noteCanvas ||
+      ((object == _editor->_noteCanvas && event->type() == QEvent::Hide) ||
+       (object == _editor->_noteCanvas && event->type() == QEvent::MouseMove &&
+        !(static_cast<QMouseEvent*>(event)->buttons() & _gestureButton)) ||
        event->type() == QEvent::ApplicationDeactivate ||
        (event->type() == QEvent::WindowDeactivate && object == _editor->_noteCanvas->window()) ||
        (event->type() == QEvent::UngrabMouse && object == _editor->_noteCanvas)))

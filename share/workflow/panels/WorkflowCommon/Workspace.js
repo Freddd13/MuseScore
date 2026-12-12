@@ -38,4 +38,24 @@ function mapped(association,tick) {
     return association.until;
 }
 
+// Use the requested take when it covers the current beat. Only infer
+// another one when the clock and repeat pass identify it unambiguously.
+function takeAt(links, preferred, position) {
+    function covers(item) {
+        if (!item || item.stale) return false;
+        if (position.ms !== undefined)
+            return position.ms >= item.from && position.ms < item.until;
+        return position.tick >= item.start && position.tick < item.end
+            && (item.occurrence || 1) === (position.occurrence || 1);
+    }
+    if (covers(links[preferred])) return preferred;
+    var chosen = -1;
+    for (var i = 0; i < links.length; ++i) {
+        if (links[i].active === false || !covers(links[i])) continue;
+        if (chosen >= 0) return -2;
+        chosen = i;
+    }
+    return chosen;
+}
+
 function sameScore(a,b){return a===b || !!(a&&b&&typeof a.is==="function"&&a.is(b));}

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #pragma once
 #include <QImage>
+#include "../workflow/referencealignment.h"
 #include <QPointer>
 #include <QTimer>
 #include <QVariantMap>
@@ -23,6 +24,7 @@ class QCheckBox;
 namespace Ms {
 class Score;
 class PerformanceEditor;
+class SpectrumScorePeek;
 class SpectrumCanvas;
 class SpectrumOverview;
 class StudioSources;
@@ -33,7 +35,10 @@ class SpectrumBeatControls;
 class SpectrumChordControls;
 class SpectrumPane : public QWidget {
     Q_OBJECT
+    friend class SpectrumScorePeek;
     friend class SpectrumCanvas;
+    SpectrumScorePeek* _scorePeek = nullptr;
+    QVariantMap associationAt(double ms) const;
     friend class SpectrumChordControls;
     PerformanceEditor *_editor;
     QPointer<Score> _documentScore;
@@ -103,6 +108,11 @@ class SpectrumPane : public QWidget {
     QTabWidget *_displayPanel = nullptr;
     QImage _rawImage, _image;
     QVariantMap _info, _request, _track, _clip;
+    ReferenceAlignment _alignment;
+    void setCurrentClip(const QVariantMap& clip) {
+        _clip=clip;
+        _alignment=ReferenceAlignment(clip);
+    }
     QVariantList _annotations;
     QString _path, _savedData, _playOwner;
     QVariantMap _pendingNavigation;
@@ -113,7 +123,10 @@ class SpectrumPane : public QWidget {
     double _a = -1, _b = -1;
     QPointF _press;
     double _pressFrom = 0;
-    bool _panning = false, _dragging = false;
+    Qt::MouseButton _dragButton = Qt::NoButton, _rollButton = Qt::NoButton;
+    bool _panning = false, _selectingLoop = false;
+    double _previousLoopA = -1, _previousLoopB = -1;
+    void cancelPointer();
     bool _audioLoaded = false, _forceSpectrum = false;
     Q_SLOT void refreshTracks();
     Q_SLOT void audioChanged();
@@ -195,6 +208,7 @@ class SpectrumPane : public QWidget {
     int linkedTimelineWidth() const;
     bool overlayEvent(QEvent *);
     bool rollEvent(QEvent*,bool ruler);
+    bool peekScoreEvent(QObject*, QEvent*);
 };
 void installSpectrumPane(PerformanceEditor *, QSplitter *);
 } // namespace Ms

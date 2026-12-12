@@ -74,6 +74,20 @@
         if (settings->isChecked()) QTest::mouseClick(settings, Qt::LeftButton);
         QTRY_VERIFY(plot->width()>560 && !sources->isVisible());
         QVERIFY(detached->grab().save(folder.filePath("floating-take.png")));
+        auto peekKey=Shortcut::getShortcut("spectrum-peek-score");QVERIFY(peekKey);
+        const auto previousKeys=peekKey->keys();
+        peekKey->setKeys(QList<QKeySequence>{QKeySequence(Qt::CTRL|Qt::Key_F7)});
+        plot->setFocus();
+        QTest::keyPress(plot,Qt::Key_F7,Qt::ControlModifier);
+        QTRY_VERIFY(peekSheet->isVisible());
+        QKeyEvent repeated(QEvent::KeyRelease,Qt::Key_F7,Qt::ControlModifier,QString(),true);
+        QApplication::sendEvent(plot,&repeated);
+        QVERIFY(peekSheet->isVisible());
+        QVERIFY(detached->grab().save(folder.filePath("floating-peek.png")));
+        QTest::keyRelease(plot,Qt::Key_F7,Qt::ControlModifier);
+        QVERIFY(!peekSheet->isVisible());
+        QVERIFY(audio->property("playing").toBool());
+        peekKey->setKeys(previousKeys);
         QTest::mouseClick(toggle, Qt::LeftButton);
         QTRY_VERIFY(sources->isVisible() && tracks->isVisible() && plot->width()>390);
         QTest::mouseClick(grid, Qt::LeftButton);
@@ -106,6 +120,13 @@
         QCOMPARE(active->currentData().toMap().value("id").toString(),QString("tide-2"));
         QVERIFY(tracks->isVisible()&&sources->isVisible()&&audition->isVisible()&&send->isVisible());
         QTRY_VERIFY(qAbs(sources->width()-sourceWidth)<8);
+        // Unequal-height displays: an intentional span, a centre in a gap,
+        // then removal of the left screen while the spectrum is floating.
+        const QRect right(0,0,1366,728), left(-1920,-500,1920,1040);
+        const QRect spanning(-480,80,790,430), overGap(-400,-440,940,420);
+        QCOMPARE(restoredPanelFrame(spanning,{left,right},right),spanning);
+        QVERIFY(left.contains(restoredPanelFrame(overGap,{left,right},right)));
+        QVERIFY(right.contains(restoredPanelFrame(left,{right},right)));
         // A second display may no longer be attached at next launch.
         QTest::mouseClick(move,Qt::LeftButton);
         QTRY_VERIFY(detached->isFloating() && detached->isVisible());
@@ -115,6 +136,7 @@
         QTest::mouseClick(move,Qt::LeftButton);
         QTRY_VERIFY(detached->isVisible());
         QTRY_VERIFY(QGuiApplication::screenAt(detached->frameGeometry().center()));
+        QTRY_VERIFY(detached->screen()->availableGeometry().contains(detached->frameGeometry()));
         QTest::mouseClick(move,Qt::LeftButton);
         QTRY_VERIFY(detached->isHidden() && plot->isVisible() && audition->isVisible());
         QVERIFY(audio->property("playing").toBool());
@@ -205,6 +227,23 @@
     auto writing=qApp->findChild<QAction*>("kumo-roll-writing");
     QVERIFY(writing&&writing->isChecked());
     writing->trigger();
+    // Release a middle-button pan over the piano keys. Moving over the image
+    // afterwards must not continue panning or alter the playback position.
+    auto spectrumView=[&] {
+        QVariantMap value;
+        QMetaObject::invokeMethod(pane,"viewInfo",Q_RETURN_ARG(QVariantMap,value));
+        return value;
+    };
+    QTRY_VERIFY(plot->isVisible() && plot->width()>440);
+    const auto centre=plot->rect().center();
+    QTest::mousePress(plot,Qt::MiddleButton,Qt::NoModifier,centre);
+    QTest::mouseRelease(plot,Qt::MiddleButton,Qt::NoModifier,QPoint(18,centre.y()));
+    const auto releasedView=spectrumView();
+    QVERIFY(releasedView.contains("from"));
+    QMouseEvent moveBack(QEvent::MouseMove,centre,Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+    QCoreApplication::sendEvent(plot,&moveBack);
+    QCOMPARE(spectrumView().value("from"),releasedView.value("from"));
+    QCOMPARE(spectrumView().value("sourcePosition"),releasedView.value("sourcePosition"));
     // Restoring an active take must still leave the score a click away.
     list->scrollToTop();
     QTest::mouseClick(list->viewport(),Qt::LeftButton,Qt::NoModifier,

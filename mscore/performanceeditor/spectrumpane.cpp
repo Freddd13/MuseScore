@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #include "spectrumpane.h"
+#include "../workflow/pointergesture.h"
 #include "../musescore.h"
 #include "../scoreview.h"
 #include "../seq.h"
@@ -21,6 +22,7 @@
 #include "spectrumbeat.h"
 #include "spectrumdisplay.h"
 #include "spectrumoverview.h"
+#include "spectrumscorepeek.h"
 #include "studiosources.h"
 #include "miditrackpane.h"
 #include <QJSValue>
@@ -69,34 +71,6 @@
 namespace Ms {
 namespace {
 constexpr int gutter = PerformanceViewport::gutter;
-double audioAt(const QVariantMap &clip, double tick) {
-    auto points = clip.value("anchors").toList();
-    points.prepend(QVariantMap{{"tick", clip.value("start")}, {"ms", clip.value("from")}});
-    points.append(QVariantMap{{"tick", clip.value("end")}, {"ms", clip.value("until")}});
-    for (int i = 1; i < points.size(); ++i) {
-        auto a = points[i - 1].toMap(), b = points[i].toMap();
-        if (tick <= b.value("tick").toDouble())
-            return a.value("ms").toDouble() +
-                   (tick - a.value("tick").toDouble()) *
-                       (b.value("ms").toDouble() - a.value("ms").toDouble()) /
-                       qMax(1., b.value("tick").toDouble() - a.value("tick").toDouble());
-    }
-    return clip.value("until").toDouble();
-}
-double tickAt(const QVariantMap &clip, double ms) {
-    auto points = clip.value("anchors").toList();
-    points.prepend(QVariantMap{{"tick", clip.value("start")}, {"ms", clip.value("from")}});
-    points.append(QVariantMap{{"tick", clip.value("end")}, {"ms", clip.value("until")}});
-    for (int i = 1; i < points.size(); ++i) {
-        auto a = points[i - 1].toMap(), b = points[i].toMap();
-        if (ms <= b.value("ms").toDouble())
-            return a.value("tick").toDouble() +
-                   (ms - a.value("ms").toDouble()) *
-                       (b.value("tick").toDouble() - a.value("tick").toDouble()) /
-                       qMax(.001, b.value("ms").toDouble() - a.value("ms").toDouble());
-    }
-    return clip.value("end").toDouble();
-}
 QString pitchName(int pitch) {
     static const QStringList names = {"C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"};
     return names[qBound(0, pitch, 127) % 12] + QString::number(pitch / 12 - 1);
@@ -385,6 +359,15 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     detachButton->setIcon(style()->standardIcon(QStyle::SP_TitleBarNormalButton));
     detachButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     _controls.insert(1,detachButton);
+    _scorePeek=new SpectrumScorePeek(this);
+    auto peek=new QToolButton;
+    peek->setObjectName("spectrumPeekScore");
+    peek->setText(tr("按住看谱"));
+    peek->setFocusPolicy(Qt::NoFocus);
+    peek->setToolTip(tr("按住查看当前拍的乐谱，松开回到频谱。可在“偏好设置 → 快捷键”搜索“按住看谱”。"));
+    connect(peek,&QToolButton::pressed,_scorePeek,[this]{_scorePeek->begin();});
+    connect(peek,&QToolButton::released,_scorePeek,&SpectrumScorePeek::closePeek);
+    _controls.insert(_controls.indexOf(_clips)+1,peek);
     for (auto control : _controls) {
         control->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
         control->setMinimumWidth(0);
@@ -563,7 +546,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
         suspendPlaybackFollow();
         if (!usesScoreTimeline()) _from=qMax(0.,ms-_span*.5);
         else if (_editor->score()) {
-            const int tick=_clip.isEmpty()?_editor->score()->tempomap()->time2tick(ms/1000.):qRound(tickAt(_clip,ms));
+            const int tick=_clip.isEmpty()?_editor->score()->tempomap()->time2tick(ms/1000.):qRound(_alignment.tick(ms));
             _editor->_scroll->setValue(qMax(0,_editor->leftTickForAnchor(tick,sourceWidth()/2)));
         }
         _canvas->setFocus(Qt::MouseFocusReason);
@@ -702,9 +685,8 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
         const auto path = _track.value("path").toString();
         if (previousTrack!=_track.value("id")) _hasPick=false;
         if (path != _path) {
+            cancelPointer();
             _path = path;
-            _drawingMark = false;
-            _gridDragging = false;
             selectGridPoints(false);
             _followSuspended = false;
             _editingMark.clear();
@@ -757,7 +739,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
             }
         }
         _clips->setCurrentIndex(selected);
-        _clip = _clips->currentData().toMap();
+        setCurrentClip(_clips->currentData().toMap());
         if (_studio) refreshSources();
         _request.clear();
         if (previousTrack != _track.value("id"))
@@ -768,7 +750,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
         viewChanged();
     });
     connect(_clips, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] {
-        _clip = _clips->currentData().toMap();
+        setCurrentClip(_clips->currentData().toMap());
         if (_studio) refreshSources();
         DocumentSettings().setValue(timeViewKey(), _clip.value("id").toString());
         _request.clear();
@@ -776,7 +758,9 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
             fitTimeRange();
         viewChanged();
     });
+    connect(_tool, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SpectrumPane::cancelPointer);
     connect(_display, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int n) {
+        cancelPointer();
         if (!_standalone) DocumentSettings().setValue("spectrum/display", n);
         updateMarksVisibility();
         if (_studio) settleEditorAreaLayout(_editor);
@@ -901,7 +885,17 @@ void SpectrumPane::syncScrollBars() {
     _pitchScroll->setValue(qRound((128 - _high) * 100));
 }
 bool SpectrumPane::eventFilter(QObject *object, QEvent *event) {
+    if ((object == this || object == _canvas) &&
+        (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::UngrabMouse))
+        cancelPointer();
     if(object==_canvas && event->type()==QEvent::Leave)clearHover();
+    if ((object == this || object == _canvas) && _dragButton != Qt::NoButton &&
+        (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) &&
+        static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
+        if (event->type() == QEvent::KeyPress) cancelPointer();
+        event->accept();
+        return true;
+    }
     if (object == this && _displayControls &&
         (event->type() == QEvent::ParentChange ||
          (event->type() == QEvent::DynamicPropertyChange &&
@@ -1456,6 +1450,27 @@ void SpectrumPane::audioChanged() {
 bool SpectrumPane::ownsPlayback() const {
     return _media && _media->property("workflowPlaybackOwner").toString() == _playOwner;
 }
+bool SpectrumPane::peekScoreEvent(QObject* object,QEvent* event) {
+    return _scorePeek && _scorePeek->handleKey(object,event);
+}
+QVariantMap SpectrumPane::associationAt(double ms) const {
+    const auto matches=[ms](const QVariantMap& c) {
+        return !c.value("stale").toBool() && ms>=c.value("from").toDouble()
+               && ms<c.value("until").toDouble();
+    };
+    if (matches(_clip)) return _clip;
+    const QString active=_media ? _media->property("activeAssociation").toString() : QString();
+    QVariantMap match;
+    int count=0;
+    for (int i=1;i<_clips->count();++i) {
+        const auto item=_clips->itemData(i).toMap();
+        if (!matches(item)) continue;
+        if (!active.isEmpty() && item.value("id").toString()==active) return item;
+        if (item.value("active",true).toBool()) { match=item; ++count; }
+    }
+    // Two passes may deliberately use the same audio. Don't guess a pass.
+    return count==1 ? match : QVariantMap();
+}
 bool SpectrumPane::sourceInPlayback() const {
     if (!_media || !_media->property("playing").toBool())
         return false;
@@ -1490,7 +1505,7 @@ void SpectrumPane::suspendPlaybackFollow() {
 bool SpectrumPane::followPlaybackView(bool recenter) {
     const int mode = _follow->currentIndex();
     if (!isVisible() || !_audioLoaded || (!recenter &&
-        (!mode || _followSuspended || !_sourceWasPlaying || _dragging || _drawingMark || _gridDragging)))
+        (!mode || _followSuspended || !_sourceWasPlaying || _dragButton != Qt::NoButton)))
         return false;
     const double at = _sourceWasPlaying ? _lastAudioMs : _cursorMs;
     if (!_clip.isEmpty() && (at < _clip.value("from").toDouble() || at > _clip.value("until").toDouble()))
@@ -1505,7 +1520,7 @@ bool SpectrumPane::followPlaybackView(bool recenter) {
         if (!_editor->score())
             return false;
         const auto tick = _clip.isEmpty() ? _editor->score()->tempomap()->time2tick(at / 1000.)
-                                          : qRound(tickAt(_clip, at));
+                                          : qRound(_alignment.tick( at));
         auto scroll = _editor->_scroll;
         const auto wanted = qBound(scroll->minimum(), _editor->leftTickForAnchor(tick, gutter + width * anchor),
                                    scroll->maximum());
@@ -1652,12 +1667,12 @@ void SpectrumPane::showEvent(QShowEvent *) {
     viewChanged();
 }
 void SpectrumPane::hideEvent(QHideEvent *) {
+    cancelPointer();
+    _scorePeek->closePeek();
     clearHover();
     for (auto owner = static_cast<QWidget*>(this); owner; owner = owner->parentWidget())
         if (owner->property("kumoAreaMoving").toBool() || owner->property("kumoWindowTransition").toBool())
             return;
-    _drawingMark = false;
-    _gridDragging = false;
     selectGridPoints(false);
     _listenTimer.stop();
     _requestTimer.stop();
@@ -1677,6 +1692,7 @@ void SpectrumPane::scoreChanged() {
     if(_chordControls)_chordControls->setContext(score,_track,_path);
     const auto text = score ? score->masterScore()->metaTag("kumo.transcription") : QString();
     if (score != _documentScore) {
+        _scorePeek->closePeek();
         _documentScore = score;
         DocumentSettings settings(score);
         _pendingNavigation=settings.value("spectrum/navigation").toMap();
@@ -1693,6 +1709,7 @@ void SpectrumPane::scoreChanged() {
         const auto marks=settings.value("spectrum/marksSplitter").toByteArray();if(!marks.isEmpty())_marksSplitter->restoreState(marks);
         restoreSidebars();
         const auto document = QJsonDocument::fromJson(text.toUtf8()).toVariant().toMap();
+        cancelPointer();
         _grids = document.value("grids").toMap();
         _annotations = document.value("pitches").toList();
         restoreGrid();
@@ -1744,7 +1761,7 @@ void SpectrumPane::restoreNavigation() {
             const auto clip=_clips->itemData(i).toMap();
             if (clip.value("id").toString()!=saved) continue;
             _clips->setCurrentIndex(i);
-            _clip=clip;
+            setCurrentClip(clip);
             break;
         }
         if (_studio) refreshSources();
@@ -1798,12 +1815,12 @@ void SpectrumPane::editorTimelineZoomed(double,double) {
     }
 }
 double SpectrumPane::timeAtX(double x) const {
-    if(!_clip.isEmpty())return audioAt(_clip,_editor->tickForX(x,false));
+    if(!_clip.isEmpty())return _alignment.milliseconds(_editor->tickForX(x,false));
     if(_display->currentIndex()==1 && _editor->score())return _editor->score()->tempomap()->tick2time(_editor->tickForX(x,false))*1000.;
     return _from+(x-gutter)/plotWidth()*_span;
 }
 double SpectrumPane::xAtTime(double ms) const {
-    if(!_clip.isEmpty())return _editor->xForTick(qRound(tickAt(_clip,ms)),false);
+    if(!_clip.isEmpty())return _editor->xForTick(qRound(_alignment.tick(ms)),false);
     if(_display->currentIndex()==1 && _editor->score())return _editor->xForTick(_editor->score()->tempomap()->time2tick(ms/1000.),false);
     return gutter+(ms-_from)/_span*plotWidth();
 }
@@ -2072,7 +2089,29 @@ void SpectrumPane::paintOverlay(QPainter &p, const QRectF &rect) {
     if (isVisible() && _display->currentIndex() == 1)
         paint(p, rect, true);
 }
+void SpectrumPane::cancelPointer() {
+    _rollButton = Qt::NoButton;
+    if (_dragButton == Qt::NoButton) return;
+    _dragButton = Qt::NoButton;
+    if (_selectingLoop) {
+        _a = _previousLoopA;
+        _b = _previousLoopB;
+    }
+    if (_gridDragging) _beatControls->setOffset(_gridDragOffset);
+    _panning = _drawingMark = _gridDragging = _selectingLoop = false;
+    _canvas->update();
+    _editor->_noteCanvas->update();
+}
 void SpectrumPane::pointer(QMouseEvent *e, bool release) {
+    if (_dragButton != Qt::NoButton) {
+        if (staleHoverDuringDrag(e, _dragButton)) return;
+        if (e->type() == QEvent::MouseButtonPress) cancelPointer();
+        else if (release && e->button() != _dragButton) return;
+        else if (!release && !(e->buttons() & _dragButton)) cancelPointer();
+    }
+    if (release && _dragButton == Qt::NoButton) return;
+    const bool continuing = _dragButton != Qt::NoButton;
+    if (release) _dragButton = Qt::NoButton;
     hoverChanged(e->localPos(),_display->currentIndex()==1);
     // Right-click only auditions pitch; it leaves the audio position, loop,
     // annotations and the selected writing tool where the user put them.
@@ -2100,7 +2139,7 @@ void SpectrumPane::pointer(QMouseEvent *e, bool release) {
         e->accept();
         return;
     }
-    if (e->x() < gutter && _display->currentIndex() == 0) {
+    if (!continuing && e->x() < gutter && _display->currentIndex() == 0) {
         if (e->type() == QEvent::MouseButtonPress && e->button() == Qt::LeftButton) {
             const int pitch = PerformanceKeyboard::pitchAt(e->localPos(), _high - .5 + _transpose->value(),
                                                            _canvas->height() / (_high - _low), gutter);
@@ -2136,6 +2175,7 @@ void SpectrumPane::pointer(QMouseEvent *e, bool release) {
         if (leftPress) {
             const auto grid = _beatControls->values();
             if (!grid.value("source").toInt() || _clip.isEmpty()) {
+                _dragButton = e->button();
                 _gridDragging = true;
                 _gridDragTime = timeAtX(e->x());
                 _gridDragOffset = grid.value("offset").toInt();
@@ -2154,7 +2194,7 @@ void SpectrumPane::pointer(QMouseEvent *e, bool release) {
         e->accept();
         return;
     }
-    if (_path.isEmpty() || _image.isNull()) {
+    if (!continuing && (_path.isEmpty() || _image.isNull())) {
         e->accept();
         return;
     }
@@ -2173,8 +2213,9 @@ void SpectrumPane::pointer(QMouseEvent *e, bool release) {
     }
     const double ms = qMax(0., timeAtX(e->x())), pitch = pitchAtY(e->y(), overlay),
                  frequency = _tuning->value() * std::pow(2., (pitch - 69.) / 12.);
-    if (_tool->currentIndex() == 3 && e->button() != Qt::RightButton) {
+    if (!_panning && _tool->currentIndex() == 3 && e->button() != Qt::RightButton) {
         if (e->type() == QEvent::MouseButtonPress && e->button() == Qt::LeftButton) {
+            _dragButton = e->button();
             _drawingMark = true;
             _editingMark.clear();
             _hasPick = true;
@@ -2231,10 +2272,13 @@ void SpectrumPane::pointer(QMouseEvent *e, bool release) {
         _press = e->localPos();
         _pressFrom = _from;
         _panning = e->button() == Qt::MiddleButton || _tool->currentIndex() == 2;
-        _dragging = true;
+        _dragButton = e->button();
         if (_panning)
             suspendPlaybackFollow();
-        if (_tool->currentIndex() == 1 && !_panning) {
+        _selectingLoop = _tool->currentIndex() == 1 && !_panning;
+        if (_selectingLoop) {
+            _previousLoopA = _a;
+            _previousLoopB = _b;
             _a = ms;
             _b = ms;
         }
@@ -2255,7 +2299,7 @@ void SpectrumPane::pointer(QMouseEvent *e, bool release) {
             updateActions();
         }
     }
-    if (_panning && _dragging) {
+    if (_panning) {
         const double delta = (e->x() - _press.x()) / plotWidth() * _span;
         if (!usesScoreTimeline())
             _from = qMax(0., _pressFrom - delta);
@@ -2266,7 +2310,7 @@ void SpectrumPane::pointer(QMouseEvent *e, bool release) {
         _press = e->localPos();
         _pressFrom = _from;
         viewChanged();
-    } else if (_dragging && _tool->currentIndex() == 1) {
+    } else if (_selectingLoop) {
         _b = ms;
         setStatus(tr("循环片段 %1–%2 秒")
                       .arg(qMin(_a, _b) / 1000., 0, 'f', 3)
@@ -2286,8 +2330,10 @@ void SpectrumPane::pointer(QMouseEvent *e, bool release) {
     _canvas->update();
     _editor->_noteCanvas->update();
     if (release) {
-        _dragging = false;
         _panning = false;
+        // Panning and pitch audition leave the current loop playing in place.
+        if (!_selectingLoop) return;
+        _selectingLoop = false;
         if (_b < _a)
             std::swap(_a, _b);
         if (_loop->isChecked() && _b > _a && ownsPlayback() && _media->property("playing").toBool()) {
@@ -2302,8 +2348,15 @@ bool SpectrumPane::overlayEvent(QEvent *event) {
     if (!isVisible() || _display->currentIndex() != 1)
         return false;
     if(auto tabs=_editor->findChild<QTabBar*>("workflowExpressionTabs"))if(tabs->currentIndex()!=2)return false;
+    if (event->type()==QEvent::WindowDeactivate || event->type()==QEvent::UngrabMouse ||
+        event->type()==QEvent::Hide) cancelPointer();
     if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
         auto key = static_cast<QKeyEvent *>(event);
+        if (_dragButton != Qt::NoButton && key->key() == Qt::Key_Escape) {
+            if (event->type() == QEvent::KeyPress) cancelPointer();
+            event->accept();
+            return true;
+        }
         if (_selectingGridPoints && key->key() == Qt::Key_Escape) {
             if (event->type() == QEvent::KeyPress) {
                 selectGridPoints(false);
@@ -2335,7 +2388,14 @@ bool SpectrumPane::overlayEvent(QEvent *event) {
     if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseMove ||
         event->type() == QEvent::MouseButtonRelease) {
         auto e = static_cast<QMouseEvent *>(event);
-        if (e->modifiers() & Qt::AltModifier)
+        if (event->type()==QEvent::MouseButtonPress)
+            _rollButton=(e->modifiers() & Qt::AltModifier) ? e->button() : Qt::NoButton;
+        if (_rollButton!=Qt::NoButton) {
+            if (e->button()==_rollButton && event->type()==QEvent::MouseButtonRelease)
+                _rollButton=Qt::NoButton;
+            return false;
+        }
+        if (_dragButton==Qt::NoButton && (e->modifiers() & Qt::AltModifier))
             return false;
         pointer(e, event->type() == QEvent::MouseButtonRelease);
         return true;
@@ -2520,7 +2580,7 @@ void SpectrumPane::insertPitches() {
                 duration =
                     qMax(duration, _clip.isEmpty() ? (until - from) / 60000 *
                                                          _beatControls->values().value("bpm", 120.).toDouble()
-                                                   : (tickAt(_clip, until) - tickAt(_clip, from)) / DIVISION);
+                                                   : (_alignment.tick( until) - _alignment.tick( from)) / DIVISION);
         }
         if (duration <= 0) {
             setStatus(tr("先用“画／调整标注”画出音的起止，再按标注长度输入。"));

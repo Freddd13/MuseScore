@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #include "miditrackpane.h"
+#include "../workflow/pointergesture.h"
 #include "performanceeditor.h"
 #include "rollwriting.h"
 #include "mscore/musescore.h"
@@ -847,6 +848,9 @@ bool MidiTrackPane::handle(QEvent* event, bool parameter, bool ruler)
         event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseMove) {
         const auto mouse = static_cast<QMouseEvent*>(event);
         const auto point = mouse->localPos();
+        if ((_gesture || _previewPitch >= 0) &&
+            staleHoverDuringDrag(event, _rightMarquee ? Qt::RightButton : Qt::LeftButton))
+            return true;
         if (_previewPitch >= 0 &&
             ((event->type() == QEvent::MouseButtonRelease) ||
              (event->type() == QEvent::MouseMove && !(mouse->buttons() & Qt::LeftButton)))) {

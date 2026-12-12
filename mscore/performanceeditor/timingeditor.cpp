@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #include "timingeditor.h"
+#include "../workflow/pointergesture.h"
 #include "performanceeditor.h"
 #include "miditrackpane.h"
 #include "mscore/musescore.h"
@@ -395,8 +396,6 @@ void TimingEditor::finish(bool commit)
         return;
     _drag = false;
     qApp->removeEventFilter(this);
-    if (QWidget::mouseGrabber() == _editor->_noteCanvas)
-        _editor->_noteCanvas->releaseMouse();
     _editor->_noteCanvas->unsetCursor();
     if (commit && _moved && _score && _state == _score->masterScore()->state() &&
         (!seq || seq->backgroundRenderingIdle())) {
@@ -440,18 +439,11 @@ bool TimingEditor::eventFilter(QObject* object, QEvent* event)
     if (!_drag)
         return false;
     auto canvas = _editor->_noteCanvas;
-    if (event->type() == QEvent::UngrabMouse && object == canvas) {
-        // Native release can drop capture before delivering MouseButtonRelease.
-        // Let that final position arrive before completing an interrupted drag.
-        QTimer::singleShot(0, this, [this, canvas] {
-            if (_drag && QWidget::mouseGrabber() != canvas) finish(true);
-        });
-        return false;
-    }
+    if (object == canvas && staleHoverDuringDrag(event, Qt::LeftButton)) return true;
     const bool ownWindow = object == canvas || object == canvas->window() || object == canvas->window()->windowHandle();
     if (event->type() == QEvent::ApplicationDeactivate ||
         (event->type() == QEvent::WindowDeactivate && ownWindow) ||
-        (event->type() == QEvent::Hide && object == _editor->_noteCanvas) ||
+        ((event->type() == QEvent::Hide || event->type() == QEvent::UngrabMouse) && object == canvas) ||
         (object == canvas && event->type() == QEvent::MouseMove &&
          !(static_cast<QMouseEvent*>(event)->buttons() & Qt::LeftButton)))
         finish(true);
@@ -552,7 +544,6 @@ bool TimingEditor::handle(QEvent* event)
         qApp->installEventFilter(this);
         _editor->_noteCanvas->setCursor(_handle ? Qt::SizeHorCursor : Qt::ClosedHandCursor);
         _editor->_noteCanvas->setFocus();
-        _editor->_noteCanvas->grabMouse();
         return true;
     }
     if (event->type() == QEvent::MouseMove) {
