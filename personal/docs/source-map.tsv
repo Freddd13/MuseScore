@@ -1,6 +1,8 @@
 topic	path	symbol	line	role	tests
+频谱分栏	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::restoreSidebars	1210	窄窗一次展开一栏，宽窗恢复上次选择	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+频谱窄窗	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::selectSidebar	1200	区分音轨、设置与收起，按窗口宽度记住选择	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
 频谱取音	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::sendToScratchTrack	1076	把当前落点或选中的标注送到临时轨	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
-取音后重开	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::restoreNavigation	1703	恢复原曲、片段及对应的反复遍次	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
+取音后重开	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::restoreNavigation	1735	恢复原曲、片段及对应的反复遍次	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
 音轨与片段	mscore/performanceeditor/miditrackpane.cpp	void MidiTrackPane::setStudioColumn	373	在扒谱左栏组合录音和 MIDI 列表，按高度调整控件	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
 接收取音	mscore/performanceeditor/miditrackpane.cpp	QString MidiTrackPane::addSpectrumPicks	409	选中临时轨并在卷帘定位新加入的音	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
 切换 MIDI 轨	mscore/performanceeditor/miditrackpane.cpp	void MidiTrackPane::contextChanged	667	换谱时读取这份谱的轨道选择和对齐方式	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
@@ -18,9 +20,9 @@ MIDI 写谱草稿	mscore/performanceeditor/miditrackalignment.cpp	void MidiTrack
 编曲与演奏	mscore/workflow/editorareas.cpp	void arrangeTools	182	按当前用途安排编辑工具和画布高度	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 扒谱波形	mscore/performanceeditor/spectrumoverview.h	class SpectrumOverview	12	在整条录音上显示可见区和播放线并定位	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 扒谱音轨	mscore/performanceeditor/studiosources.h	class StudioSources	11	音轨和关联按身份选取，联合播放时控制静音和独听	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
-扒谱片段	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::chooseSource	1187	在录音时间和按谱对齐间切换，同时选中指定录音与关联	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+扒谱片段	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::chooseSource	1284	在录音时间和按谱对齐间切换，同时选中指定录音与关联	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 扒谱关联	share/workflow/panels/ReferencePlayer/ReferencePlayer.view.qml	function focusAssociation	461	选择关联时按播放状态保留正在听的位置	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
-扒谱画布	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::setStudioWorkspace	1215	管理频谱左右工具、波形概览和卷帘显隐	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+扒谱画布	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::setStudioWorkspace	1312	管理频谱左右工具、波形概览和卷帘显隐	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 工作区主题	mscore/musescore.cpp	void setStudioTheme	8697	界面随工作区切换，保留个人主题偏好	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 试写接续	mscore/workflow/regionalcomparison.cpp	changeTake	126	换写法和切组合前读取正在播放的拍位，重听时保留遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 试写试听入口	mscore/workflow/regionalpanel.cpp	void reportTake	454	显示接续拍位或句首及当前反复遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
@@ -349,8 +351,8 @@ MIDI音长绘制	mscore/midicrop/gateroll.inc	class GateRoll final	2	原新轮�
 编辑器演奏表达	mscore/workflow/builtinpanels.cpp	void installExpressionTools(	94	共享表达界面、原生编辑器工具页	mtest/mscore/pluginhost/tst_pluginhost.cpp
 频谱分段计算	mscore/referenceaudio/spectrum.cpp	SpectrumTile spectrum(	39	Hann 窗、各声道能量、对数音高、分段读取	mtest/mscore/spectrum/tst_spectrum.cpp
 频谱任务与缓存	mscore/referenceaudio/spectrumsession.cpp	void ReferenceSpectrumSession::request(	132	取消旧任务、有界缓存、独立工作线程	mtest/mscore/spectrum/tst_spectrum.cpp
-扒谱交互	mscore/performanceeditor/spectrumpane.cpp	SpectrumPane::SpectrumPane(	120	原曲片段、取音、音符输入、上下与叠加	mtest/mscore/pluginhost/tst_pluginhost.cpp
-扒谱标注保存	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::saveMarks(	2059	频率与音名、原生撤销、MSCZ 元数据	mtest/mscore/pluginhost/tst_pluginhost.cpp
+扒谱交互	mscore/performanceeditor/spectrumpane.cpp	SpectrumPane::SpectrumPane(	126	原曲片段、取音、音符输入、上下与叠加	mtest/mscore/pluginhost/tst_pluginhost.cpp
+扒谱标注保存	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::saveMarks(	2435	频率与音名、原生撤销、MSCZ 元数据	mtest/mscore/pluginhost/tst_pluginhost.cpp
 AI任务范围	mscore/workflow/arrangementreader.cpp	QVariantMap ScoreObserver::arrangementState(	136	内存谱、版本、准确选区和共同资料	mtest/mscore/pluginhost/tst_pluginhost.cpp
 AI分批读取	mscore/workflow/arrangementreader.cpp	QVariantMap ScoreObserver::arrangementRange(	180	声部、精确时值、连线和演奏数据	mtest/mscore/pluginhost/tst_pluginhost.cpp
 MCP关闭处理	mscore/workflow/arrangementreader.cpp	void ScoreObserver::prepareLocalBridge(	127	应用关闭时释放网络默认配置	mtest/mscore/pluginhost/tst_pluginhost.cpp
@@ -402,7 +404,7 @@ VST 首次选择	mscore/workflow/vstpanel.cpp	void populateCatalog()	451	空列�
 演奏结果逐音列表	share/workflow/panels/PerformanceExpression/ExpressionResults.qml	ColumnLayout {	7	音名、拍位、前后力度、分类与定位；预览拖动保留列表位置	mtest/mscore/pluginhost/tst_pluginhost.cpp;../../muse3_plugins/PerformanceExpression/tests/test-results.cjs
 演奏结果文字整理	share/workflow/panels/PerformanceExpression/ExpressionRows.js	function build(	25	同音不同声部、已采用、需核对、漏弹多弹与拼写	mtest/mscore/pluginhost/tst_pluginhost.cpp;../../muse3_plugins/PerformanceExpression/tests/test-results.cjs
 内置音源释放	audio/midi/fluid/fluid.cpp	Fluid::~Fluid()	120	停止后释放声音资源，再解锁互斥量	mtest/mscore/pluginhost/tst_pluginhost.cpp
-频谱标注区开关与高度	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::updateMarksVisibility()	2047	空列表收起，分隔条调整频谱与标注高度，保存个人设置	mtest/mscore/pluginhost/tst_pluginhost.cpp
+频谱标注区开关与高度	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::updateMarksVisibility()	2423	空列表收起，分隔条调整频谱与标注高度，保存个人设置	mtest/mscore/pluginhost/tst_pluginhost.cpp
 原曲面板连续播放检查	mtest/mscore/performanceeditor/reference_panel_074_tests.inc	void referencePanelRepeatedTransport()	1	实际面板按钮与演奏器、音频位置核对	mtest/mscore/performanceeditor/reference_panel_074_tests.inc
 原曲音轨开关	share/workflow/panels/ReferencePlayer/ReferencePlayer.view.qml	function setTrackFlag(	158	统一音轨开关事件，避免列表重建后访问旧行	mtest/mscore/pluginhost/tst_pluginhost.cpp
 谱行带位置与操作	mscore/performanceeditor/performanceoverlay.cpp	QRectF PerformanceEditor::scoreBandLane() const	223	选中谱行附近的可见位置、固定底部与窄行菜单	mtest/mscore/pluginhost/score_editing_075_tests.inc;mtest/mscore/performanceeditor/performance_controls_tests.inc
@@ -414,7 +416,7 @@ VST 首次选择	mscore/workflow/vstpanel.cpp	void populateCatalog()	451	空列�
 和弦独立面板样式	share/workflow/panels/HarmonyAssistant/HarmonyStyleEditor.qml	Column {	5	摘要与详情分别调整内容、音乐字体、排列及间距	mtest/mscore/pluginhost/harmony_panel_077_tests.inc
 人工和弦随改音更新	share/workflow/panels/HarmonyAssistant/HarmonyAssistant.view.qml	function correctionStructure()	237	按小节与谱表结构判断人工范围，改音后保留解释	mtest/mscore/pluginhost/harmony_panel_077_tests.inc
 人工和弦当前音符	share/workflow/panels/HarmonyAssistant/Timeline.js	function refreshNotes(	501	按范围与声部读取当前音符，保留用户指定的和弦	mtest/mscore/pluginhost/harmony_panel_077_tests.inc
-频谱时间范围	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::fitTimeRange(	718	完整音频与按谱片段、匹配显示、逐音轨选择保存	mtest/mscore/pluginhost/spectrum_078_tests.inc
+频谱时间范围	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::fitTimeRange(	840	完整音频与按谱片段、匹配显示、逐音轨选择保存	mtest/mscore/pluginhost/spectrum_078_tests.inc
 共同时间缩放	mscore/performanceeditor/performanceinteraction.cpp	void PerformanceEditor::zoomTimeline(	220	卷帘和频谱共用缩放中心与时间滚动范围	mtest/mscore/pluginhost/spectrum_078_tests.inc
 独立工具与当前页	mscore/workflow/editorareas.cpp	void keepInlinePage(	102	唤回独立工具时保留当前编辑器页，恢复导航和时间滚动	mtest/mscore/pluginhost/layout_079_tests.inc
 工具内容高度	mscore/workflow/editorareas.cpp	void ensureEditorDockContent(	662	根据当前内容补足最小空间，保留用户调整的较大编辑器	mtest/mscore/pluginhost/layout_079_tests.inc
@@ -434,7 +436,7 @@ VST 首次选择	mscore/workflow/vstpanel.cpp	void populateCatalog()	451	空列�
 明确的对位音线	share/plugins/ArrangementAssistant/Rules.js	function roleFor(	226	用户选择音线后参与检查，显式关闭独立声部继续保留	mtest/mscore/pluginhost/arrangement_083_tests.inc;../../muse3_plugins/ArrangementAssistant/tests/test-rules.cjs
 低音同音加倍	share/plugins/ArrangementAssistant/Rules.js	function lowVoicing(	34	一个物理音程只列一次说明，保留全部谱面音	mtest/mscore/pluginhost/arrangement_083_tests.inc;../../muse3_plugins/ArrangementAssistant/tests/test-rules.cjs
 编配当前项目与说明	share/plugins/ArrangementAssistant/ArrangementAssistant_MS3.qml	    function finishResult(	255	更新后保留当前提示，筛选和谱旁说明使用同一组问题	mtest/mscore/pluginhost/arrangement_083_tests.inc;../../muse3_plugins/ArrangementAssistant/tests/test-rules.cjs
-原曲时间叠加缩放	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::editorTimelineZoomed(	1425	全曲、选区、参数区与卷帘共用叠加缩放，保留浏览时刻	mtest/mscore/pluginhost/spectrum_078_tests.inc
+原曲时间叠加缩放	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::editorTimelineZoomed(	1794	全曲、选区、参数区与卷帘共用叠加缩放，保留浏览时刻	mtest/mscore/pluginhost/spectrum_078_tests.inc
 圆滑线共同参考曲线	libmscore/freeslur.cpp	std::array<QPointF,4> SlurSegment::freeBaseControls(	198	统一绘图、锁点与整理的端点和坐标	mtest/mscore/performanceeditor/engraving_085_tests.inc
 圆滑线切线整理	libmscore/freeslur.cpp	bool FreeSlur::smoothNode(	156	保持可见节点，按邻点间距整理切线	mtest/mscore/performanceeditor/engraving_085_tests.inc
 圆滑线连续绕行	libmscore/freeslurrouting.cpp	RoutingCandidate smoothRouting(	43	比较整段形状、避让边界与共同切线，固定人工节点	mtest/mscore/performanceeditor/engraving_085_tests.inc
@@ -489,9 +491,9 @@ QML图标来源	mscore/plugin/qmlpluginengine.cpp	installComponentToolIcons(this
 音频读取	mscore/referenceaudio/mediasession.cpp	void ReferenceMediaSession::open	51	成功后更新文件，失败与取消保留当前音频	mtest/mscore/performanceeditor/reference_100_tests.inc
 原曲反复	mscore/workflow/referenceworkflow.cpp	QVariantMap ScoreObserver::referencePlan	60	对应展开反复位置并解释不存在的遍次	mtest/mscore/performanceeditor/reference_100_tests.inc
 原曲保存	mscore/workflow/referencepanel.cpp	flushReferencePanelForScore	22	原曲资料接入普通保存、另存与关窗检查	mtest/mscore/performanceeditor/reference_100_tests.inc
-频谱输入位置	mscore/performanceeditor/spectrumpane.cpp	SpectrumPane::updateInputTarget	988	跟随谱面选音与连续输入更新目的位置	mtest/mscore/pluginhost/spectrum_101_tests.inc
+频谱输入位置	mscore/performanceeditor/spectrumpane.cpp	SpectrumPane::updateInputTarget	1144	跟随谱面选音与连续输入更新目的位置	mtest/mscore/pluginhost/spectrum_101_tests.inc
 长录音频谱	mtest/mscore/spectrum/tst_spectrum.cpp	longSourceBrowseAndReuse	276	三格式、末尾浏览、内存与磁盘重用、取消后换源	personal/docs/SPECTRUM_101_CHECKS.md
-频谱播放位置	mscore/performanceeditor/spectrumpane.cpp	SpectrumPane::sourcePosition	1196	共用原曲位置，循环调参、暂停和播完定位	mtest/mscore/pluginhost/spectrum_102_tests.inc
+频谱播放位置	mscore/performanceeditor/spectrumpane.cpp	SpectrumPane::sourcePosition	1526	共用原曲位置，循环调参、暂停和播完定位	mtest/mscore/pluginhost/spectrum_102_tests.inc
 频谱缓存容量	mtest/mscore/spectrum/tst_spectrum.cpp	cacheCapacityAndEviction	368	超出容量后淘汰旧块并保留其它文件	personal/docs/SPECTRUM_102_CHECKS.md
 写音中断	mscore/performanceeditor/rollwriting.cpp	RollWritingBar::eventFilter	393	播放、换窗口和鼠标转交时恢复未完成的写音	mtest/mscore/pluginhost/workspace_093_tests.inc;mtest/mscore/performanceeditor/writing_103_tests.inc
 延音边界写音	mscore/performanceeditor/rollwritingmodel.cpp	RollWritingBar::finishRead	171	读取范围内的延音部分并保留外部连接	mtest/mscore/performanceeditor/writing_103_tests.inc
@@ -825,7 +827,7 @@ CFX 切谱与预设	mscore/workflow/vstpanel.cpp	void saveVstBeforeScoreSwitch	1
 独立宿主通信	audio/vst/proxy.cpp	class ControlPipe	19	Windows 命名管道的逐条回复；跨线程准备、保存和释放	mtest/mscore/performanceeditor/interaction_139_tests.inc;mtest/mscore/pluginhost/common_piano_108_tests.inc
 播放中保存	mscore/performanceeditor/performanceeditor.cpp	SavePropertyOverrides PerformanceEditor::prepareScoreSave	978	保存和停播撤销	liveWheelHomeAndSpectrum139
 原曲便携路径	mscore/workflow/referencepanel.cpp	ReferenceScoreSave::ReferenceScoreSave	44	按另存目标重算路径	mtest/mscore/performanceeditor/reference_100_tests.inc
-频谱跟随	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::suspendPlaybackFollow	1154	浏览及恢复跟随	spectrumInteraction162
+频谱跟随	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::suspendPlaybackFollow	1484	浏览及恢复跟随	spectrumInteraction162
 雕版工具	mscore/workflow/engravingtools.cpp	void openEngravingTools	302	符号、拍位、谱表与分行	mtest/mscore/pluginhost/engraving_169_tests.inc
 雕版布局读取	mscore/workflow/engravingtools.cpp	QVariantMap engravingLayout	233	原生谱表、共同拍位、琶音线与跨行对象	-
 谱面雕版手柄	mscore/workflow/engravinghandles.cpp	void paintEngravingHandle	456	拖动预览、实际净距、落实原生排版和一次撤销	mtest/mscore/pluginhost/engraving_169_tests.inc
@@ -839,7 +841,7 @@ MIDI框选	mscore/performanceeditor/miditrackinteraction.cpp	void MidiTrackPane:
 切谱工具状态	mscore/workflow/documentsettings.cpp	void DocumentUiState::activate	68	收集旧谱并恢复目标谱	mtest/mscore/pluginhost/document_171_tests.inc
 编辑器状态	mscore/performanceeditor/editorstate.cpp	void PerformanceEditor::captureDocumentState	39	显示、筛选、缩放和播放位置	mtest/mscore/pluginhost/document_171_tests.inc
 鼠标派发	mscore/performanceeditor/performanceeditor.cpp	bool PerformanceEditor::eventFilter	1403	原生窗口与控件的事件归属	mtest/mscore/pluginhost/input_171_tests.inc
-频谱浏览保存	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::captureDocumentState	1375	时间视窗、音域、选音和工具	mtest/mscore/pluginhost/document_171_tests.inc
+频谱浏览保存	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::captureDocumentState	1725	时间视窗、音域、选音和工具	mtest/mscore/pluginhost/document_171_tests.inc
 节奏草稿保存	mscore/performanceeditor/rhythmpane.cpp	void RhythmPane::captureDocumentState	642	重新读取当前谱后恢复草稿	mtest/mscore/pluginhost/document_171_tests.inc
 共用框选	mscore/performanceeditor/selectiongestures.cpp	bool PerformanceEditor::boxSelectionEvent	51	画布、参数、对比与原生选音	mtest/mscore/pluginhost/editor_172_tests.inc
 每谱混音	mscore/workflow/scoremixstate.cpp	void captureScoreMix	23	主输出与原生声音数据	mtest/mscore/pluginhost/editor_172_tests.inc

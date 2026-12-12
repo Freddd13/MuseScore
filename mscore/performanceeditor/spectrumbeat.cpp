@@ -17,7 +17,8 @@ SpectrumBeatControls::SpectrumBeatControls(QWidget *parent) : QWidget(parent) {
     _clock.start();
     auto grid = new QGridLayout(this);
     grid->setContentsMargins(4, 4, 4, 4);
-    grid->setHorizontalSpacing(8);
+    grid->setHorizontalSpacing(6);
+    grid->setVerticalSpacing(4);
     _visible = new QCheckBox(tr("节拍网格"));
     _visible->setObjectName("spectrumBeatGrid");
     grid->addWidget(_visible, 0, 0);
@@ -32,7 +33,7 @@ SpectrumBeatControls::SpectrumBeatControls(QWidget *parent) : QWidget(parent) {
     _bpm->setDecimals(2);
     _bpm->setSuffix(tr(" BPM"));
     _bpm->setValue(120);
-    grid->addWidget(new QLabel(tr("网格速度 ♩")), 1, 0);
+    grid->addWidget(new QLabel(tr("速度")), 1, 0);
     grid->addWidget(_bpm, 1, 1);
     auto multiplier = new QWidget;
     auto row = new QHBoxLayout(multiplier);
@@ -69,7 +70,7 @@ SpectrumBeatControls::SpectrumBeatControls(QWidget *parent) : QWidget(parent) {
     grid->addWidget(_first, 3, 1);
     connect(_first, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this] { edited(); });
     auto first = new QToolButton;
-    first->setText(tr("这里为第一拍"));
+    first->setText(tr("设在此处"));
     first->setToolTip(tr("将当前播放位置或频谱光标作为第一小节第一拍。"));
     grid->addWidget(first, 3, 2);
     connect(first, &QToolButton::clicked, this, &SpectrumBeatControls::firstBeatRequested);
@@ -85,42 +86,48 @@ SpectrumBeatControls::SpectrumBeatControls(QWidget *parent) : QWidget(parent) {
     resetOffset->setText(tr("偏移归零"));
     grid->addWidget(resetOffset, 4, 2);
     connect(resetOffset, &QToolButton::clicked, this, [this] { setOffset(0); });
+    // Two-point / tap controls have longer labels. Give them their own
+    // columns so they don't push the beat and offset actions out of view.
+    auto actions = new QGridLayout;
+    actions->setSpacing(4);
+    actions->setColumnStretch(1, 1);
+    grid->addLayout(actions, 5, 0, 1, 3);
     auto fromPoints = new QToolButton;
     fromPoints->setText(tr("从两点定速度"));
     fromPoints->setObjectName("spectrumGridTwoPoints");
     fromPoints->setToolTip(tr("在图上依次点起始拍和结束拍，按所填的拍点间隔换算速度。"));
-    grid->addWidget(fromPoints, 5, 0);
+    actions->addWidget(fromPoints, 0, 0);
     connect(fromPoints, &QToolButton::clicked, this, &SpectrumBeatControls::twoPointsRequested);
     _distance = new QSpinBox;
     _distance->setObjectName("spectrumGridBeatDistance");
     _distance->setRange(1, 128);
     _distance->setValue(4);
     _distance->setSuffix(tr(" 拍间隔"));
-    grid->addWidget(_distance, 5, 1);
+    actions->addWidget(_distance, 0, 1);
     _estimate = new QToolButton;
     _estimate->setObjectName("spectrumEstimateTempo");
     _estimate->setText(tr("估计这段速度"));
     _estimate->setToolTip(tr("优先分析循环片段；其它情况下，从当前画面起分析至少 4 秒、最多 2 分钟。"));
-    grid->addWidget(_estimate, 6, 0);
+    actions->addWidget(_estimate, 1, 0);
     connect(_estimate, &QToolButton::clicked, this, &SpectrumBeatControls::estimateRequested);
     _candidates = new QComboBox;
     _candidates->setObjectName("spectrumTempoCandidates");
     _candidates->addItem(tr("估计后选择候选"));
     _candidates->setEnabled(false);
-    grid->addWidget(_candidates, 6, 1, 1, 2);
+    actions->addWidget(_candidates, 1, 1, 1, 2);
     connect(_candidates, QOverload<int>::of(&QComboBox::activated), this, &SpectrumBeatControls::choose);
     auto tapButton = new QToolButton;
     tapButton->setObjectName("spectrumTap");
     tapButton->setText(tr("跟拍"));
     tapButton->setToolTip(tr("跟着音乐点至少 4 拍；也可在频谱中按 Shift+空格。"));
-    grid->addWidget(tapButton, 7, 0);
+    actions->addWidget(tapButton, 2, 0);
     connect(tapButton, &QToolButton::clicked, this, &SpectrumBeatControls::tapRequested);
     _unit = new QComboBox;
     _unit->addItems({tr("每次四分音符"), tr("每次八分音符"), tr("每次附点四分"), tr("每次二分音符")});
-    grid->addWidget(_unit, 7, 1);
+    actions->addWidget(_unit, 2, 1);
     auto reset = new QToolButton;
     reset->setText(tr("重测"));
-    grid->addWidget(reset, 7, 2);
+    actions->addWidget(reset, 2, 2);
     connect(reset, &QToolButton::clicked, this, [this] {
         _tap.reset();
         _lastTap = -1;
@@ -129,12 +136,12 @@ SpectrumBeatControls::SpectrumBeatControls(QWidget *parent) : QWidget(parent) {
     auto save = new QToolButton;
     save->setText(tr("保存节拍"));
     save->setObjectName("spectrumSaveGrid");
-    grid->addWidget(save, 8, 0);
+    actions->addWidget(save, 3, 0);
     connect(save, &QToolButton::clicked, this, &SpectrumBeatControls::saveRequested);
     _status = new QLabel(tr("调整速度和第一拍后，对照音乐检查网格，再保存到乐谱。"));
     _status->setWordWrap(true);
-    grid->addWidget(_status, 8, 1, 1, 2);
-    grid->setRowStretch(9, 1);
+    actions->addWidget(_status, 3, 1, 1, 2);
+    grid->setRowStretch(6, 1);
     grid->setColumnStretch(1, 1);
 }
 QVariantMap SpectrumBeatControls::values() const {

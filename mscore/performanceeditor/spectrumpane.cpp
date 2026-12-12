@@ -302,9 +302,10 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
                  cacheButton, _play, _loop, speedControl, _tuning, _transpose,
                  _harmonics, inputButton};
     auto displayButton = button(tr("频谱设置"), 2, 0, [this] {
-        _displayPanel->setVisible(!_displayPanel->isVisible());
-        DocumentSettings().setValue(settingsVisibleKey(), _displayPanel->isVisible());
+        selectSidebar(Sidebar::Settings, _displayPanel->isHidden());
     });
+    _settingsToggle = displayButton;
+    displayButton->setCheckable(true);
     displayButton->setObjectName("spectrumDisplaySettings");
     setComponentToolIcon(displayButton, "settings");
     _controls.append(displayButton);
@@ -406,7 +407,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     roll->setObjectName("studioRoll");
     roll->setText(tr("卷帘"));
     roll->setCheckable(true);
-    roll->setToolTip(tr("在频谱上方打开钢琴卷帘。叠加对照时在卷帘内显示频谱。"));
+    roll->setToolTip(tr("展开或收起钢琴卷帘。叠加对照时，频谱显示在音符后面。"));
     connect(roll,&QToolButton::clicked,this,[this](bool shown){
         if (!shown && _display->currentIndex()==1) _display->setCurrentIndex(0);
         setEditorAreaVisible(_editor,"performanceNotesArea",shown);
@@ -423,8 +424,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     _sourceToggle->setCheckable(true);
     _sourceToggle->hide();
     connect(_sourceToggle,&QToolButton::clicked,this,[this](bool checked){
-        DocumentSettings().setValue("spectrum/studio/sourceList",checked);
-        showSources(checked);
+        selectSidebar(Sidebar::Sources, checked);
     });
     transport->addWidget(_sourceToggle);
     transport->addWidget(roll);
@@ -435,6 +435,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     _displayPanel->setMinimumHeight(64);
     _displayPanel->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Ignored);
     _displayPanel->setVisible(DocumentSettings().value("spectrum/displayControls", false).toBool());
+    _settingsToggle->setChecked(!_displayPanel->isHidden());
     _workspaceSplitter=new QSplitter(Qt::Vertical);_workspaceSplitter->setObjectName("spectrumWorkspaceSplitter");
     _workspaceSplitter->setChildrenCollapsible(false);_workspaceSplitter->addWidget(_displayPanel);
     _sourceArea=new QSplitter(Qt::Horizontal);
@@ -449,7 +450,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     _sourceArea->addWidget(_sourceColumn);
     _sourceColumn->hide();
     connect(_sourceColumn,&QSplitter::splitterMoved,this,[this]{
-        if (_studio && _sourceColumn->isVisible() && _sourceColumn->height()>0)
+        if (_studio && !_compactStudio && _sourceColumn->isVisible() && _sourceColumn->height()>0)
             DocumentSettings().setValue("spectrum/studio/audioFraction",
                 double(_sources->height())/_sourceColumn->height());
     });
@@ -458,7 +459,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     _sourceArea->setStretchFactor(1,1);
     layout->addWidget(_sourceArea,1);
     connect(_sourceArea,&QSplitter::splitterMoved,this,[this]{
-        if (_sources->isVisible()) DocumentSettings().setValue("spectrum/studio/sourceWidth",_sources->width());
+        if (!_compactStudio && _sources->isVisible()) DocumentSettings().setValue("spectrum/studio/sourceWidth",_sources->width());
     });
     _sources->chooseSource=[this](const QString& id,const QString& clip){chooseSource(id,clip);};
     _sources->toggle=[this](const QString& id,const QByteArray& key,bool enabled){
@@ -477,7 +478,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
         if (_studio) chooseSource(_track.value("id").toString(),_clips->itemData(index).toMap().value("id").toString());
     });
     connect(_workspaceSplitter,&QSplitter::splitterMoved,this,[this]{
-        if (_displayPanel->isVisible()) {
+        if (!_compactStudio && _displayPanel->isVisible()) {
             const int size=_studio?_displayPanel->width():_displayPanel->height();
             if (size>0) DocumentSettings().setValue(_studio?"spectrum/studio/settingsWidth":"spectrum/settingsHeight",size);
         }
@@ -495,8 +496,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     transport->insertWidget(4, gridButton);
     connect(gridButton, &QToolButton::clicked, this, [this, options, updateSettingsHeight] {
         options->setCurrentIndex(2);
-        options->show();
-        DocumentSettings().setValue(settingsVisibleKey(), true);
+        selectSidebar(Sidebar::Settings, true);
         updateSettingsHeight();
     });
     connect(_beatControls, &SpectrumBeatControls::changed, this, [this] {
@@ -1193,11 +1193,48 @@ void SpectrumPane::ensureSessions() {
 QString SpectrumPane::settingsVisibleKey() const {
     return _studio ? "spectrum/studio/displayControls" : "spectrum/displayControls";
 }
+// Narrow windows leave the canvas open. Tracks and settings then share one
+// slot, without changing the two independent choices in the wide workspace.
+constexpr int studioDualSidebarWidth = 1080;
+
+void SpectrumPane::selectSidebar(Sidebar side, bool visible) {
+    DocumentSettings settings(_editor->score());
+    const bool tracks = side == Sidebar::Sources;
+    if (_compactStudio)
+        settings.setValue("spectrum/studio/narrowPanel", visible ? (tracks ? "tracks" : "settings") : "none");
+    else
+        settings.setValue(tracks ? QStringLiteral("spectrum/studio/sourceList") : settingsVisibleKey(), visible);
+    restoreSidebars();
+}
+
+void SpectrumPane::restoreSidebars() {
+    DocumentSettings settings(_editor->score());
+    _compactStudio = _studio && width() < studioDualSidebarWidth;
+    const auto side = settings.value("spectrum/studio/narrowPanel").toString();
+    const bool sources = _compactStudio ? side == "tracks"
+        : _studio && settings.value("spectrum/studio/sourceList", _editor->window()->width() >= 1580).toBool();
+    const bool options = _compactStudio ? side == "settings"
+        : settings.value(settingsVisibleKey(), _studio).toBool();
+    showSources(sources);
+    _settingsToggle->setChecked(options);
+    _displayPanel->setVisible(options);
+    updateMarksVisibility();
+    sizeSettings();
+}
+
+void SpectrumPane::resizeEvent(QResizeEvent *event) {
+    QWidget::resizeEvent(event);
+    if (_studio && _compactStudio != (width() < studioDualSidebarWidth))
+        restoreSidebars();
+}
+
 void SpectrumPane::sizeSettings() {
     if (_displayPanel->isHidden()) return;
     if (_studio) {
-        const int available=qMax(500,width());
-        const int w=qBound(260,DocumentSettings().value("spectrum/studio/settingsWidth",344).toInt(),available/2+20);
+        const int left = _sourceColumn->isHidden() ? 0 : _sourceColumn->width() + _sourceArea->handleWidth();
+        const int available = qMax(0, width() - left - _workspaceSplitter->handleWidth());
+        const int preferred = _compactStudio ? 332 : DocumentSettings().value("spectrum/studio/settingsWidth",344).toInt();
+        const int w = qBound(220, preferred, qMax(220, available - 400));
         _workspaceSplitter->setSizes({available-w,w});
     } else {
         const int h=DocumentSettings().value("spectrum/settingsHeight",160).toInt();
@@ -1227,7 +1264,7 @@ void SpectrumPane::showSources(bool on) {
     _tracks->setVisible(!on);
     _clips->setVisible(!on);
     if (on) {
-        const int w=qBound(224,settings.value("spectrum/studio/sourceWidth",256).toInt(),420);
+        const int w=_compactStudio ? 244 : qBound(224,settings.value("spectrum/studio/sourceWidth",256).toInt(),420);
         const double fraction=qBound(.15,settings.value("spectrum/studio/audioFraction",.46).toDouble(),.85);
         _sourceColumn->setSizes({qRound(fraction*1000),qRound((1.-fraction)*1000)});
         _sourceArea->setSizes({w,qMax(360,width()-w)});
@@ -1280,7 +1317,6 @@ void SpectrumPane::setStudioWorkspace(bool on) {
     _studio=on;
     _sourceToggle->setVisible(on);
     _toMidi->setVisible(on);
-    showSources(on && DocumentSettings().value("spectrum/studio/sourceList",_editor->window()->width()>=1580).toBool());
     _displayControls->setStudio(on);
     roll->setVisible(on);
     findChild<QToolButton*>("studioRegions")->setVisible(on);
@@ -1301,13 +1337,11 @@ void SpectrumPane::setStudioWorkspace(bool on) {
     _workspaceSplitter->setOrientation(on ? Qt::Horizontal : Qt::Vertical);
     _workspaceSplitter->insertWidget(0,on?static_cast<QWidget*>(_marksSplitter):_displayPanel);
     _displayPanel->setSizePolicy(on ? QSizePolicy::Ignored : QSizePolicy::Expanding,QSizePolicy::Ignored);
-    _displayPanel->setVisible(DocumentSettings().value(settingsVisibleKey(),on).toBool());
     _displayPanel->setMinimumWidth(on?220:0);
     _workspaceSplitter->setStretchFactor(0,on?1:0);
     _workspaceSplitter->setStretchFactor(1,on?0:1);
     if (!on) _overview->hide();
-    sizeSettings();
-    updateMarksVisibility();
+    restoreSidebars();
     applyAppearance();
     viewChanged();
 }
@@ -1646,20 +1680,18 @@ void SpectrumPane::scoreChanged() {
         _documentScore = score;
         DocumentSettings settings(score);
         _pendingNavigation=settings.value("spectrum/navigation").toMap();
-        if (_studio) showSources(settings.value("spectrum/studio/sourceList",_editor->window()->width()>=1580).toBool());
         _embeddedDisplay=qBound(0,settings.value("spectrum/display",0).toInt(),1);
         _display->setCurrentIndex(_standalone?0:_embeddedDisplay);
         _preset->setCurrentIndex(qBound(0,settings.value("spectrum/preset",0).toInt(),_preset->count()-1));
         _follow->setCurrentIndex(qBound(0,settings.value("spectrum/playbackFollow",0).toInt(),2));
         _tuning->setValue(settings.value("spectrum/tuning",440.).toDouble());
         _transpose->setValue(settings.value("spectrum/transpose",0).toInt());
-        _displayPanel->setVisible(settings.value(settingsVisibleKey(),_studio).toBool());
         _displayPanel->setCurrentIndex(qBound(0,settings.value("spectrum/settingsTab",0).toInt(),_displayPanel->count()-1));
         _marksToggle->setChecked(settings.value("spectrum/showMarks",true).toBool());
         _durationFromMark->setChecked(settings.value("spectrum/inputMarkedDuration",false).toBool());
         _displayControls->reloadSettings();_listenControls->reloadSettings();
         const auto marks=settings.value("spectrum/marksSplitter").toByteArray();if(!marks.isEmpty())_marksSplitter->restoreState(marks);
-        sizeSettings();
+        restoreSidebars();
         const auto document = QJsonDocument::fromJson(text.toUtf8()).toVariant().toMap();
         _grids = document.value("grids").toMap();
         _annotations = document.value("pitches").toList();

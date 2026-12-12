@@ -82,6 +82,11 @@ class SpectrumPane : public QWidget {
     void chooseSource(const QString& id,const QString& clip);
     void showSources(bool on);
     bool _studio = false;
+    bool _compactStudio = false;
+    QToolButton *_settingsToggle = nullptr;
+    enum class Sidebar { Sources, Settings };
+    void selectSidebar(Sidebar, bool visible);
+    void restoreSidebars();
     void sizeSettings();
     void syncOverview();
     QString settingsVisibleKey() const;
@@ -161,6 +166,7 @@ class SpectrumPane : public QWidget {
     void pointer(QMouseEvent *, bool release);
     void wheel(QWheelEvent *);
 
+    void resizeEvent(QResizeEvent *) override;
     void showEvent(QShowEvent *) override;
     void hideEvent(QHideEvent *) override;
   private slots:
