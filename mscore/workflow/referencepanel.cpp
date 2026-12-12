@@ -90,10 +90,8 @@ void ReferenceScoreSave::accept()
         QMetaObject::invokeMethod(referenceRoot, "rememberSavedReference", Qt::DirectConnection);
 }
 
-void showReferencePanel(bool visible){
+static void createReferencePanel(bool visible){
  if(!mscore || !personalFeaturesEnabled())return;
- if(referenceDock&&referenceRoot){referenceDock->setVisible(visible);if(visible)referenceRoot->focusPanel();return;}
- if(!visible)return;
  auto engine=new QmlPluginEngine;auto view=new QQuickView(engine,nullptr);engine->setParent(view);
  const auto file=builtinPanelPath("ReferencePlayer");
  view->setResizeMode(QQuickView::SizeRootObjectToView);view->setSource(QUrl::fromLocalFile(file));
@@ -122,9 +120,24 @@ void showReferencePanel(bool visible){
  auto action=getAction("reference-player");
  QObject::connect(dock,&QDockWidget::visibilityChanged,action,[action](bool shown){QSignalBlocker block(action);action->setChecked(shown);});
  QObject::connect(dock,&QObject::destroyed,action,[action]{QSignalBlocker block(action);action->setChecked(false);});
- view->setColor(QApplication::palette().color(QPalette::Window));dock->show();dock->raise();
- if(!restored)mscore->resizeDocks({dock},{350},Qt::Vertical);
+ view->setColor(QApplication::palette().color(QPalette::Window));
+ dock->setVisible(visible);
+ if(visible){
+  dock->raise();
+  if(!restored)mscore->resizeDocks({dock},{350},Qt::Vertical);
+ }
  root->runPlugin();
+}
+QObject* referenceTransport(bool prepare){
+ if(!referenceRoot && prepare)createReferencePanel(false);
+ return referenceRoot.data();
+}
+void showReferencePanel(bool visible){
+ if(!mscore || !personalFeaturesEnabled())return;
+ if(referenceDock&&referenceRoot){
+  referenceDock->setVisible(visible);
+  if(visible){referenceDock->raise();referenceRoot->focusPanel();}
+ }else if(visible)createReferencePanel(true);
 }
 void addReferencePanelAction(QMenu* menu){
  auto action=getAction("reference-player");action->setCheckable(true);markPersonalAction(action);menu->addAction(action);

@@ -1,7 +1,18 @@
 topic	path	symbol	line	role	tests
+五个工作区	mscore/workflow/workspaceviews.cpp	void activate	480	按乐谱与布局恢复主画布、工具栏、左右栏和编辑区域	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+播放与工作区	mscore/workflow/studiobar.cpp	StudioBar::StudioBar	144	同一处换页、选播放材料和回到经典布局	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+播放位置	mscore/workflow/studiobar.cpp	void StudioBar::refresh	267	从实际声音位置读取录音时钟、原谱拍位和反复遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+首次进入扒谱	mscore/workflow/referencepanel.cpp	QObject* referenceTransport	131	载入已有录音和关联，保留原曲参考面板的显隐	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+编曲与演奏	mscore/workflow/editorareas.cpp	void arrangeTools	182	按当前用途安排编辑工具和画布高度	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+扒谱波形	mscore/performanceeditor/spectrumoverview.h	class SpectrumOverview	12	在整条录音上显示可见区和播放线并定位	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+扒谱音轨	mscore/performanceeditor/studiosources.h	class StudioSources	11	音轨和关联按身份选取，联合播放时控制静音和独听	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+扒谱片段	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::chooseSource	1187	在录音时间和按谱对齐间切换，同时选中指定录音与关联	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+扒谱关联	share/workflow/panels/ReferencePlayer/ReferencePlayer.view.qml	function focusAssociation	461	选择关联时按播放状态保留正在听的位置	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+扒谱画布	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::setStudioWorkspace	1215	管理频谱左右工具、波形概览和卷帘显隐	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+工作区主题	mscore/musescore.cpp	void setStudioTheme	8697	界面随工作区切换，保留个人主题偏好	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 试写接续	mscore/workflow/regionalcomparison.cpp	changeTake	126	换写法和切组合前读取正在播放的拍位，重听时保留遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 试写试听入口	mscore/workflow/regionalpanel.cpp	void reportTake	454	显示接续拍位或句首及当前反复遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
-原曲与乐谱同拍接续	share/workflow/panels/ReferencePlayer/ReferencePlayer.view.qml	function chooseTransport	546	切换播放材料前读取时钟，核对关联、遍次和内部对齐点	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+原曲与乐谱同拍接续	share/workflow/panels/ReferencePlayer/ReferencePlayer.view.qml	function chooseTransport	557	切换播放材料前读取时钟，核对关联、遍次和内部对齐点	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 句中播放	mscore/workflow/scoreworkflow.cpp	ScoreObserver::navigateWorkflow	161	保留谱面选择，从指定遍次的目标拍开始播放	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 对听时回到句首	mscore/workflow/referenceworkflow.cpp	const auto rewind=plan.contains	165	返回关联起点，保留反复遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 播放线局部刷新	mscore/performanceeditor/performanceview.cpp	void PerformanceEditor::invalidatePlayheadLine	116	卷帘、力度与频谱按播放线新旧位置刷新	mtest/mscore/pluginhost/combined_gui_126_tests.inc#combinedPlaybackGui126

@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #include "spectrumpane.h"
+#include "../workflow/workspaceviews.h"
 #include "performanceeditor.h"
 #include "spectrumdisplay.h"
 #include "miditrackpane.h"
@@ -253,7 +254,7 @@ bool SpectrumPane::rollEvent(QEvent* event, bool ruler)
             if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
                 if (key->modifiers() == Qt::ShiftModifier)
                     tapGrid();
-                else
+                else if (!_studio || !studioPlayKey())
                     playSource();
             }
             return true;

@@ -1645,7 +1645,7 @@ void ScoreView::paint(const QRect& r, QPainter& p)
       if (_score->layoutMode() != LayoutMode::LINE && _score->layoutMode() != LayoutMode::SYSTEM && !r1.isEmpty()) {
             p.setClipRegion(r1);  // only background
             if (_bgPixmap == 0 || _bgPixmap->isNull())
-                  p.fillRect(r, _bgColor);
+                  p.fillRect(r, qApp->property("kumoStudioTheme").toBool() ? QColor("#181b21") : _bgColor);
             else
                   p.drawTiledPixmap(r, *_bgPixmap, r.topLeft() - QPoint(_matrix.m31(), _matrix.m32()));
             }

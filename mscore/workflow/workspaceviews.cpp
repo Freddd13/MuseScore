@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "workspaceviews.h"
+#include "studiobar.h"
+#include "referencepanel.h"
 #include "systemlocks.h"
 #include "engravingtools.h"
 #include "editorareas.h"
@@ -35,6 +37,10 @@ class WorkspaceViews : public QObject {
   QMenu *menu;
   QActionGroup *choices;
   QAction *scoreComparison;
+  QAction *studioAction;
+  StudioBar *bar = nullptr;
+  bool studio = false;
+  QByteArray classicStartup;
   QString current = "arrange";
   bool changing = false;
   bool restoring = false;
@@ -42,7 +48,49 @@ class WorkspaceViews : public QObject {
   bool initialRestorePending = true;
   QList<QPointer<QToolButton>> selectors;
   QString key(const QString &name) const {
-    return "personalWorkspaceViews/" + name;
+    return QStringLiteral("personalWorkspaceViews/") + (studio ? "studio/" : "") + name;
+  }
+  bool editorWorkspace() const { return current == "daw" || current == "transcribe"; }
+  void syncWorkspaceActions() {
+    setStudioTheme(studio);
+    studioAction->setChecked(studio);
+    for (auto action : choices->actions()) {
+      const auto mode = action->data().toString();
+      if (mode == "transcribe") action->setVisible(studio);
+      if (mode == "daw") action->setText(studio ? tr("演奏") : tr("DAW"));
+    }
+    if (studio && !bar) {
+      bar = new StudioBar(window, choices, studioAction, scoreComparison);
+      bar->hide();
+    }
+  }
+  void restoreStudioBar() {
+    if (!bar) return;
+    if (!studio) { bar->hide(); return; }
+    // Dock state is restored first. A classic layout has no Studio row.
+    // Insert before the first top toolbar and keep its existing row together.
+    QToolBar* first = nullptr;
+    for (auto toolbar : toolbars()) {
+      if (toolbar==bar || toolbar->isFloating() ||
+          window->toolBarArea(toolbar)!=Qt::TopToolBarArea || toolbar->isHidden()) continue;
+      if (!first || toolbar->y()<first->y() ||
+          (toolbar->y()==first->y() && toolbar->x()<first->x())) first=toolbar;
+    }
+    if (first) {
+      window->insertToolBar(first,bar);
+      if (!window->toolBarBreak(first)) window->insertToolBarBreak(first);
+    } else if (window->toolBarArea(bar)!=Qt::TopToolBarArea) {
+      window->addToolBar(Qt::TopToolBarArea,bar);
+    }
+    bar->setWorkspace(current);
+    bar->show();
+  }
+  void restoreDocument() {
+    studio = DocumentSettings().value("personalWorkspaceViews/studioEnabled",false).toBool();
+    syncWorkspaceActions();
+    auto mode = DocumentSettings().value(key("current"),"arrange").toString();
+    if (!studio && mode=="transcribe") mode="arrange";
+    activate(mode,false,true);
   }
   QList<QToolBar*> toolbars() const {
     return window->findChildren<QToolBar*>(QString(), Qt::FindDirectChildrenOnly);
@@ -54,20 +102,24 @@ class WorkspaceViews : public QObject {
   }
   void restoreDefaultToolbars() {
     for (auto toolbar : toolbars()) {
-      if (!primaryToolbar(toolbar))
+      if (!primaryToolbar(toolbar) && !(studio && (toolbar->objectName()=="pitch-tools" || toolbar->objectName()=="foto-tools")))
         continue;
       const bool input = toolbar->objectName() == "entry-tools";
-      toolbar->setVisible(!input || (current != "daw" && current != "engrave"));
+      if (studio)
+        toolbar->setVisible(current=="arrange" && (input || toolbar->objectName()=="file-operations"));
+      else
+        toolbar->setVisible(!input || (current != "daw" && current != "engrave"));
     }
   }
   void restoreToolbars() {
     const auto saved = DocumentSettings().value(key(current + "/toolbars")).toMap();
     if (!saved.isEmpty()) {
       for (auto toolbar : toolbars())
-        if (saved.contains(toolbar->objectName()))
+        if (toolbar!=bar && saved.contains(toolbar->objectName()))
           toolbar->setVisible(saved.value(toolbar->objectName()).toBool());
       return;
     }
+    if (studio) { restoreDefaultToolbars(); return; }
     // Legacy layouts can contain every main toolbar as hidden. Repair only
     // that Arrange state; explicit choices saved above can still hide all.
     if (current != "arrange")
@@ -102,7 +154,7 @@ class WorkspaceViews : public QObject {
     settings.setValue(key(current + "/layout"), window->saveState(1));
     QVariantMap toolbarVisibility;
     for (auto toolbar : toolbars())
-      if (!toolbar->objectName().isEmpty())
+      if (toolbar!=bar && !toolbar->objectName().isEmpty())
         toolbarVisibility.insert(toolbar->objectName(), !toolbar->isHidden());
     settings.setValue(key(current + "/toolbars"), toolbarVisibility);
     QVariantMap panelStates;
@@ -232,11 +284,11 @@ class WorkspaceViews : public QObject {
       return;
     window->centralWidget()->setVisible(visible);
     window->setProperty("kumoScoreComparison", visible);
-    if (current == "daw") {
-      DocumentSettings().setValue(key("daw/showScore"), visible);
+    if (editorWorkspace()) {
+      DocumentSettings().setValue(key(current+"/showScore"), visible);
       if (visible && arrangeFirstTime)
         QTimer::singleShot(0, this, [this] {
-          if (!window || current != "daw" ||
+          if (!window || !editorWorkspace() ||
               window->centralWidget()->isHidden())
             return;
           if (auto dock =
@@ -252,6 +304,7 @@ class WorkspaceViews : public QObject {
 public:
   explicit WorkspaceViews(MuseScore *main) : QObject(main), window(main) {
     window->setProperty("kumoWorkspaceView", current);
+    window->setProperty("kumoEditorLayout", current);
     menu = new QMenu(tr("工作视图"), main);
     menu->setObjectName("kumoWorkspaceMenu");
     markPersonalAction(menu->menuAction());
@@ -260,12 +313,16 @@ public:
     choices->setExclusive(true);
     for (const auto &item :
          QList<QPair<QString, QString>>{{"arrange", tr("编曲")},
+#ifdef SCRIPT_INTERFACE
+                                        {"transcribe", tr("扒谱")},
+#endif
                                         {"daw", tr("DAW")},
                                         {"engrave", tr("雕版")},
                                         {"post", tr("后处理")}}) {
       auto action = menu->addAction(item.second);
       action->setCheckable(true);
       action->setData(item.first);
+      if (item.first=="transcribe") action->setVisible(false);
       action->setObjectName("kumo-workspace-" + item.first);
       markPersonalAction(action);
       choices->addAction(action);
@@ -276,6 +333,22 @@ public:
         action->setChecked(true);
     }
     menu->addSeparator();
+    studioAction = menu->addAction(tr("使用 Kumo Studio 布局"));
+    studioAction->setObjectName("kumo-workspace-studio");
+    studioAction->setCheckable(true);
+    studioAction->setEnabled(window->currentScore());
+    markPersonalAction(studioAction);
+    Workspace::addActionAndString(studioAction,studioAction->objectName());
+    connect(studioAction,&QAction::triggered,this,[this](bool on) {
+      if (!window || changing || !personalFeaturesEnabled() || !window->currentScore()) {
+        studioAction->setChecked(studio);
+        return;
+      }
+      save();
+      initialRestorePending=false;
+      DocumentSettings().setValue("personalWorkspaceViews/studioEnabled",on);
+      restoreDocument();
+    });
     scoreComparison = menu->addAction(tr("显示乐谱对照"));
     scoreComparison->setObjectName("kumo-workspace-score");
     scoreComparison->setCheckable(true);
@@ -291,6 +364,7 @@ public:
     Workspace::addActionAndString(restore, restore->objectName());
     connect(restore, &QAction::triggered, this, [this] {
       restoreDefaultToolbars();
+      restoreStudioBar();
       save();
     });
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { save(); });
@@ -300,10 +374,23 @@ public:
       ++restoreSerial;
       restoring = false;
       if (window) window->setProperty("kumoRestoringWorkspace", false);
-      if (!score || !personalFeaturesEnabled()) return;
+      if (!personalFeaturesEnabled()) return;
+      studioAction->setEnabled(score!=nullptr);
+      if (!score) {
+        if (studio) {
+          studio=false;
+          syncWorkspaceActions();
+          if (bar) bar->hide();
+          if (!classicStartup.isEmpty()) window->restoreState(classicStartup,1);
+          current="arrange";
+          window->setProperty("kumoWorkspaceView",current);
+          window->setProperty("kumoEditorLayout",current);
+          if (window->centralWidget()) window->centralWidget()->show();
+        }
+        return;
+      }
       initialRestorePending = false;
-      const auto mode = DocumentSettings().value(key("current"), "arrange").toString();
-      activate(mode, false, true);
+      restoreDocument();
     });
     QTimer::singleShot(0, this, [this] {
       if (!initialRestorePending)
@@ -319,8 +406,8 @@ public:
           applyPersonalFeatureVisibility(window);
         return;
       }
-      if (saved != "arrange")
-        activate(saved, false);
+      if (saved != "arrange" || DocumentSettings().value("personalWorkspaceViews/studioEnabled",false).toBool())
+        restoreDocument();
       else if (window)
         window->setProperty("kumoWorkspaceView", current);
     });
@@ -397,19 +484,25 @@ public:
     for (auto action : choices->actions())
       if (action->data().toString() == mode)
         selected = action;
-    if (!selected)
+    if (!selected || (mode=="transcribe" && !studio))
       return;
     // Opening a tool or choosing the current view takes priority over the
     // deferred startup restoration.
     if (rememberCurrent)
       initialRestorePending = false;
     if (mode == current && !forceRestore) {
+      if (studio && editorWorkspace()) {
+        window->showPerformanceEditor(true);
+        if (auto dock=window->findChild<QDockWidget*>("performanceEditorDock")) dock->raise();
+      }
       if (mode == "engrave")
         openEngravingTools(window);
       return;
     }
     if (rememberCurrent)
       save();
+    if (classicStartup.isEmpty() && !studio && current=="arrange")
+      classicStartup=window->saveState(1);
     changing = true;
     restoring = true;
     window->setProperty("kumoRestoringWorkspace", true);
@@ -421,6 +514,7 @@ public:
       openEngravingTools(window);
     current = mode;
     window->setProperty("kumoWorkspaceView", mode);
+    window->setProperty("kumoEditorLayout", studio ? "studio/"+mode : mode);
     const auto activeTools=DocumentSettings().value(key(mode+"/toolStates")).toMap();
     for(auto it=activeTools.cbegin();it!=activeTools.cend();++it)
       if(auto action=toolAction(it.key()))if(action->isCheckable()&&action->isChecked()!=it.value().toBool())action->trigger();
@@ -431,29 +525,50 @@ public:
       if(action) {if(action->isCheckable())action->setChecked(false);action->trigger();}
     }
     syncScoreLayout();
-    window->setProperty("kumoWorkspaceView", mode);
     const auto state = DocumentSettings().value(key(mode + "/layout")).toByteArray();
-    const auto initialState = state.isEmpty() && (mode == "engrave" || mode == "post")
-        ? DocumentSettings().value(key("arrange/layout")).toByteArray() : state;
+    auto initialState = state;
+    if (initialState.isEmpty() && !editorWorkspace()) {
+      if (mode!="arrange")
+        initialState=DocumentSettings().value(key("arrange/layout")).toByteArray();
+      if (initialState.isEmpty() && studio)
+        initialState=DocumentSettings().value("personalWorkspaceViews/arrange/layout").toByteArray();
+      if (initialState.isEmpty() && bar) initialState=classicStartup;
+    }
     const bool visible =
-        mode != "daw" || DocumentSettings().value(key("daw/showScore"), false).toBool();
+        !editorWorkspace() || DocumentSettings().value(key(mode+"/showScore"), false).toBool();
     // Dock sizes must be restored with the destination score area present.
     // A hidden DAW centre otherwise lets side docks consume its space.
     showScore(visible);
-    if (mode == "daw")
+    if (editorWorkspace()) {
+#ifdef SCRIPT_INTERFACE
+      if (mode=="transcribe" && window->currentScore() &&
+          !window->currentScore()->masterScore()->metaTag("kumo.reference").isEmpty())
+        referenceTransport(true);
+#endif
       window->showPerformanceEditor(true);
+    }
     if (!initialState.isEmpty())
       window->restoreState(initialState, 1);
-    else if (mode == "daw") {
+    else if (editorWorkspace()) {
       for (auto dock : window->findChildren<QDockWidget *>()) {
         const bool summary =
             dock->property("kumoPanelGroup").toString() == "harmonySummary" ||
             (window->dockWidgetArea(dock) == Qt::TopDockWidgetArea &&
              dock->objectName().contains("HarmonyAssistant"));
-        if (dock->objectName() != "performanceEditorDock" && !summary)
+        if (dock->objectName() != "performanceEditorDock" && (!summary || mode=="transcribe"))
           dock->hide();
       }
     }
+    if (bar && !editorWorkspace() && !activeTools.contains("performance-editor") &&
+        DocumentSettings().value(key(mode+"/tools")).toStringList().indexOf("performance-editor")<0)
+      if (auto dock=window->findChild<QDockWidget *>("performanceEditorDock"))
+        dock->hide();
+    if (editorWorkspace() && !visible)
+      if (auto dock=window->findChild<QDockWidget *>("performanceEditorDock")) {
+        if (state.isEmpty() && dock->isFloating()) dock->setFloating(false);
+        if (dock->isHidden()) dock->show();
+        dock->raise();
+      }
     if (auto tools = window->findChild<QDockWidget*>("kumoEngravingTools"))
       tools->setVisible(mode == "engrave" && (state.isEmpty() || !tools->isHidden()));
     if (auto video = window->findChild<QDockWidget *>("kumoPanel/score-video"))
@@ -465,7 +580,8 @@ public:
       if (auto input = window->findChild<QToolBar *>("entry-tools"))
         input->hide();
     restoreToolbars();
-    scoreComparison->setEnabled(mode == "daw");
+    scoreComparison->setEnabled(editorWorkspace());
+    restoreStudioBar();
     {
       QSignalBlocker block(scoreComparison);
       scoreComparison->setChecked(visible);
@@ -504,10 +620,16 @@ public:
     changing = false;
     DocumentSettings().setValue(key("current"), current);
   }
+  bool playKey(bool scoreCommand) {
+    return studio && bar && bar->isVisible() && bar->playKey(scoreCommand);
+  }
+  void editorClosed() {
+    if (studio && !changing && !restoring && editorWorkspace()) activate("arrange");
+  }
   void returnToScore() {
     if (!window)
       return;
-    if (current == "daw")
+    if (editorWorkspace())
       activate("arrange");
     window->centralWidget()->show();
     window->raise();
@@ -525,6 +647,9 @@ WorkspaceViews *controller(MuseScore *main = nullptr) {
   return views;
 }
 } // namespace
+bool studioPlayKey(bool scoreCommand) {
+  return views && views->playKey(scoreCommand);
+}
 void syncWorkingScoreLayout(MuseScore* window) {
   if (window && views)
     views->syncScoreLayout();
@@ -787,11 +912,13 @@ void addEditorDockActions(QDockWidget *dock) {
   auto close = new QToolButton(title);
   close->setAutoRaise(true);
   close->setIcon(dock->style()->standardIcon(QStyle::SP_TitleBarCloseButton));
+  if (dock->objectName()=="performanceEditorDock")
+    close->setObjectName("performanceCloseEditor");
   close->setToolTip(QObject::tr("关闭面板"));
   row->addWidget(close);
   QObject::connect(close, &QToolButton::clicked, dock, [dock, windows] {
     windows->fullscreenAction()->setChecked(false);
-    dock->close();
+    if (dock->close() && dock->objectName()=="performanceEditorDock" && views) views->editorClosed();
   });
   dock->setTitleBarWidget(title);
 }

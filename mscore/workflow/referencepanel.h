@@ -2,10 +2,14 @@
 #pragma once
 #include <QString>
 class QMenu;
+class QObject;
 namespace Ms {
 class Score;
 class MasterScore;
 void showReferencePanel(bool visible=true);
+// The spectrum and the Studio transport also need the document when its
+// reference dock has never been displayed. Keep one project and one player.
+QObject* referenceTransport(bool prepare = false);
 void addReferencePanelAction(QMenu*);
 void flushReferencePanelForScore(Score*);
 

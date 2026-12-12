@@ -7,11 +7,15 @@ namespace Ms {
 class SpectrumDisplayControls : public QWidget {
     Q_OBJECT
     QVariantMap _values;
+    bool _studio = false;
+    bool _restoring = false;
+    QString preferenceKey(const QString&) const;
     void save(const QString &, const QVariant &);
 
   public:
     explicit SpectrumDisplayControls(QWidget *);
     void reloadSettings();
+    void setStudio(bool);
     QVariantMap values() const { return _values; }
   signals:
     void changed(bool analysis);

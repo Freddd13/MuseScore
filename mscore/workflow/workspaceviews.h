@@ -18,6 +18,8 @@ void addVisibleScoreFollow(QToolBar *);
 void addEditorDockActions(QDockWidget *);
 void finishToolFullscreen(QMainWindow *);
 void syncWorkingScoreLayout(MuseScore*);
+void setStudioTheme(bool);
+bool studioPlayKey(bool scoreCommand = false);
 void ensureEditorAreas(QSplitter *);
 QIcon personalToolIcon(const QString &);
 } // namespace Ms

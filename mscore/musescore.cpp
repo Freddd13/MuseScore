@@ -16,6 +16,7 @@
 #include "workflow/workflowcontext.h"
 #include "workflow/featuregate.h"
 #include "workflow/workspaceviews.h"
+#include <QPixmapCache>
 #include "workflow/documentsettings.h"
 #include "workflow/engravingtools.h"
 #include "workflow/editorareas.h"
@@ -7046,6 +7047,7 @@ void MuseScore::cmd(QAction* a)
 
       QString cmdn(a->data().toString());
       if (!personalFeaturesEnabled() && personalAction(cmdn)) return;
+      if (cmdn=="play" && studioPlayKey(true)) return;
 #ifdef SCRIPT_INTERFACE
       if(cmdn=="regional-variants"){showRegionalVariantPanel();return;}
       if(cmdn=="arrangement-suggestions"){showSuggestionPanel(a->isChecked());return;}
@@ -8612,10 +8614,8 @@ void tryToRequestTelemetryPermission()
 //   updateUiStyleAndTheme
 //---------------------------------------------------------
 
-void MuseScore::updateUiStyleAndTheme()
+static void applyUiPalette(bool studio)
       {
-      // set UI Theme
-      QApplication::setStyle(QStyleFactory::create("Fusion"));
 
 #ifdef Q_OS_MAC
       // On Mac, update the color of the window title bars
@@ -8643,6 +8643,17 @@ void MuseScore::updateUiStyleAndTheme()
                   QJsonValue v = o.value(metaEnum.valueToKey(i));
                   if (!v.isUndefined())
                         p.setColor(static_cast<QPalette::ColorRole>(metaEnum.value(i)), QColor(v.toString()));
+                  }
+            }
+      if (studio) {
+            p.setColor(QPalette::Window, QColor("#20242b"));
+            p.setColor(QPalette::Base, QColor("#181b21"));
+            p.setColor(QPalette::AlternateBase, QColor("#232830"));
+            p.setColor(QPalette::Button, QColor("#292f38"));
+            p.setColor(QPalette::Highlight, QColor("#345677"));
+            for (const auto role : {QPalette::Text, QPalette::WindowText, QPalette::ButtonText, QPalette::HighlightedText}) {
+                  p.setColor(role, QColor("#e8ecf1"));
+                  p.setColor(QPalette::Disabled,role,QColor("#8592a3"));
                   }
             }
       QApplication::setPalette(p);
@@ -8677,13 +8688,26 @@ void MuseScore::updateUiStyleAndTheme()
             css.replace("$buttonHighlightEnabledOn", Ms::preferences.getColor(PREF_UI_BUTTON_HIGHLIGHT_COLOR_ENABLED_LIGHT_ON).name().toLatin1());
             }
 
-      qApp->setStyleSheet(css);
+      if (studio)
+            css += QStringLiteral("QMainWindow::separator {background:#383f4a;} QDockWidget::title {background:#20242b; padding:4px; color:#cdd6e3;} QToolBar {background:#20242b; border-color:#383f4a;} QTabBar::tab {background:#242a33; color:#c2cedd; border:0; padding:5px 10px;} QTabBar::tab:selected {background:#334254; color:#e8f4ff;}");
+      qApp->setStyleSheet(QString("*, QSpinBox { font: %1pt \"%2\" } ")
+                  .arg(QString::number(preferences.getDouble(PREF_UI_THEME_FONTSIZE)), preferences.getString(PREF_UI_THEME_FONTFAMILY)) + css);
+      }
 
-      QString style = QString("*, QSpinBox { font: %1pt \"%2\" } ")
-                  .arg(QString::number(preferences.getDouble(PREF_UI_THEME_FONTSIZE)), preferences.getString(PREF_UI_THEME_FONTFAMILY))
-                  + qApp->styleSheet();
-      qApp->setStyleSheet(style);
+void setStudioTheme(bool studio)
+      {
+      if (qApp->property("kumoStudioTheme").toBool()==studio)
+            return;
+      qApp->setProperty("kumoStudioTheme",studio);
+      // Reuse the icon engines. Their cached pixmaps include the old theme.
+      QPixmapCache::clear();
+      applyUiPalette(studio);
+      }
 
+void MuseScore::updateUiStyleAndTheme()
+      {
+      QApplication::setStyle(QStyleFactory::create("Fusion"));
+      applyUiPalette(qApp->property("kumoStudioTheme").toBool());
       genIcons();
       Shortcut::refreshIcons();
       }

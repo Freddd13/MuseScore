@@ -22,6 +22,7 @@
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QTabBar>
+#include <QComboBox>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -82,12 +83,25 @@ class EditorAreas : public QObject {
   QTabBar *tabs;
   QList<Area> areas;
   bool updating = false, fitQueued = false;
+  QPointer<QWidget> controlStrip;
+  QPointer<QWidget> controlContent;
+  void fitControls() {
+    if (!controlStrip || !controlContent || controlStrip->isHidden()) return;
+    auto layout=controlContent->layout();
+    if (!layout) return;
+    // The scroll area's sizeHint is cached even when its flow layout loses
+    // two rows. Use the current content and the actual viewport width.
+    const int rows=layout->heightForWidth(qMax(1,controlStrip->width()-4));
+    const int limit=workspace().startsWith("studio/") && rows>0 ? qBound(30,rows+4,120) : 120;
+    if (controlStrip->maximumHeight()!=limit) controlStrip->setMaximumHeight(limit);
+  }
   void queueFit() {
     if (fitQueued)
       return;
     fitQueued = true;
     QTimer::singleShot(0, this, [this] {
       fitQueued = false;
+      fitControls();
       ensureEditorDockContent(editor);
     });
   }
@@ -110,8 +124,14 @@ class EditorAreas : public QObject {
   }
   QString workspace() const {
     auto mode =
-        mscore ? mscore->property("kumoWorkspaceView").toString() : QString();
+        mscore ? mscore->property("kumoEditorLayout").toString() : QString();
     return mode.isEmpty() ? QString("arrange") : mode;
+  }
+  QString visibilityKey(const QString& area, int page) const {
+    const auto mode=workspace();
+    if (mode.startsWith("studio/"))
+      return "performanceEditor/pageArea/" + mode + "/" + QString::number(page) + "/" + area;
+    return page==2 ? "performanceEditor/pageArea/2/" + area : "performanceEditor/area/" + area;
   }
   QString heightKey() const {
     return "performanceEditor/areaHeights/" + workspace() + "/" +
@@ -152,6 +172,34 @@ class EditorAreas : public QObject {
         area.widget->objectName()=="transcriptionSpectrumPane"?tr("独立频谱"):tr("独立%1").arg(area.title));
     area.right->setEnabled(!outside || area.dock->isFloating());
   }
+  void showTools(bool expanded) {
+    for (const char* name : {"performanceKeyboardMode","performanceVelocityArrangement",
+                             "performanceGroupVelocity","performanceDragSensitivity",
+                             "performanceDetailTools"}) {
+      if (auto control=editor->findChild<QWidget*>(name)) control->setVisible(expanded);
+    }
+  }
+  void arrangeTools(QWidget* header, int page) {
+    const bool compact = workspace().startsWith("studio/") && page==0;
+    auto toggle = header->findChild<QToolButton*>("studioMoreTools");
+    if (!toggle && !compact) return;
+    if (!toggle) {
+      toggle = new QToolButton(header);
+      toggle->setObjectName("studioMoreTools");
+      toggle->setText(tr("更多编辑工具"));
+      toggle->setToolTip(tr("展开力度写入、显示、分区、拖动灵敏度和跟随设置"));
+      toggle->setCheckable(true);
+      auto layout=static_cast<QHBoxLayout*>(header->layout());
+      layout->insertWidget(layout->count()-1,toggle);
+      connect(toggle,&QToolButton::clicked,this,[this](bool checked){
+        DocumentSettings().setValue("performanceEditor/moreTools/"+workspace(),checked);
+        showTools(checked);
+      });
+    }
+    toggle->setVisible(compact);
+    toggle->setChecked(compact && DocumentSettings().value("performanceEditor/moreTools/"+workspace(),false).toBool());
+    showTools(!compact || toggle->isChecked());
+  }
   void applyPage() {
     if (updating)
       return;
@@ -178,21 +226,39 @@ class EditorAreas : public QObject {
             common ? page != 3 && !(page == 2 && area.widget->objectName() !=
                                                      "performanceNotesArea")
                    : page == area.page;
-        const QString pageChoice = "performanceEditor/pageArea/" + QString::number(page) + "/" + area.widget->objectName();
-        if (common && page == 2 && DocumentSettings().contains(pageChoice))
-          visible = DocumentSettings().value(pageChoice).toBool();
+        const auto name=area.widget->objectName();
+        const auto choice=visibilityKey(name,page);
+        if (common && DocumentSettings().contains(choice))
+          visible=DocumentSettings().value(choice).toBool();
+        else if (common && page==2 && workspace()=="studio/transcribe")
+          visible=false;
         else if (common && visible)
-          visible =
-              DocumentSettings()
-                  .value("performanceEditor/area/" + area.widget->objectName(),
-                         !workflow)
-                  .toBool();
+          visible=DocumentSettings().value("performanceEditor/area/"+name,!workflow).toBool();
+        if (page==2 && name=="performanceNotesArea")
+          if (auto display=editor->findChild<QComboBox*>("transcriptionDisplay"))
+            if (display->currentIndex()==1) visible=true;
         area.widget->setVisible(visible);
         if (auto root = area.widget->property("root").value<QObject *>())
           root->setProperty("visible", visible);
       }
       updateChecks(area);
     }
+#ifdef SCRIPT_INTERFACE
+    const bool listen = workspace()=="studio/transcribe" && page==2 && !isDetachedPage(2);
+    if (auto spectrum=editor->findChild<SpectrumPane*>("transcriptionSpectrumPane"))
+      spectrum->setStudioWorkspace(listen);
+    if (auto strip=editor->findChild<QWidget*>("performanceControlScroll"))
+      strip->setVisible(!listen && page!=3);
+    if (auto header=editor->findChild<QWidget*>("performancePageHeader")) {
+      header->setVisible(!listen);
+      arrangeTools(header,page);
+    }
+    if (auto footer=editor->findChild<QWidget*>("performanceFooter")) footer->setVisible(!listen);
+    if (auto scroll=editor->findChild<QWidget*>("performanceTimeScroll")) {
+      const auto notes=editor->findChild<QWidget*>("performanceNotesArea");
+      scroll->setVisible(!listen || (notes && !notes->isHidden()));
+    }
+#endif
     auto sizes = split->sizes();
     for (int i = 0; i < split->count(); ++i)
       if (!split->widget(i)->isHidden() &&
@@ -332,6 +398,9 @@ public:
   EditorAreas(PerformanceEditor *owner, QSplitter *splitter, QMenu *menu)
       : QObject(owner), editor(owner), split(splitter) {
     editor->installEventFilter(this);
+    controlStrip=editor->findChild<QWidget*>("performanceControlScroll");
+    controlContent=editor->findChild<QWidget*>("performanceToolbarContent");
+    if (controlContent) controlContent->installEventFilter(this);
     tabs = editor->findChild<QTabBar *>("workflowExpressionTabs");
     if (tabs) {
       const auto tabBar = tabs;
@@ -399,12 +468,10 @@ public:
                   value.widget->setVisible(visible);
                   if (value.page == 0) {
                     const int page = tabs ? tabs->currentIndex() : 0;
-                    const QString key = page == 2
-                        ? "performanceEditor/pageArea/2/" + value.widget->objectName()
-                        : "performanceEditor/area/" + value.widget->objectName();
-                    DocumentSettings().setValue(key, visible);
+                    DocumentSettings().setValue(visibilityKey(value.widget->objectName(),page), visible);
                   }
                 }
+                if (value.page==0 && workspace()=="studio/transcribe") applyPage();
                 ensureEditorAreas(split);
                 updateChecks(value);
               });
@@ -456,7 +523,7 @@ public:
         requestedPage >= 0
             ? requestedPage
             : DocumentSettings()
-                  .value("performanceEditor/activePage/" + workspace(), 0)
+                  .value("performanceEditor/activePage/" + workspace(), workspace()=="studio/transcribe" ? 2 : 0)
                   .toInt();
     if (tabs)
       tabs->setCurrentIndex(qBound(0, page, tabs->count() - 1));
@@ -541,8 +608,9 @@ public:
         } else {
           area.widget->setVisible(visible);
           if (area.page == 0)
-            DocumentSettings().setValue("performanceEditor/area/" + name, visible);
+            DocumentSettings().setValue(visibilityKey(name,tabs ? tabs->currentIndex() : 0),visible);
         }
+        if (area.page==0 && workspace()=="studio/transcribe") applyPage();
         ensureEditorAreas(split);
         updateChecks(area);
         return true;
@@ -578,11 +646,13 @@ public:
     return false;
   }
   bool eventFilter(QObject *watched, QEvent *event) override {
+    if (watched==controlContent.data() && (event->type()==QEvent::LayoutRequest || event->type()==QEvent::Resize))
+      fitControls();
     if (watched == editor && (event->type() == QEvent::Show || event->type() == QEvent::Resize))
       queueFit();
     if (watched == mscore && event->type() == QEvent::DynamicPropertyChange &&
         static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName() ==
-            "kumoWorkspaceView") {
+            "kumoEditorLayout") {
       restoreWorkspace();
     }
 

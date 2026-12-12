@@ -59,6 +59,7 @@ void TestPluginHost::panelsPlaybackRecovery176()
     auto palette=main->getPaletteWidget();QVERIFY(palette);
     main->resizeDocks({palette},{260},Qt::Horizontal);
     auto paletteView=const_cast<QQuickView*>(palette->view());QVERIFY(paletteView);
+    #include "studio_open_178_tests.inc"
     main->showPerformanceEditor(true);
     // Open from the real action while the score is in a state where edit
     // commands are disabled. Window actions must remain usable.
@@ -184,6 +185,7 @@ void TestPluginHost::panelsPlaybackRecovery176()
         const auto anchors=associations.value(1).toMap().value("anchors").toList();
         QCOMPARE(anchors.value(0).toMap().value("tick").toInt(),3840);
         QVERIFY(QMetaObject::invokeMethod(root,"seekAudio",Q_ARG(QVariant,4510.)));
+#include "studio_178_tests.inc"
         QVERIFY(QMetaObject::invokeMethod(root,"toggleReferencePlayback"));
         QTRY_VERIFY_WITH_TIMEOUT(project->property("playing").toBool()&&root->property("shownPosition").toDouble()>4600.,6000);
         const double ms=root->property("shownPosition").toDouble();

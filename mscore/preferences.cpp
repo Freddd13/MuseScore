@@ -593,6 +593,10 @@ MuseScorePreferredStyleType Preferences::preferredGlobalStyle() const
 // The actual "theme", resulting from the user's choice
 MuseScoreEffectiveStyleType Preferences::effectiveGlobalStyle() const
       {
+      // Kumo Studio follows the active document. Leave the user's preferred
+      // application style untouched when returning to a classic score.
+      if (QCoreApplication::instance() && QCoreApplication::instance()->property("kumoStudioTheme").toBool())
+            return MuseScoreEffectiveStyleType::DARK_FUSION;
       MuseScorePreferredStyleType s = preferredGlobalStyle();
 #ifdef Q_OS_MAC // On Mac, follow system theme if desired
       if (s == MuseScorePreferredStyleType::FOLLOW_SYSTEM)

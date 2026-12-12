@@ -246,7 +246,10 @@ PerformanceEditor::PerformanceEditor(QWidget* parent) : QWidget(parent)
       connect(_followButton, &QToolButton::clicked, this, [this] { _following = true; _followButton->setChecked(true); updatePlayhead(); });
       second->addWidget(_followButton);
       second->setAlignment(Qt::AlignLeft);
-      toolLayout->addLayout(second);
+      auto detailTools=new QWidget(toolHost);
+      detailTools->setObjectName("performanceDetailTools");
+      detailTools->setLayout(second);
+      toolLayout->addWidget(detailTools);
       _splitter = new QSplitter(Qt::Vertical, this); _splitter->setObjectName("performanceMainSplitter"); _splitter->setChildrenCollapsible(false);
       auto noteArea = new QWidget(_splitter); noteArea->setObjectName("performanceNotesArea"); auto noteLayout = new QVBoxLayout(noteArea); noteLayout->setContentsMargins(0, 0, 0, 0); noteLayout->setSpacing(0);
       auto paneControls = [this](QVBoxLayout* parent, bool notes) {
@@ -293,7 +296,7 @@ PerformanceEditor::PerformanceEditor(QWidget* parent) : QWidget(parent)
       _splitter->addWidget(parameterArea); _splitter->setStretchFactor(0, 1); _splitter->setStretchFactor(1, 1); layout->addWidget(_splitter, 1);
 
       connect(_splitter, &QSplitter::splitterMoved, this, [this] { DocumentSettings().setValue("performanceEditor/splitter", _splitter->saveState()); });
-      _scroll = new QScrollBar(Qt::Horizontal, this); layout->addWidget(_scroll);
+      _scroll = new QScrollBar(Qt::Horizontal, this); _scroll->setObjectName("performanceTimeScroll"); layout->addWidget(_scroll);
       addWorkflowLanes(this,&_workflowPanel,_splitter);_splitter->addWidget(_workflowPanel);_workflowPanel->hide();
       auto workflowButton=new QToolButton(this);workflowButton->setObjectName("performanceWorkflowToggle");workflowButton->setText(tr("音轨／演奏对应"));workflowButton->setCheckable(true);second->addWidget(workflowButton);
       connect(workflowButton,&QToolButton::toggled,this,[this](bool show){setEditorAreaVisible(this,"performanceWorkflowPanel",show);});
@@ -313,17 +316,20 @@ PerformanceEditor::PerformanceEditor(QWidget* parent) : QWidget(parent)
       if (auto tabs = findChild<QTabBar*>("workflowExpressionTabs")) {
             second->removeWidget(areas);
             auto heading = new QWidget(this);
+            heading->setObjectName("performancePageHeader");
             auto headingLayout = new QHBoxLayout(heading);
             headingLayout->setContentsMargins(0, 0, 0, 0);
             layout->removeWidget(tabs);
             headingLayout->addWidget(tabs, 1);
             headingLayout->addWidget(areas);
             layout->insertWidget(0, heading);
-            connect(tabs, &QTabBar::currentChanged, toolbar, [toolbar, tabs] { toolbar->setVisible(tabs->currentIndex() != 3); });
+            connect(tabs, &QTabBar::currentChanged, toolbar, [toolbar, tabs, heading] {
+                  toolbar->setVisible(tabs->currentIndex()!=3 && !heading->isHidden());
+            });
             toolbar->setVisible(tabs->currentIndex() != 3);
       }
 #endif
-      _status = new QLabel(this); _status->setWordWrap(true); layout->addWidget(_status);
+      _status = new QLabel(this); _status->setObjectName("performanceFooter"); _status->setWordWrap(true); layout->addWidget(_status);
       _pedalPreviewTimer.setSingleShot(true);
       connect(&_pedalPreviewTimer, &QTimer::timeout, this, &PerformanceEditor::stepPedalPreview);
       _refreshTimer.setSingleShot(true);
@@ -377,6 +383,7 @@ PerformanceEditor::PerformanceEditor(QWidget* parent) : QWidget(parent)
       connect(documentUiState(), &DocumentUiState::captureRequested, this, [this](Score* score) {
             if (_score && _score->masterScore() == score->masterScore()) captureDocumentState();
             });
+      connect(qApp, &QGuiApplication::paletteChanged, this, [this](const QPalette&) {applyAppearance();});
       applyAppearance(); status();
       }
 

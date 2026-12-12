@@ -24,6 +24,8 @@ namespace Ms {
 class Score;
 class PerformanceEditor;
 class SpectrumCanvas;
+class SpectrumOverview;
+class StudioSources;
 class ControlFlowLayout;
 class SpectrumDisplayControls;
 class SpectrumListenControls;
@@ -69,6 +71,17 @@ class SpectrumPane : public QWidget {
     bool _coloredOverlay = false;
     QToolButton *_marksToggle = nullptr;
     QWidget *_canvas = nullptr;
+    SpectrumOverview *_overview = nullptr;
+    StudioSources *_sources = nullptr;
+    QSplitter *_sourceArea = nullptr;
+    QToolButton *_sourceToggle = nullptr;
+    void refreshSources();
+    void chooseSource(const QString& id,const QString& clip);
+    void showSources(bool on);
+    bool _studio = false;
+    void sizeSettings();
+    void syncOverview();
+    QString settingsVisibleKey() const;
     ControlFlowLayout *_tools = nullptr;
     QVector<QWidget *> _controls;
     QTimer _requestTimer;
@@ -160,6 +173,7 @@ class SpectrumPane : public QWidget {
     void scoreChanged();
     void updateInputTarget();
     void applyAppearance();
+    void setStudioWorkspace(bool);
     void paintOverlay(QPainter &, const QRectF &);
     bool showRollNotes() const;
     bool showMidiNotes() const;

@@ -7,6 +7,7 @@
 #include "timingeditor.h"
 #endif
 #include "../workflow/editorareas.h"
+#include "../workflow/workspaceviews.h"
 #include "../workflow/workflowcontext.h"
 #ifdef SCRIPT_INTERFACE
 #include "spectrumpane.h"
@@ -197,6 +198,7 @@ void PerformanceEditor::auditionPitch(int pitch)
       }
 void PerformanceEditor::togglePlayback(bool startOnly)
       {
+      if (!startOnly && studioPlayKey(true)) return;
       if (!_view || !_score || !seq || !seq->isRunning()) { status(tr("播放不可用，请检查音频设备。")); return; }
       if (startOnly && seq->isPlaying()) return;
       completePointerGesture(); finishWheel();
@@ -265,6 +267,27 @@ void PerformanceEditor::applyAppearance()
 #ifdef SCRIPT_INTERFACE
       if(_spectrum)_spectrum->applyAppearance();
 #endif
+      if (qApp->property("kumoStudioTheme").toBool()) {
+            setProperty("workflowPanelTheme",QVariantMap{{"background",QColor("#20242b")},
+                  {"text",QColor("#e8ecf1")},{"button",QColor("#292f38")},{"field",QColor("#181b21")},
+                  {"line",QColor("#383f4a")},{"accent",QColor("#345677")}});
+            setPalette(QApplication::palette());
+            setAttribute(Qt::WA_StyledBackground,true);
+            setStyleSheet(R"(
+               QWidget#performanceEditor, QScrollArea {background:#20242b; border:0;}
+               QToolButton,QPushButton,QComboBox,QDoubleSpinBox,QSpinBox {background:#292f38;color:#e8ecf1;border:1px solid #3c4551;border-radius:4px;padding:3px;}
+               QToolButton:hover,QPushButton:hover {background:#38485a;}
+               QToolButton:checked,QPushButton:checked {background:#294057;border-color:#3a6488;color:#a1d2ff;}
+               QToolButton:disabled,QPushButton:disabled,QComboBox:disabled {color:#8392a4;}
+               QLabel,QCheckBox {color:#d5deeb;}
+               QSplitter::handle {background:#383f4a;}
+               QScrollBar {background:#181b21;}
+               QScrollBar::handle {background:#566474;min-height:12px;min-width:12px;}
+               QScrollBar::add-line,QScrollBar::sub-line {width:0;height:0;}
+               QScrollBar::add-page,QScrollBar::sub-page {background:#252c36;}
+            )");
+            return;
+      }
       setProperty("workflowPanelTheme",QVariantMap{{"background",_appearance.colors[PerformanceAppearance::Background]},
             {"text",_appearance.colors[PerformanceAppearance::Text]},{"button",QColor("#484848")},{"field",QColor("#383838")},
             {"line",QColor("#696969")},{"accent",QColor("#687860")}});

@@ -457,8 +457,19 @@ MuseScore {
   if(observer.tick<item.start||observer.tick>item.end){status="当前谱位不在关联范围";return}
   seekAudio(Project.mapped(item,observer.tick));
  }
- function selectAssociation(index){
-  if(index<0||index>=associations.length)return;selectedAssociation=index;playingAssociation=false;var item=associations[index];a=item.from;b=item.until;viewStart=Math.max(0,a-500);viewEnd=Math.min(media.duration,b+500);media.seek(a);applyLoop();wave.requestPaint();
+ function selectAssociation(index){focusAssociation(index,false)}
+ function focusAssociation(index,keepPosition){
+  if(index<0||index>=associations.length)return
+  var item=associations[index]
+  if(!keepPosition)playingAssociation=false
+  a=item.from
+  b=item.until
+  selectedAssociation=index
+  viewStart=Math.max(0,a-500)
+  viewEnd=Math.min(media.duration,b+500)
+  if(!keepPosition)media.seek(a)
+  applyLoop()
+  wave.requestPaint()
   status=item.stale?"片段已显示；乐谱对应需要重新检查。":"已显示 "+item.name+" 的音频片段；可以播放片段或跳到乐谱。";
  }
  function playLinkedAssociation(track,association){

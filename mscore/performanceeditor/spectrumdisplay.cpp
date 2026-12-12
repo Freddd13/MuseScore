@@ -113,8 +113,7 @@ SpectrumDisplayControls::SpectrumDisplayControls(QWidget *parent) : QWidget(pare
     noteRow->addWidget(midi);noteRow->addStretch(1);grid->addWidget(noteOptions,5,0,1,3);
     connect(midi,&QCheckBox::clicked,this,[this](bool on){save("showMidi",on);});
     connect(notes, &QCheckBox::clicked, this, [this](bool on) { save("showNotes", on); });
-    auto help =
-        new QLabel(tr("WaveTone 强弱色：黑、蓝、青、绿、黄、橙、红依次增强。灵敏度和对比度调整亮线；“突出基音”淡化倍频线，归零查看原始频谱。"));
+    auto help = new QLabel(tr("调高灵敏度可以找弱音。调高对比度能突出清晰的亮线。想分辨和弦里的音，可试着拉高“突出基音”。"));
     help->setWordWrap(true);
     auto reference=new QToolButton;reference->setObjectName("spectrumReferenceSettings");reference->setText(tr("参考线…"));reference->setPopupMode(QToolButton::InstantPopup);
     auto menu=new QMenu(reference);reference->setMenu(menu);auto body=new QWidget;auto form=new QFormLayout(body);
@@ -141,16 +140,36 @@ SpectrumDisplayControls::SpectrumDisplayControls(QWidget *parent) : QWidget(pare
     connect(hint,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int mode){save("pitchHint",mode);});
     grid->setColumnStretch(1, 1);
 }
+void SpectrumDisplayControls::setStudio(bool on) {
+    if (_studio == on) return;
+    _studio = on;
+    reloadSettings();
+}
+QString SpectrumDisplayControls::preferenceKey(const QString& key) const {
+    if (_studio && (key=="palette" || key=="contrast" || key=="gain"))
+        return "spectrum/studio/display/" + key;
+    return "spectrum/display/" + key;
+}
 void SpectrumDisplayControls::save(const QString &key, const QVariant &value) {
+    if (_restoring) return;
     _values[key] = value;
-    DocumentSettings().setValue("spectrum/display/" + key, value);
+    DocumentSettings().setValue(preferenceKey(key), value);
     emit changed(key == "fundamental");
 }
 void SpectrumDisplayControls::reloadSettings() {
-    const auto defaults=property("documentDefaults").toMap();
+    auto defaults=property("documentDefaults").toMap();
     DocumentSettings settings;
-    for(auto it=defaults.cbegin();it!=defaults.cend();++it)
-        _values[it.key()]=settings.value("spectrum/display/"+it.key(),it.value());
+    if (_studio) {
+        defaults["palette"]=0;
+        defaults["contrast"]=1.50;
+        defaults["gain"]=0.;
+    }
+    const double oldFundamental=_values.value("fundamental",0.).toDouble();
+    _restoring=true;
+    for(auto it=defaults.cbegin();it!=defaults.cend();++it) {
+        const auto key=preferenceKey(it.key());
+        _values[it.key()]=settings.value(key,_studio ? settings.value("spectrum/display/"+it.key(),it.value()) : it.value());
+    }
     for(auto widget:findChildren<QWidget*>()) {
         const auto key=widget->property("documentPreference").toString();if(key.isEmpty())continue;
         const double scale=widget->property("documentScale").isValid()?widget->property("documentScale").toDouble():1.;
@@ -159,7 +178,8 @@ void SpectrumDisplayControls::reloadSettings() {
         else if(auto box=qobject_cast<QComboBox*>(widget))box->setCurrentIndex(_values.value(key).toInt());
         else if(auto check=qobject_cast<QCheckBox*>(widget))check->setChecked(_values.value(key).toBool());
     }
-    emit changed(true);
+    _restoring=false;
+    emit changed(oldFundamental!=_values.value("fundamental").toDouble());
 }
 QImage colorSpectrum(const QImage &raw, const QVariantMap &style, bool overlay) {
     if (raw.isNull())

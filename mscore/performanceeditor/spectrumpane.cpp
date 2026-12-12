@@ -8,6 +8,7 @@
 #include "../workflow/editorareas.h"
 #include "../workflow/referencefactory.h"
 #include "../workflow/referencepanel.h"
+#include "../workflow/workspaceviews.h"
 #include "../workflow/workflowcontext.h"
 #include "../workflow/toolicons.h"
 #include "libmscore/input.h"
@@ -19,6 +20,10 @@
 #include "spectrumannotation.h"
 #include "spectrumbeat.h"
 #include "spectrumdisplay.h"
+#include "spectrumoverview.h"
+#include "studiosources.h"
+#include <QJSValue>
+#include <QMenu>
 #include "spectrumlisten.h"
 #include "spectrumchords.h"
 #include "../shortcut.h"
@@ -127,6 +132,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     auto transport = new QHBoxLayout;
     transport->setContentsMargins(0, 0, 0, 0);
     transport->setSpacing(4);
+    transport->setObjectName("spectrumPlaybackRow");
     layout->addLayout(transport);
     auto toolHost = new QWidget;
     auto tools = new ControlFlowLayout(toolHost);
@@ -244,6 +250,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     _speed->setValue(100);
     _speed->setToolTip(tr("保调播放速度"));
     auto speedControl = new QWidget;
+    speedControl->setObjectName("spectrumSpeed");
     auto speedLayout = new QHBoxLayout(speedControl);
     speedLayout->setContentsMargins(0, 0, 0, 0);
     speedLayout->setSpacing(3);
@@ -295,7 +302,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
                  _harmonics, inputButton};
     auto displayButton = button(tr("频谱设置"), 2, 0, [this] {
         _displayPanel->setVisible(!_displayPanel->isVisible());
-        DocumentSettings().setValue("spectrum/displayControls", _displayPanel->isVisible());
+        DocumentSettings().setValue(settingsVisibleKey(), _displayPanel->isVisible());
     });
     displayButton->setObjectName("spectrumDisplaySettings");
     setComponentToolIcon(displayButton, "settings");
@@ -394,17 +401,78 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
             tools->addWidget(_fitTime);
     }
 
+    auto roll = new QToolButton;
+    roll->setObjectName("studioRoll");
+    roll->setText(tr("卷帘"));
+    roll->setCheckable(true);
+    roll->setToolTip(tr("在频谱上方打开钢琴卷帘。叠加对照时在卷帘内显示频谱。"));
+    connect(roll,&QToolButton::clicked,this,[this](bool shown){
+        if (!shown && _display->currentIndex()==1) _display->setCurrentIndex(0);
+        setEditorAreaVisible(_editor,"performanceNotesArea",shown);
+    });
+    auto regions = new QToolButton;
+    regions->setObjectName("studioRegions");
+    regions->setText(tr("更多区域"));
+    regions->setPopupMode(QToolButton::InstantPopup);
+    if (auto source=editor->findChild<QToolButton*>("performanceAreaMenu")) regions->setMenu(source->menu());
+    _sourceToggle=new QToolButton;
+    _sourceToggle->setObjectName("studioSourceToggle");
+    _sourceToggle->setText(tr("音轨与片段"));
+    _sourceToggle->setToolTip(tr("在频谱左边选择录音和反复遍次，调整静音和独听"));
+    _sourceToggle->setCheckable(true);
+    _sourceToggle->hide();
+    connect(_sourceToggle,&QToolButton::clicked,this,[this](bool checked){
+        DocumentSettings().setValue("spectrum/studio/sourceList",checked);
+        showSources(checked);
+    });
+    transport->addWidget(_sourceToggle);
+    transport->addWidget(roll);
+    transport->addWidget(regions);
+    roll->hide();
+    regions->hide();
     _displayPanel = options;
     _displayPanel->setMinimumHeight(64);
     _displayPanel->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Ignored);
     _displayPanel->setVisible(DocumentSettings().value("spectrum/displayControls", false).toBool());
     _workspaceSplitter=new QSplitter(Qt::Vertical);_workspaceSplitter->setObjectName("spectrumWorkspaceSplitter");
     _workspaceSplitter->setChildrenCollapsible(false);_workspaceSplitter->addWidget(_displayPanel);
-    layout->addWidget(_workspaceSplitter,1);
-    connect(_workspaceSplitter,&QSplitter::splitterMoved,this,[this]{const auto sizes=_workspaceSplitter->sizes();if(_displayPanel->isVisible() && !sizes.isEmpty() && sizes[0]>0)DocumentSettings().setValue("spectrum/settingsHeight",sizes[0]);});
+    _sourceArea=new QSplitter(Qt::Horizontal);
+    _sourceArea->setChildrenCollapsible(false);
+    _sources=new StudioSources(this);
+    _sourceArea->addWidget(_sources);
+    _sources->hide();
+    _sourceArea->addWidget(_workspaceSplitter);
+    _sourceArea->setStretchFactor(0,0);
+    _sourceArea->setStretchFactor(1,1);
+    layout->addWidget(_sourceArea,1);
+    connect(_sourceArea,&QSplitter::splitterMoved,this,[this]{
+        if (_sources->isVisible()) DocumentSettings().setValue("spectrum/studio/sourceWidth",_sources->width());
+    });
+    _sources->chooseSource=[this](const QString& id,const QString& clip){chooseSource(id,clip);};
+    _sources->toggle=[this](const QString& id,const QByteArray& key,bool enabled){
+        auto root=referenceTransport();
+        if (!root) return;
+        const int index=_tracks->findData(id);
+        if (index<0) return;
+        QMetaObject::invokeMethod(root,"setTrackFlag",Q_ARG(QVariant,index),
+                                  Q_ARG(QVariant,QString::fromLatin1(key)),Q_ARG(QVariant,enabled));
+        refreshSources();
+    };
+    connect(_tracks,QOverload<int>::of(&QComboBox::activated),this,[this](int index){
+        if (_studio) chooseSource(_tracks->itemData(index).toString(),_clip.value("id").toString());
+    });
+    connect(_clips,QOverload<int>::of(&QComboBox::activated),this,[this](int index){
+        if (_studio) chooseSource(_track.value("id").toString(),_clips->itemData(index).toMap().value("id").toString());
+    });
+    connect(_workspaceSplitter,&QSplitter::splitterMoved,this,[this]{
+        if (_displayPanel->isVisible()) {
+            const int size=_studio?_displayPanel->width():_displayPanel->height();
+            if (size>0) DocumentSettings().setValue(_studio?"spectrum/studio/settingsWidth":"spectrum/settingsHeight",size);
+        }
+    });
     auto updateSettingsHeight = [this] {
         _workspaceSplitter->setVisible(!_displayPanel->isHidden()||!_marksSplitter->isHidden());
-        if(!_displayPanel->isHidden()){const int h=DocumentSettings().value("spectrum/settingsHeight",160).toInt();_workspaceSplitter->setSizes({h,qMax(80,_workspaceSplitter->height()-h)});}
+        sizeSettings();
         setMinimumHeight(_display->currentIndex()==0?180:72);
     };
     connect(displayButton, &QToolButton::clicked, this, updateSettingsHeight);
@@ -416,7 +484,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     connect(gridButton, &QToolButton::clicked, this, [this, options, updateSettingsHeight] {
         options->setCurrentIndex(2);
         options->show();
-        DocumentSettings().setValue("spectrum/displayControls", true);
+        DocumentSettings().setValue(settingsVisibleKey(), true);
         updateSettingsHeight();
     });
     connect(_beatControls, &SpectrumBeatControls::changed, this, [this] {
@@ -460,13 +528,43 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     canvasGrid->setContentsMargins(0, 0, 0, 0);
     canvasGrid->setSpacing(0);
     _canvas = new SpectrumCanvas(this);
-    canvasGrid->addWidget(_canvas, 0, 0);
+    _overview=new SpectrumOverview(this);
+    _overview->hide();
+    _overview->jump=[this](double ms) {
+        if (!_audioLoaded) return;
+        if (!_clip.isEmpty())
+            ms=qBound(_clip.value("from").toDouble(),ms,qMax(_clip.value("from").toDouble(),_clip.value("until").toDouble()-1.));
+        if (_media->property("joint").toBool()) {
+            setStatus(tr("一起播放时由乐谱定位。点停止后可以移动原曲播放头。"));
+            return;
+        }
+        auto reference=referenceTransport();
+        if (reference && !ownsPlayback() && _media->property("playing").toBool()) {
+            if (!sourceInPlayback()) {setStatus(tr("请选择正在播放的音轨，或先停止播放。"));return;}
+            QMetaObject::invokeMethod(reference,"seekAudio",Q_ARG(QVariant,ms));
+        } else {
+            seekSource(ms);
+            if (reference && !_media->property("playing").toBool())
+                QMetaObject::invokeMethod(reference,"seekAudio",Q_ARG(QVariant,ms));
+        }
+        _cursorMs=ms;
+        suspendPlaybackFollow();
+        if (!usesScoreTimeline()) _from=qMax(0.,ms-_span*.5);
+        else if (_editor->score()) {
+            const int tick=_clip.isEmpty()?_editor->score()->tempomap()->time2tick(ms/1000.):qRound(tickAt(_clip,ms));
+            _editor->_scroll->setValue(qMax(0,_editor->leftTickForAnchor(tick,sourceWidth()/2)));
+        }
+        _canvas->setFocus(Qt::MouseFocusReason);
+        viewChanged();
+    };
+    canvasGrid->addWidget(_overview,0,0);
+    canvasGrid->addWidget(_canvas,1,0);
     _pitchScroll = new QScrollBar(Qt::Vertical);
     _pitchScroll->setObjectName("spectrumPitchScroll");
-    canvasGrid->addWidget(_pitchScroll, 0, 1);
+    canvasGrid->addWidget(_pitchScroll, 1, 1);
     _timeScroll = new QScrollBar(Qt::Horizontal);
     _timeScroll->setObjectName("spectrumTimeScroll");
-    canvasGrid->addWidget(_timeScroll, 1, 0);
+    canvasGrid->addWidget(_timeScroll, 2, 0);
     _marksSplitter = new QSplitter(Qt::Vertical);
     _marksSplitter->setObjectName("spectrumMarksSplitter");
     _marksSplitter->setChildrenCollapsible(false);
@@ -639,6 +737,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
         }
         _clips->setCurrentIndex(selected);
         _clip = _clips->currentData().toMap();
+        if (_studio) refreshSources();
         _request.clear();
         if (previousTrack != _track.value("id"))
             restoreGrid();
@@ -649,6 +748,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     });
     connect(_clips, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] {
         _clip = _clips->currentData().toMap();
+        if (_studio) refreshSources();
         DocumentSettings().setValue(timeViewKey(), _clip.value("id").toString());
         _request.clear();
         if (!_clip.isEmpty())
@@ -658,6 +758,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     connect(_display, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int n) {
         if (!_standalone) DocumentSettings().setValue("spectrum/display", n);
         updateMarksVisibility();
+        if (_studio) settleEditorAreaLayout(_editor);
         recolor();
         setMinimumHeight(n == 1 ? 126 : 180);
         viewChanged();
@@ -811,7 +912,7 @@ bool SpectrumPane::eventFilter(QObject *object, QEvent *event) {
             if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
                 if (key->modifiers() == Qt::ShiftModifier)
                     tapGrid();
-                else
+                else if (!_studio || !studioPlayKey())
                     playSource();
             }
             return true;
@@ -1034,6 +1135,121 @@ void SpectrumPane::ensureSessions() {
                 button->setEnabled(false);
     }
 }
+QString SpectrumPane::settingsVisibleKey() const {
+    return _studio ? "spectrum/studio/displayControls" : "spectrum/displayControls";
+}
+void SpectrumPane::sizeSettings() {
+    if (_displayPanel->isHidden()) return;
+    if (_studio) {
+        const int available=qMax(500,width());
+        const int w=qBound(260,DocumentSettings().value("spectrum/studio/settingsWidth",344).toInt(),available/2+20);
+        _workspaceSplitter->setSizes({available-w,w});
+    } else {
+        const int h=DocumentSettings().value("spectrum/settingsHeight",160).toInt();
+        _workspaceSplitter->setSizes({h,qMax(80,_workspaceSplitter->height()-h)});
+    }
+}
+void SpectrumPane::syncOverview() {
+    auto reference=referenceTransport();
+    auto obj=reference ? reference->property("media") : QVariant();
+    auto media=obj.canConvert<QJSValue>() ? obj.value<QJSValue>().toQObject() : obj.value<QObject*>();
+    if (!media || !_audioLoaded || !reference || reference->property("selectedTrack").toInt()!=_tracks->currentIndex()) {
+        _overview->hide();
+        return;
+    }
+    _overview->bind(media);
+    _overview->setRange(timeAtX(gutter),timeAtX(gutter+plotWidth()));
+    _overview->setPosition(_sourceWasPlaying ? _lastAudioMs : _cursorMs);
+    _overview->show();
+}
+void SpectrumPane::showSources(bool on) {
+    DocumentSettings settings;
+    _sourceToggle->setChecked(on);
+    _sources->setVisible(on);
+    _tracks->setVisible(!on);
+    _clips->setVisible(!on);
+    if (on) {
+        const int w=qBound(178,settings.value("spectrum/studio/sourceWidth",240).toInt(),420);
+        _sourceArea->setSizes({w,qMax(360,width()-w)});
+        refreshSources();
+    }
+}
+void SpectrumPane::refreshSources() {
+    if (!_studio || _sources->isHidden() || !_media) return;
+    auto rows=_media->property("tracks").toList();
+    // The live mix can change before the document is written at playback stop.
+    if (auto reference=referenceTransport()) {
+        auto live=reference->property("tracks").value<QJSValue>().toVariant().toList();
+        if (!live.isEmpty()) rows=live;
+    }
+    _sources->refresh(rows,_track.value("id").toString(),_clip.value("id").toString());
+}
+void SpectrumPane::chooseSource(const QString& id,const QString& clip) {
+    auto root=referenceTransport(true);
+    if (!root || id.isEmpty()) return;
+    auto tracks=root->property("tracks").value<QJSValue>().toVariant().toList();
+    const int index=_tracks->findData(id);
+    if (index<0 || tracks.value(index).toMap().value("id")!=id) return;
+    if (root->property("selectedTrack").toInt()!=index)
+        QMetaObject::invokeMethod(root,"selectTrack",Q_ARG(QVariant,index));
+    if (_tracks->currentIndex()!=index) _tracks->setCurrentIndex(index);
+    int alignment=0;
+    if (!clip.isEmpty()) {
+        for(int i=1;i<_clips->count();++i)
+            if (_clips->itemData(i).toMap().value("id")==clip) { alignment=i; break; }
+        if (alignment==0) return;
+        const auto links=root->property("associations").value<QJSValue>().toVariant().toList();
+        for (int i=0;i<links.size();++i) {
+            const auto link=links.at(i).toMap();
+            if (link.value("id")!=clip) continue;
+            const bool playing=_media->property("playing").toBool();
+            QMetaObject::invokeMethod(root,"focusAssociation",Q_ARG(QVariant,i),Q_ARG(QVariant,playing));
+            if (!playing) _cursorMs=link.value("from").toDouble();
+            break;
+        }
+    }
+    _clips->setCurrentIndex(alignment);
+    refreshSources();
+    viewChanged();
+}
+void SpectrumPane::setStudioWorkspace(bool on) {
+    auto roll=findChild<QToolButton*>("studioRoll");
+    if (auto notes=_editor->findChild<QWidget*>("performanceNotesArea"))
+        roll->setChecked(!notes->isHidden());
+    if (_studio==on) return;
+    _studio=on;
+    _sourceToggle->setVisible(on);
+    showSources(on && DocumentSettings().value("spectrum/studio/sourceList",_editor->window()->width()>=1580).toBool());
+    _displayControls->setStudio(on);
+    roll->setVisible(on);
+    findChild<QToolButton*>("studioRegions")->setVisible(on);
+    auto speed=findChild<QWidget*>("spectrumSpeed");
+    auto transport=findChild<QHBoxLayout*>("spectrumPlaybackRow");
+    if (on) {
+        _tools->removeWidget(speed);
+        transport->insertWidget(5,speed);
+    } else {
+        transport->removeWidget(speed);
+        for (auto control:_controls) _tools->removeWidget(control);
+        _tools->removeWidget(_fitTime);
+        for (auto control:_controls) {
+            _tools->addWidget(control);
+            if (control==_clips) _tools->addWidget(_fitTime);
+        }
+    }
+    _workspaceSplitter->setOrientation(on ? Qt::Horizontal : Qt::Vertical);
+    _workspaceSplitter->insertWidget(0,on?static_cast<QWidget*>(_marksSplitter):_displayPanel);
+    _displayPanel->setSizePolicy(on ? QSizePolicy::Ignored : QSizePolicy::Expanding,QSizePolicy::Ignored);
+    _displayPanel->setVisible(DocumentSettings().value(settingsVisibleKey(),on).toBool());
+    _displayPanel->setMinimumWidth(on?220:0);
+    _workspaceSplitter->setStretchFactor(0,on?1:0);
+    _workspaceSplitter->setStretchFactor(1,on?0:1);
+    if (!on) _overview->hide();
+    sizeSettings();
+    updateMarksVisibility();
+    applyAppearance();
+    viewChanged();
+}
 void SpectrumPane::applyAppearance() {
     const bool outside = property("kumoDetachedArea").toBool();
     if (outside != _standalone && _display) {
@@ -1048,6 +1264,24 @@ void SpectrumPane::applyAppearance() {
         setStyleSheet(QString());
         setPalette(QApplication::palette());
         setAutoFillBackground(true);
+        return;
+    }
+    if (_studio) {
+        setPalette(QApplication::palette());
+        setAttribute(Qt::WA_StyledBackground,true);
+        setStyleSheet(R"(
+          QWidget#transcriptionSpectrumPane, QScrollArea, QTabWidget::pane {background:#20242b; border:0;}
+          QToolButton,QComboBox,QDoubleSpinBox,QSpinBox,QPushButton {background:#292f38;color:#e8ecf1;border:1px solid #3c4551;border-radius:4px;padding:3px;}
+          QToolButton:hover,QPushButton:hover {background:#3a4654;}
+          QToolButton:checked,QPushButton:checked {background:#25433d;border-color:#346e62;color:#83e0c5;}
+          QToolButton:disabled,QPushButton:disabled,QComboBox:disabled {color:#8b98a9;}
+          QLabel,QCheckBox {color:#d5dfec;}
+          QTabBar::tab {padding:5px 8px;background:#1b2027;border:0;color:#b9c5d4;}
+          QTabBar::tab:selected {color:#82c6ff;background:#293545;border-bottom:2px solid #6ab8ff;}
+          QSplitter::handle {background:#383f4a;}
+          QScrollBar::handle {background:#586879;}
+          #spectrumInputTarget,#spectrumStatus {color:#b4c5db;}
+        )");
         return;
     }
     const auto &colors = _editor->_appearance.colors;
@@ -1065,6 +1299,7 @@ void SpectrumPane::refreshTracks() {
         return;
     auto tracks = workflowContext()->referenceCurrent(_editor->score()) ? _media->property("tracks").toList()
                                                                         : QVariantList();
+    if (_studio) refreshSources();
     QStringList ids;
     for (auto value : tracks)
         ids.append(value.toMap().value("id").toString());
@@ -1216,6 +1451,10 @@ void SpectrumPane::playSource() {
         return;
     }
     if(!_audioLoaded||_audio->property("reading").toBool()){setStatus(tr("音频读取完成后即可播放；缺失文件可在原曲参考中找回。"));return;}
+    if (_studio && _track.value("mute").toBool()) {
+        setStatus(tr("这条录音已静音。在“音轨与片段”点 M 即可恢复。"));
+        return;
+    }
     const double begin = _loop->isChecked() && _a >= 0 ? _a
                          : _clip.isEmpty()             ? 0
                                                        : _clip.value("from").toDouble();
@@ -1273,6 +1512,7 @@ void SpectrumPane::projectChanged() {
     }
     _lastAudioMs = sourcePosition();
     _sourceWasPlaying=sourceInPlayback();
+    if (_studio && _overview->isVisible() && (_sourceWasPlaying || wasPlaying)) _overview->setPosition(_lastAudioMs);
     if (!playing) {
         _cursorMs = _lastAudioMs;
         setStatus(_media->property("status").toString());
@@ -1337,19 +1577,20 @@ void SpectrumPane::scoreChanged() {
         _documentScore = score;
         DocumentSettings settings(score);
         _pendingNavigation=settings.value("spectrum/navigation").toMap();
+        if (_studio) showSources(settings.value("spectrum/studio/sourceList",_editor->window()->width()>=1580).toBool());
         _embeddedDisplay=qBound(0,settings.value("spectrum/display",0).toInt(),1);
         _display->setCurrentIndex(_standalone?0:_embeddedDisplay);
         _preset->setCurrentIndex(qBound(0,settings.value("spectrum/preset",0).toInt(),_preset->count()-1));
         _follow->setCurrentIndex(qBound(0,settings.value("spectrum/playbackFollow",0).toInt(),2));
         _tuning->setValue(settings.value("spectrum/tuning",440.).toDouble());
         _transpose->setValue(settings.value("spectrum/transpose",0).toInt());
-        _displayPanel->setVisible(settings.value("spectrum/displayControls",false).toBool());
+        _displayPanel->setVisible(settings.value(settingsVisibleKey(),_studio).toBool());
         _displayPanel->setCurrentIndex(qBound(0,settings.value("spectrum/settingsTab",0).toInt(),_displayPanel->count()-1));
         _marksToggle->setChecked(settings.value("spectrum/showMarks",true).toBool());
         _durationFromMark->setChecked(settings.value("spectrum/inputMarkedDuration",false).toBool());
         _displayControls->reloadSettings();_listenControls->reloadSettings();
         const auto marks=settings.value("spectrum/marksSplitter").toByteArray();if(!marks.isEmpty())_marksSplitter->restoreState(marks);
-        _workspaceSplitter->setSizes({settings.value("spectrum/settingsHeight",160).toInt(),400});
+        sizeSettings();
         const auto document = QJsonDocument::fromJson(text.toUtf8()).toVariant().toMap();
         _grids = document.value("grids").toMap();
         _annotations = document.value("pitches").toList();
@@ -1427,6 +1668,7 @@ void SpectrumPane::viewChanged() {
     if (!_requestTimer.isActive())
         _requestTimer.start();
     syncScrollBars();
+    if (_studio) syncOverview();
     _canvas->update();
 }
 void SpectrumPane::editorTimelineZoomed(double,double) {
@@ -1954,7 +2196,7 @@ bool SpectrumPane::overlayEvent(QEvent *event) {
             if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
                 if (key->modifiers() == Qt::ShiftModifier)
                     tapGrid();
-                else
+                else if (!_studio || !studioPlayKey())
                     playSource();
             }
             return true;

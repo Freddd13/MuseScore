@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include <QToolBar>
+#include <QTimer>
+class QActionGroup;
+class QLabel;
+class QToolButton;
+namespace Ms {
+class MuseScore;
+class StudioBar final : public QToolBar {
+    MuseScore* main;
+    QLabel *clock, *title, *pass;
+    QToolButton *play, *compare;
+    QToolButton* video = nullptr;
+    QToolButton* editor = nullptr;
+    QList<QToolButton*> sources;
+    QTimer timer;
+    int selected = 1;
+    void refresh();
+    void choose(int target, bool restart);
+    void toggle();
+    void stopSession();
+    void showHint(QObject*);
+    void showEvent(QShowEvent*) override;
+    void hideEvent(QHideEvent*) override;
+public:
+    StudioBar(MuseScore*, QActionGroup*, QAction* studio, QAction* comparison);
+    void setWorkspace(const QString&);
+    bool playKey(bool scoreCommand);
+};
+} // namespace Ms
