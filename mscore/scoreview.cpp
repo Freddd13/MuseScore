@@ -652,17 +652,20 @@ void ScoreView::moveCursor(const Fraction& tick)
       x -= _spatium;
       y -= 3 * _spatium;
 
+      // Geometry is also needed when the user hides the painted cursor.
+      const QRectF playhead(x, y, w, h);
       if (mscore->playbackHighlight())
-            _cursor->setRect(QRectF(x, y, w, h));
+            _cursor->setRect(playhead);
       else
             _cursor->setRect(QRectF());
       update(_matrix.mapRect(_cursor->rect()).toRect().adjusted(-1,-1,1,1));
 
-      if (_score->layoutMode() == LayoutMode::LINE && seq->isPlaying() && panSettings().enabled)
+      // Position notifications can arrive before the audio driver is attached.
+      if (_score->layoutMode() == LayoutMode::LINE && seq && seq->isPlaying() && panSettings().enabled)
             moveControlCursor(tick);
 
       if (mscore->state() == ScoreState::STATE_PLAY && mscore->panDuringPlayback()) {
-            adjustCanvasPosition(measure, true);
+            ensureCanvasPosition(measure, true, -1, playhead);
             }
       }
 
@@ -4009,6 +4012,11 @@ void ScoreView::pageEnd()
 
 void ScoreView::adjustCanvasPosition(const Element* el, bool playBack, int staff )
       {
+      ensureCanvasPosition(el, playBack, staff, {});
+      }
+
+void ScoreView::ensureCanvasPosition(const Element* el, bool playBack, int staff, const QRectF& playhead)
+      {
       if (this != mscore->currentScoreView() && !_moveWhenInactive)
             return;
       // TODO: change icon, or add panning options
@@ -4022,6 +4030,11 @@ void ScoreView::adjustCanvasPosition(const Element* el, bool playBack, int staff
       const qreal visibleLeft = visiblePlayback ? visiblePixels.left() : 0;
       const qreal visibleTop = visiblePlayback ? visiblePixels.top() : 0;
       const qreal visibleWidth = visiblePlayback ? visiblePixels.width() : width();
+      // Only transport updates carry a playhead. Navigation commands still
+      // reveal the requested element, even if another beat is on screen.
+      const bool followBeat = visiblePlayback && !playhead.isEmpty();
+      const qreal beatX = followBeat ? toPhysical(playhead.center()).x() : 0;
+      const bool keepX = followBeat && beatX >= visibleLeft && beatX < visibleLeft + visibleWidth;
 
       if (score()->layoutMode() == LayoutMode::LINE) {
 
@@ -4037,8 +4050,9 @@ void ScoreView::adjustCanvasPosition(const Element* el, bool playBack, int staff
             */
 
             qreal xo = 0.0;  // new x offset
-            QRectF curPos = playBack ? _cursor->rect() : el->canvasBoundingRect();
-            if (playBack && _cursor && seq->isPlaying() && panSettings().enabled)
+            QRectF curPos = followBeat ? playhead : (playBack ? _cursor->rect() : el->canvasBoundingRect());
+            const bool running = playBack && seq && seq->isPlaying();
+            if (running && panSettings().enabled)
                   curPos = _controlCursor->rect();
             // keep current note in view as well if applicable (note input mode)
             Element* current = nullptr;
@@ -4060,10 +4074,12 @@ void ScoreView::adjustCanvasPosition(const Element* el, bool playBack, int staff
 
             // this code implements "continuous" panning
             // it could potentially be enabled via more panning options
-            if (playBack && _cursor && seq->isPlaying() && preferences.getBool(PREF_PAN_SMOOTHLY_ENABLED)) {
+            if (running && preferences.getBool(PREF_PAN_SMOOTHLY_ENABLED)) {
                   // keep playback cursor pinned at 35% (or at the percent of controlCursorScreenPos + 5%)
                   xo = -curPosL * physicalZoomLevel() + marginLeft + visibleWidth * _panSettings.controlCursorScreenPos;
                   }
+            else if (keepX)
+                  return;
             else if (round(curPosScrR) > round(visibleLeft + visibleWidth - marginRight)) {
                   // focus in or beyond right margin
                   // pan to left margin in playback,
@@ -4195,8 +4211,13 @@ void ScoreView::adjustCanvasPosition(const Element* el, bool playBack, int staff
    r.contains(showRect)
    );
 */
-      // canvas is not as wide as measure, track note instead
-      if (r.width() < showRect.width()) {
+      // A measure may extend past either edge for several beats. Keep
+      // the horizontal target independent of the vertical system bounds.
+      if (followBeat) {
+            showRect.setLeft(playhead.left());
+            showRect.setWidth(playhead.width());
+            }
+      else if (r.width() < showRect.width()) {
             QRectF eRect(el->canvasBoundingRect());
             showRect.setX(eRect.x());
             showRect.setWidth(eRect.width());
@@ -4224,7 +4245,7 @@ void ScoreView::adjustCanvasPosition(const Element* el, bool playBack, int staff
       if (shadowNote->visible())
             setShadowNote(p);
 
-      if (r.contains(showRect))
+      if (keepX ? (r.top() <= showRect.top() && r.bottom() >= showRect.bottom()) : r.contains(showRect))
             return;
 
       qreal x  = - xoffset() / physicalZoomLevel();
@@ -4233,9 +4254,7 @@ void ScoreView::adjustCanvasPosition(const Element* el, bool playBack, int staff
       qreal oldX = x, oldY = y;
 
       if (visiblePlayback) {
-            if (showRect.left() < r.left())
-                  x += showRect.left() - r.left() - border;
-            else if (showRect.right() > r.right())
+            if (!keepX && (showRect.left() < r.left() || showRect.right() > r.right()))
                   x += showRect.left() - r.left() - border;
             if (showRect.top() < r.top() || showRect.bottom() > r.bottom())
                   y += showRect.top() - r.top();
@@ -4300,7 +4319,8 @@ void ScoreView::adjustCanvasPosition(const Element* el, bool playBack, int staff
             constraintCanvas(&cx, &cy);
             cx = (x < 0) ? x : cx + _matrix.dx();
             }
-      setOffset(cx, y);
+      // Scrolling to a lower staff must not realign a manually placed page.
+      setOffset(keepX ? xoffset() : cx, y);
       update();
       }
 

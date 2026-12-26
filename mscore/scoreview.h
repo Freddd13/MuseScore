@@ -320,6 +320,7 @@ class ScoreView : public QWidget, public MuseScoreView {
       bool dropCanvas(Element*);
       void editCmd(const QString&);
       void setLoopCursor(PositionCursor* curLoop, const Fraction& tick, bool isInPos);
+      void ensureCanvasPosition(const Element*, bool playBack, int staff, const QRectF& playhead);
       void cmdMoveCR(bool left);
       void cmdGotoElement(Element*);
       bool checkCopyOrCut();

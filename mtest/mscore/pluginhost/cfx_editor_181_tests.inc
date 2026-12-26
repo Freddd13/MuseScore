@@ -108,5 +108,40 @@ void TestPluginHost::cfxEditor181()
             else { PostMessageW(window,WM_CLOSE,0,0);QTRY_VERIFY_WITH_TIMEOUT(!currentPiano->editorVisible(),2000); }
         }
     }
+    if (qEnvironmentVariableIsSet("KUMO_CFX_SWITCHES")) {
+        auto currentWorker=[&] {
+            auto channel=main->currentScore()->masterScore()->midiMapping().front().articulation();
+            const int piano=engine->pianoSlot(channel->channel());
+            auto plugin=engine->rack().plugin(piano ? piano : channel->bank());
+            return plugin ? plugin->processingDiagnostics()["workerProcessId"].toUInt() : 0u;
+        };
+        const auto original=currentWorker();
+        QVERIFY(original!=0);
+        auto studio=main->findChild<QAction*>("kumo-workspace-studio");
+        QVERIFY(studio);
+        if(!studio->isChecked())studio->trigger();
+        auto nav=main->findChild<QToolBar*>("kumoStudioBar");
+        QVERIFY(nav);
+        for (auto destination:{"transcribe","arrange","transcribe","arrange"}) {
+            auto button=nav->findChild<QToolButton*>("studio-"+QString(destination));
+            QVERIFY(button && button->isVisible());
+            QTest::mouseClick(button,Qt::LeftButton);
+            QTRY_COMPARE(main->property("kumoWorkspaceView").toString(),QString(destination));
+            QTest::qWait(180);
+            qInfo()<<"CFX workspace"<<destination<<currentWorker();
+            QCOMPARE(currentWorker(),original);
+        }
+        // Switching away while a previous CFX is still restoring its samples.
+        for (int index : {1,2,0,2,1,0}) {
+            main->setCurrentView(0,main->scores().indexOf(scores[index]));
+            QTest::qWait(150);
+            QCOMPARE(main->currentScore()->masterScore(),scores[index]);
+            qInfo()<<"CFX rapid tab"<<index<<currentWorker();
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!engine->rack().preparingSources(),45000);
+        QVERIFY(currentWorker()!=0);
+        QTest::qWait(1500);
+        qInfo()<<"CFX after rapid tabs"<<currentWorker()<<"inactive"<<engine->rack().retainedSessions().size();
+    }
 #endif
 }

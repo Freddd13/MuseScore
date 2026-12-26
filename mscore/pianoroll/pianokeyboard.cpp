@@ -18,6 +18,7 @@
 //=============================================================================
 
 #include "pianokeyboard.h"
+#include "mscore/performanceeditor/pianokeycolors.h"
 
 #include "libmscore/staff.h"
 #include "libmscore/part.h"
@@ -96,10 +97,8 @@ PianoKeyboard::PianoKeyboard(QWidget* parent)
 QColor PianoKeyboard::keyCurrentColor(int pitch, const QColor& defaultColor) const
       {
       if (pitch == curKeyPressed || _pressedPitches.contains(pitch)) {
-            QColor color(preferences.getColor(PREF_UI_PIANO_USER_INPUT_COLOR));
-
-            color.setAlpha(180);
-            return color;
+            return PianoKeyColors::pressed(preferences.getColor(PREF_UI_PIANO_USER_INPUT_COLOR),
+                                           defaultColor == MScore::pianoBlackKeysColor);
             }
 
       const Note* note = _playbackNotes.value(pitch, nullptr);

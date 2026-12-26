@@ -2,6 +2,15 @@
 #pragma once
 #include <QPainter>
 namespace Ms { namespace PianoKeyColors {
+// The P keyboard and the classic roll use the same input preference.
+// Paint the Studio default opaquely so the dock background cannot tint it.
+inline QColor pressed(QColor color, bool black)
+{
+    if (color == QColor(0x6AB8FF))
+        return black ? QColor(0x388BE3) : color;
+    color.setAlpha(180);
+    return color;
+}
 inline QColor key(bool black, bool secondary = false)
 {
     return black ? QColor(secondary ? "#343B47" : "#252A33")

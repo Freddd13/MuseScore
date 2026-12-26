@@ -19,9 +19,15 @@ namespace {
 class ControlPipe final {
   HANDLE handle = INVALID_HANDLE_VALUE;
   HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  std::weak_ptr<const std::atomic_bool> cancellation;
 
 public:
-  ControlPipe() = default;
+  explicit ControlPipe(std::weak_ptr<const std::atomic_bool> token)
+      : cancellation(std::move(token)) {}
+  bool cancelled() const {
+    const auto token = cancellation.lock();
+    return token && token->load();
+  }
   ControlPipe(const ControlPipe&) = delete;
   ControlPipe& operator=(const ControlPipe&) = delete;
   ~ControlPipe() {
@@ -55,7 +61,7 @@ public:
       if (code != ERROR_FILE_NOT_FOUND && code != ERROR_PIPE_BUSY)
         return false;
       QThread::msleep(15);
-    } while (timer.elapsed() < 10000);
+    } while (!cancelled() && timer.elapsed() < 10000);
     return false;
   }
 
@@ -70,7 +76,25 @@ public:
       return int(transferred);
     if (GetLastError() != ERROR_IO_PENDING)
       return -1;
-    if (WaitForSingleObject(ready, timeout) != WAIT_OBJECT_0)
+    // Qt's owner thread must never wait for a superseded library to finish
+    // loading. Only the loader polls; ordinary control calls wait once.
+    const auto token = cancellation.lock();
+    DWORD result;
+    if (!token)
+      result = WaitForSingleObject(ready, timeout);
+    else {
+      QElapsedTimer timer;
+      timer.start();
+      do {
+        const qint64 left = timeout - timer.elapsed();
+        if (token->load() || left <= 0) {
+          result = WAIT_TIMEOUT;
+          break;
+        }
+        result = WaitForSingleObject(ready, DWORD(qMin<qint64>(left, 40)));
+      } while (result == WAIT_TIMEOUT);
+    }
+    if (result != WAIT_OBJECT_0)
       CancelIoEx(handle, &operation);
     // Wait for cancellation or completion before releasing the caller's buffer.
     return GetOverlappedResult(handle, &operation, &transferred, TRUE) ? int(transferred) : -1;
@@ -206,7 +230,8 @@ class Proxy final : public Plugin {
   }
 
 public:
-  explicit Proxy(Descriptor value) : descriptor(std::move(value)) {}
+  Proxy(Descriptor value, std::weak_ptr<const std::atomic_bool> token)
+      : descriptor(std::move(value)), pipe(std::move(token)) {}
   void setRealtimeBlockSize(int frames) override {
     // Configure on the stopped control path. A packet spans a whole device
     // callback. The two-packet pipeline then gives the worker a complete
@@ -226,9 +251,14 @@ public:
       SetEvent(bridge.request);
     }
     if (child.state() == QProcess::Running) {
-      QString error;
-      rpc({{"op", "quit"}}, &error, 2000);
-      if (!child.waitForFinished(3000)) {
+      const bool discarded = pipe.cancelled();
+      if (discarded)
+        pipe.close(); // disconnect asks this loader's private host to exit
+      else {
+        QString error;
+        rpc({{"op", "quit"}}, &error, 2000);
+      }
+      if (!child.waitForFinished(discarded ? 750 : 3000)) {
         child.kill();
         child.waitForFinished(1000);
       }
@@ -254,6 +284,11 @@ public:
             "程序目录缺少 MuseScoreVstHost.exe，请重新安装随包工具。");
       return false;
     }
+    if (pipe.cancelled())
+      return false;
+    child.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* options) {
+      options->flags |= CREATE_NO_WINDOW;
+    });
     child.setProgram(path);
     child.setArguments({"--worker", key});
     child.setProcessChannelMode(QProcess::ForwardedErrorChannel);
@@ -278,7 +313,7 @@ public:
         CloseHandle(process);
       }
     }
-    if (!pipe.connect(key)) {
+    if (pipe.cancelled() || !pipe.connect(key)) {
       if (error)
         *error = QStringLiteral("音源进程启动后未建立连接。");
       return false;
@@ -469,8 +504,9 @@ public:
   }
 };
 } // namespace
-std::unique_ptr<Plugin> createIsolated(const Descriptor &value) {
-  return std::make_unique<Proxy>(value);
+std::unique_ptr<Plugin> createIsolated(const Descriptor &value,
+                                       std::weak_ptr<const std::atomic_bool> cancelled) {
+  return std::make_unique<Proxy>(value, std::move(cancelled));
 }
 } // namespace VstHost
 } // namespace Ms

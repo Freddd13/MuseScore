@@ -119,7 +119,10 @@ public:
   virtual QVariantMap processingDiagnostics() const { return {}; }
   std::function<void()> stateChanged;
 };
-std::unique_ptr<Plugin> createIsolated(const Descriptor &);
+// Only an unpublished load has an owner that may cancel it. Installed
+// instruments and their preset snapshots have their own lifetime.
+std::unique_ptr<Plugin> createIsolated(const Descriptor &,
+                                      std::weak_ptr<const std::atomic_bool> cancelled = {});
 bool sameConfiguration(const QVariantMap &, const QVariantMap &);
 void placeEditorOnScreen(QWidget *);
 bool presentEditor(QWidget *window, QString *error);

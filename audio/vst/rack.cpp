@@ -62,7 +62,7 @@ void retireIsolated(std::unique_ptr<Plugin> source, Snapshot snapshot = {}) {
 struct DeferredCfx {
   QMutex mutex;
   bool done = false;
-  bool abandoned = false;
+  const std::shared_ptr<std::atomic_bool> cancelled = std::make_shared<std::atomic_bool>(false);
   QString error;
   std::unique_ptr<Plugin> processor;
 };
@@ -73,11 +73,8 @@ std::shared_ptr<DeferredCfx> prepareCfx(const QVariantMap& source, double rate, 
   static QThreadPool workers;
   workers.setMaxThreadCount(2);
   workers.start([job, source, rate, target, callbackFrames] {
-    {
-      QMutexLocker lock(&job->mutex);
-      if (job->abandoned)
-        return;
-    }
+    if (job->cancelled->load())
+      return;
     const auto descriptor = Descriptor::fromValue(source.value("plugin").toMap());
     if (!QFileInfo::exists(descriptor.path)) {
       QMutexLocker lock(&job->mutex);
@@ -86,14 +83,15 @@ std::shared_ptr<DeferredCfx> prepareCfx(const QVariantMap& source, double rate, 
       job->done = true;
       return;
     }
-    auto isolated = createIsolated(descriptor);
+    auto isolated = createIsolated(descriptor, job->cancelled);
     isolated->setRealtimeBlockSize(callbackFrames);
     QString error;
     const bool prepared = isolated && isolated->prepare(rate, Block, &error)
+        && !job->cancelled->load()
         && (!source.contains("state") ||
             isolated->restore(QByteArray::fromBase64(source.value("state").toByteArray()), &error));
     QMutexLocker lock(&job->mutex);
-    if (job->abandoned)
+    if (job->cancelled->load())
       return;
     if (prepared) {
       isolated->takeChanges();
@@ -146,7 +144,7 @@ struct Unit {
   ~Unit() {
     if (pending) {
       QMutexLocker lock(&pending->mutex);
-      pending->abandoned = true;
+      pending->cancelled->store(true);
       retireIsolated(std::move(pending->processor));
     }
     if (backgroundOwned)

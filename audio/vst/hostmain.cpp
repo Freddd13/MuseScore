@@ -94,6 +94,12 @@ int main(int argc, char **argv) {
   QLocalServer server;
   server.setSocketOptions(QLocalServer::UserAccessOption);
   QLocalSocket *client = nullptr;
+  // A parent can exit between starting the worker and attaching its pipe.
+  // The parent gives up connecting after ten seconds.
+  QTimer::singleShot(15000, &app, [&] {
+    if (!client)
+      app.quit();
+  });
   QByteArray buffer;
   QObject::connect(&server, &QLocalServer::newConnection, &app, [&] {
     if (client) {

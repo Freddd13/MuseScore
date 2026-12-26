@@ -301,7 +301,7 @@ void Preferences::init(bool storeInMemoryOnly)
             {PREF_UI_APP_USENEWWIZARD,                             new BoolPreference(true)},
             {PREF_UI_APP_BUILD_DATE_ISO,                           new BoolPreference(true)},
             {PREF_UI_PIANO_HIGHLIGHTCOLOR,                         new ColorPreference(QColor(0x0065BF))},
-            {PREF_UI_PIANO_USER_INPUT_COLOR,                       new ColorPreference(QColor(0xC53F00))},
+            {PREF_UI_PIANO_USER_INPUT_COLOR,                       new ColorPreference(QColor(0x6AB8FF))},
             {PREF_UI_PIANO_BLACK_KEYS_COLOR,                       new ColorPreference(QColor(Qt::black))},
             {PREF_UI_PIANO_WHITE_KEYS_COLOR,                       new ColorPreference(QColor(0xE8F0FE))},
             {PREF_UI_PIANO_SHOWPITCHHELP,                          new BoolPreference(true)},

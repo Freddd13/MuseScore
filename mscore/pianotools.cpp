@@ -18,6 +18,7 @@
 //=============================================================================
 
 #include "pianotools.h"
+#include "performanceeditor/pianokeycolors.h"
 #include "preferences.h"
 #include "libmscore/chord.h"
 
@@ -39,7 +40,7 @@ HPiano::HPiano(QWidget* parent)
       setLineWidth(0);
       setMidLineWidth(0);
 
-      setScene(new QGraphicsScene);
+      setScene(new QGraphicsScene(this));
       // A spatial index has nothing to offer for 88 keys that never move, and its
       // BSP tree has been observed to go stale after hours of use: the scene then
       // no longer finds the keys in part of the keyboard, so they stop being drawn
@@ -437,9 +438,7 @@ void PianoKeyItem::paint(QPainter* p, const QStyleOptionGraphicsItem* /*o*/, QWi
       p->setRenderHint(QPainter::Antialiasing, true);
       p->setPen(QPen(Qt::black, .8));
       if (_pressed) {
-            QColor c(preferences.getColor(PREF_UI_PIANO_USER_INPUT_COLOR));
-            c.setAlpha(180);
-            p->setBrush(c);
+            p->setBrush(PianoKeyColors::pressed(preferences.getColor(PREF_UI_PIANO_USER_INPUT_COLOR), isBlackKey));
             }
       else if (showSelectionState && _selected) {
             QColor c(preferences.getColor(PREF_UI_PIANO_HIGHLIGHTCOLOR));

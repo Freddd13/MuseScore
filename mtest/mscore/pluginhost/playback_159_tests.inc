@@ -53,6 +53,38 @@ void TestPluginHost::keyboardPointer159()
     auto before=piano.grab().toImage();piano.setPlaybackActive(true);piano.setPressedPlaybackPitches({60});
     QVERIFY(piano.grab().toImage()!=before);piano.setPressedPlaybackPitches({});piano.setPlaybackActive(false);
     QCOMPARE(piano.grab().toImage(),before);
+    const QDir out(qEnvironmentVariable("HARMONY_TEST_ARTIFACTS",_settings.path()));
+    piano.resize(1366,215);
+    piano.setPlaybackActive(true);
+    piano.setPressedPlaybackPitches({48,52,56,60,63,67,70});
+    QTest::qWait(40);
+    const auto capture=piano.grab().toImage();
+    QVERIFY(capture.save(out.filePath("keyboard-playing.png")));
+    auto hasFill=[](const QImage& image,QRgb rgb) {
+        int matching=0;
+        for(int y=0;y<image.height();++y)
+            for (int x=0;x<image.width();++x)
+                if (image.pixel(x,y)==rgb && ++matching>120) return true;
+        return false;
+    };
+    QVERIFY(hasFill(capture,qRgb(106,184,255)));
+    QVERIFY(hasFill(capture,qRgb(56,139,227)));
+    piano.setPressedPlaybackPitches({});
+    piano.setPlaybackActive(false);
+    piano.pressPitch(60);
+    piano.pressPitch(61);
+    const auto pressedImage=piano.grab().toImage();
+    QVERIFY(pressedImage.save(out.filePath("keyboard-pressed.png")));
+    QVERIFY(hasFill(pressedImage,qRgb(106,184,255)));
+    QVERIFY(hasFill(pressedImage,qRgb(56,139,227)));
+    const auto savedInput=preferences.getColor(PREF_UI_PIANO_USER_INPUT_COLOR);
+    preferences.setPreference(PREF_UI_PIANO_USER_INPUT_COLOR,QColor("#EBB665"));
+    piano.updateAllKeys();
+    const auto custom=piano.grab().toImage();
+    preferences.setPreference(PREF_UI_PIANO_USER_INPUT_COLOR,savedInput);
+    QVERIFY(custom!=pressedImage && !hasFill(custom,qRgb(106,184,255)));
+    piano.releasePitch(60);
+    piano.releasePitch(61);
 }
 
 void TestPluginHost::graceSpacing159()
