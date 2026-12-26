@@ -193,9 +193,6 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
     auto wave = new QLabel;
     wave->setPixmap(glyph("logo").pixmap(22,22));
     top->addWidget(wave);
-    auto logo = new QLabel("Kumo");
-    logo->setObjectName("studioLogo");
-    top->addWidget(logo);
     top->addSpacing(12);
     for (auto action : choices->actions()) {
         const auto name = action->data().toString();
@@ -280,7 +277,6 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
         #studioStrip #studioListening QToolButton:checked {background:#2B4460;color:#A6D4FF;}
         #studioStrip QToolButton#studio-video:enabled {background:#253A50;color:#A6D4FF;}
         #studioStrip QLabel, #studioStrip QToolButton {font:12px "Microsoft YaHei UI"; color:#E6ECF5;}
-        #studioStrip QLabel#studioLogo {font: bold 18px "Segoe UI"; color:#f0f5fb;}
         #studioStrip QLabel#studioTitle {font-weight:600; color:#97A3B6;}
         #studioStrip QLabel#studioClock {font: bold 14px "Consolas"; color:#E6ECF5; padding:4px 7px; background:#14171C; border-radius:4px;}
         #studioStrip QToolButton {border:none; border-radius:4px; padding:0 9px; height:28px; background:transparent;}

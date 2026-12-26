@@ -7,14 +7,14 @@ CFX 载入取消	audio/vst/rack.cpp	std::shared_ptr<DeferredCfx> prepareCfx(	70	
 音源宿主接入	audio/vst/hostmain.cpp	QTimer::singleShot(15000	99	避免启动时主程序先退出后遗留等待连接的进程	mtest/mscore/pluginhost/cfx_editor_181_tests.inc#cfxEditor181
 工具布局	mscore/workflow/workspaceviews.cpp	void restoreDefaultToolbars()	113	按原生工具组排布，尊重手动保存的布局	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
 谱纸显示	mscore/scoreview.cpp	static QColor studioPaper()	1156	仅改变 Studio 阅读界面的纸色和边缘	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
-后处理入口	mscore/workflow/studiobar.cpp	if (exportScore) exportScore->setVisible	311	使用原有导出与动态乐谱动作	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
+后处理入口	mscore/workflow/studiobar.cpp	if (exportScore) exportScore->setVisible	307	使用原有导出与动态乐谱动作	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
 演奏常用工具	mscore/workflow/editorareas.cpp	void arrangeTools(QWidget*	191	按工作区管理详细筛选、画线模式和本地播放键	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
 频谱主工具	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::updateStudioStrip()	1433	停靠和浮动复用控件，让出画布	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
 频谱侧栏	mscore/performanceeditor/spectrumpane.cpp	void SpectrumPane::restoreSidebars()	1230	主窗、独立窗口分别恢复窄屏面板	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
 原曲选段	share/workflow/panels/ReferencePlayer/ReferencePlayer.view.qml	id:waveTools	824	波形工具和关联设置共用原项目	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
 音源状态	mscore/workflow/vstpanel.cpp	const bool missingSource	837	音源就绪与文件找回互斥	mtest/mscore/pluginhost/source_panel_178_tests.inc#sourcePanelLayout178
-谱面空格	mscore/workflow/studiobar.cpp	bool StudioBar::playKey(	422	点回谱面后恢复原生播放，保留联合停止	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
-切回谱面	mscore/workflow/studiobar.cpp	bool StudioBar::eventFilter(	325	区分已选材料和正在播放的声音	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
+谱面空格	mscore/workflow/studiobar.cpp	bool StudioBar::playKey(	418	点回谱面后恢复原生播放，保留联合停止	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
+切回谱面	mscore/workflow/studiobar.cpp	bool StudioBar::eventFilter(	321	区分已选材料和正在播放的声音	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
 动态乐谱试听	mscore/scorevideo/scorevideopanel.cpp	bool scoreVideoOwnsPlayback(	55	区分视频预览和原曲播放	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
 Studio 主题	mscore/musescore.cpp	static void applyUiPalette	8618	深色基底与返回经典布局	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
 界面色值	mscore/workflow/studiotheme.h	inline QVariantMap colors	16	Widgets 与 QML 语义颜色	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
@@ -54,8 +54,8 @@ MIDI 写谱草稿	mscore/performanceeditor/miditrackalignment.cpp	void MidiTrack
 扒谱预览草稿	mscore/performanceeditor/rollwriting.cpp	void RollWritingBar::setWritingEnabled	261	启动写音时保留当前扒谱工具页	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
 扒谱定位	mscore/performanceeditor/spectrumguides.cpp	bool SpectrumPane::rollEvent	237	让时间尺点击也用于 MIDI 试听	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
 五个工作区	mscore/workflow/workspaceviews.cpp	void activate	530	按乐谱与布局恢复主画布、工具栏、左右栏和编辑区域	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
-播放与工作区	mscore/workflow/studiobar.cpp	StudioBar::StudioBar	177	同一处换页、选播放材料和回到经典布局	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
-播放位置	mscore/workflow/studiobar.cpp	void StudioBar::refresh	338	从实际声音位置读取录音时钟、原谱拍位和反复遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+播放与工作区	mscore/workflow/studiobar.cpp	StudioBar::StudioBar	177	顶栏左侧波形和工作区标签、播放材料及经典布局入口	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+播放位置	mscore/workflow/studiobar.cpp	void StudioBar::refresh	334	从实际声音位置读取录音时钟、原谱拍位和反复遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 首次进入扒谱	mscore/workflow/referencepanel.cpp	QObject* referenceTransport	131	载入已有录音和关联，保留原曲参考面板的显隐	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 编曲与演奏	mscore/workflow/editorareas.cpp	void arrangeTools	191	按当前用途安排编辑工具和画布高度	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 扒谱波形	mscore/performanceeditor/spectrumoverview.h	class SpectrumOverview	12	在整条录音上显示可见区和播放线并定位	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176

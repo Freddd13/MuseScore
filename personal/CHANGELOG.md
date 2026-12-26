@@ -1,5 +1,10 @@
 # 个人版本更新日志
 
+## 0.180.6 预览 — 2026-12-26
+
+- 去掉 Studio 顶栏左上角的 Kumo 文字，保留波形图标，五个工作区标签随之左移。启动画面和“关于”的个人版本标识保持原样。
+- [实机画面](docs/images/STUDIO_186_BAR.png) · [查看源码](https://github.com/Freddd13/MuseScore/blob/personal-v0.180.6/mscore/workflow/studiobar.cpp)
+
 ## 0.180.5 预览 — 2026-12-26
 
 - 钢琴键盘输入与播放默认用浅蓝、深蓝区分白键和黑键。保留自选颜色，键盘关闭销毁时一并释放琴键场景。
