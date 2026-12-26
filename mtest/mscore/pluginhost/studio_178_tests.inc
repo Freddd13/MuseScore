@@ -115,6 +115,17 @@ if (qEnvironmentVariableIsSet("KUMO_STUDIO_TEST")) {
         return;
     }
     if (qEnvironmentVariableIsSet("KUMO_STUDIO_VISUAL_REVIEW")) {
+        auto paper = main->findChild<QAction*>("studio-paper-warm");
+        auto original = main->findChild<QAction*>("studio-paper-original");
+        QVERIFY(paper && original);
+        paper->trigger();
+        QVERIFY(captured("warm"));
+        main->findChild<QAction*>("studio-paper-cool")->trigger();
+        QVERIFY(captured("cool"));
+        main->findChild<QAction*>("studio-paper-white")->trigger();
+        QVERIFY(captured("white"));
+        original->trigger();
+        paper->trigger();
         main->resize(1920,1080);
         main->resizeDocks({palette},{288},Qt::Horizontal);
         QTest::qWait(180);
@@ -156,6 +167,36 @@ if (qEnvironmentVariableIsSet("KUMO_STUDIO_TEST")) {
         main->resizeDocks({dock},{490},Qt::Vertical);
         QTRY_VERIFY(quick->isVisible());
         QVERIFY(captured("reference"));
+        auto more = root->findChild<QQuickItem*>("referenceMore");
+        auto option = root->findChild<QQuickItem*>("referenceScoreStopsAudioControl");
+        auto waveBar = root->findChild<QQuickItem*>("referenceWaveform");
+        QVERIFY(more && more->isVisible() && option && waveBar);
+        auto hit = [quick](QQuickItem* target) {
+            const auto point = target->mapToScene(target->boundingRect().center()).toPoint();
+            if (!QRect(QPoint(), quick->size()).contains(point)) return false;
+            QTest::mouseClick(quick, Qt::LeftButton, Qt::NoModifier, point);
+            return true;
+        };
+        QVERIFY(hit(more));
+        QTRY_VERIFY(option->isVisible());
+        QTest::qWait(170);
+        QVERIFY(captured("reference-options"));
+        const bool oldLink = project->property("scoreStopsAudio").toBool();
+        QVERIFY(hit(option));
+        QTRY_COMPARE(project->property("scoreStopsAudio").toBool(),!oldLink);
+        QVERIFY(hit(option));
+        QTRY_COMPARE(project->property("scoreStopsAudio").toBool(),oldLink);
+        QTest::keyClick(quick, Qt::Key_Escape);
+        QTRY_VERIFY(!option->isVisible());
+        main->resize(1366,768);
+        main->resizeDocks({dock},{378},Qt::Vertical);
+        QTest::qWait(180);
+        QVERIFY(captured("reference-small"));
+        QVERIFY(hit(more));
+        QTRY_VERIFY(option->isVisible());
+        QTest::qWait(120);
+        QVERIFY(captured("reference-small-options"));
+        QTest::keyClick(quick, Qt::Key_Escape);
         return;
     }
     QVERIFY(nav->isVisible()&&enable->isChecked());

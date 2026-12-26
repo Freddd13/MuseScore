@@ -12,6 +12,7 @@ class StudioBar final : public QToolBar {
     QLabel *clock, *title, *pass;
     QToolButton *play, *compare;
     QToolButton* video = nullptr;
+    QToolButton* exportScore = nullptr;
     QToolButton* editor = nullptr;
     QList<QToolButton*> sources;
     QTimer timer;

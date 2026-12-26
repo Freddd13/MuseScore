@@ -6,6 +6,19 @@ void TestPluginHost::sourcePanelLayout178()
     std::unique_ptr<MasterSynthesizer> synth(synthesizerFactory());synth->setSampleRate(44100);synth->init();
     QScopedValueRollback<MasterSynthesizer*> current(Ms::synti,synth.get());
     auto score=vstScore088(_settings.filePath("source-layout-178.mscx"));QVERIFY(score);main->show();
+    const bool studioTest = qEnvironmentVariableIsSet("KUMO_STUDIO_VISUAL_REVIEW");
+    const auto restoreTheme = qScopeGuard([&] {if (studioTest) setStudioTheme(false);});
+    if (studioTest) {
+        QTest::qWait(200);
+        setStudioTheme(true);
+        auto fluid = const_cast<Channel*>(score->midiMapping().front().articulation());
+        showVstPanel(fluid);
+        auto sf2=main->findChild<QDockWidget*>("kumoVstPanel");
+        QVERIFY(sf2);
+        sf2->setFloating(true); sf2->resize(368,820); sf2->show();
+        QTest::qWait(180);
+        QVERIFY(sf2->grab().save(qEnvironmentVariable("HARMONY_TEST_ARTIFACTS")+"/source-sf2.png"));
+    }
     const QVariantMap plugin{{"format","VST2"},{"name","CFX Concert Grand"},{"vendor","Garritan"},{"uid","1234"},{"instrument",true},
         {"path","D:/music/music_fonts/CFX Concert Grand/VST/CFX Concert Grand VST_x64.dll"}};
     auto channel=const_cast<Channel*>(score->midiMapping().front().articulation());

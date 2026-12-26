@@ -1,5 +1,5 @@
 import QtQuick 2.9
-import QtQuick.Controls 2.2
+import QtQuick.Controls 2.3
 import QtQuick.Layouts 1.3
 import QtQuick.Dialogs 1.3 as Files
 import QtQuick.Window 2.2
@@ -686,15 +686,24 @@ MuseScore {
  ColumnLayout {
   id:panelContents;width:panelScroll.availableWidth;height:implicitHeight;spacing:6
   Flow {id:header;Layout.fillWidth:true;Layout.preferredHeight:implicitHeight;spacing:5
+   readonly property bool roomForStatus:theme.studio&&!root.compact&&width>=890&&root.readingAudioCount===0
+   readonly property string statusText:root.transportHint||(root.readingAudioCount>0?"正在读取 "+root.readingAudioCount+" 条音频…":root.audioProject&&root.audioProject.playing?root.audioProject.status:root.status)
    property var actions:[openAudioButton,addAudioButton,projectButton,expandButton,closeButton,floatButton]
    property real actionWidth:actions.reduce(function(sum,item){return sum+(item.visible?item.width+header.spacing:0)},0)
    Label {id:titleLabel;text:"原曲参考";height:28;verticalAlignment:Text.AlignVCenter;font.bold:true;color:theme.text}
-   Desk.DeskComboBox {objectName:"referenceTracks";width:Math.max(120,header.width-titleLabel.implicitWidth-header.spacing-header.actionWidth);model:root.tracks.map(function(t){return t.name});currentIndex:root.selectedTrack;onActivated:root.selectTrack(currentIndex)}
+   Desk.DeskComboBox {id:trackTitle;objectName:"referenceTracks";width:header.roomForStatus?Math.min(390,Math.round(header.width*.27)):Math.max(120,header.width-titleLabel.implicitWidth-header.spacing-header.actionWidth);model:root.tracks.map(function(t){return t.name});currentIndex:root.selectedTrack;onActivated:root.selectTrack(currentIndex)}
    Desk.DeskButton {id:openAudioButton;objectName:"referenceOpenAudio";iconName:"open";text:"打开";enabled:root.usable;onClicked:{root.addingAudio=false;audioDialog.open()}}
    Desk.DeskButton {id:addAudioButton;objectName:"referenceAddAudio";iconName:"add";text:"添加";visible:!root.compact;enabled:root.usable;onClicked:{root.addingAudio=true;audioDialog.open()}}
    Desk.DeskButton {id:projectButton;objectName:"referenceProjectMenuButton";iconName:"panel";text:"项目";visible:!root.compact;enabled:root.usable;onClicked:{var at=projectButton.mapToItem(root,0,projectButton.height);projectMenu.x=Math.max(0,Math.min(at.x,root.width-projectMenu.implicitWidth));projectMenu.y=Math.max(0,Math.min(at.y,root.height-projectMenu.implicitHeight));projectMenu.open()}}
    Desk.DeskButton {id:expandButton;text:"展开";visible:root.compact;onClicked:{root.setPanelFloating(true);root.resizePanel(840,650)}}
    Desk.DeskButton {id:closeButton;text:"×";visible:root.compact;implicitWidth:28;onClicked:root.hidePanel()}
+   Label {
+    visible:header.roomForStatus;height:28;verticalAlignment:Text.AlignVCenter
+    width:Math.max(0,header.width-titleLabel.implicitWidth-trackTitle.width-header.actionWidth-2*header.spacing-1)
+    color:theme.muted;leftPadding:10;text:header.statusText;elide:Text.ElideRight
+    ToolTip.visible:statusHover.containsMouse&&truncated;ToolTip.text:text
+    MouseArea {id:statusHover;anchors.fill:parent;acceptedButtons:Qt.NoButton;hoverEnabled:true}
+   }
    Desk.DeskButton {id:floatButton;text:typeof panelFloating==="boolean"&&panelFloating?"停靠":"悬浮";visible:!root.narrow;onClicked:{if(typeof root.setPanelFloating==="function")root.setPanelFloating(!root.panelFloating)}}
   }
   Flow {id:transport;Layout.fillWidth:true;Layout.preferredHeight:implicitHeight;spacing:5
@@ -718,29 +727,38 @@ MuseScore {
    Desk.DeskButton {objectName:"referenceLoop";iconName:"loop";text:"循环";visible:!root.compact;checkable:true;checked:root.looping;onClicked:{root.looping=checked;if(root.audioProject&&typeof root.audioProject.repeatSelection==="boolean")root.audioProject.repeatSelection=checked;root.applyLoop()}}
   }
   ColumnLayout {Layout.fillWidth:true;visible:!root.compact&&(root.tracks.length>0||root.deletedTracks.length>0);spacing:2
-   RowLayout {Layout.fillWidth:true;spacing:4;Layout.leftMargin:2;Layout.rightMargin:2+(trackScroll.visible?trackScroll.width:0)
-    Label {text:"音轨";Layout.fillWidth:true;color:theme.text}
-    Label {visible:root.tracks.length>0;text:"静音";Layout.preferredWidth:36;horizontalAlignment:Text.AlignHCenter;color:theme.muted}
-    Label {visible:root.tracks.length>0;text:"独听";Layout.preferredWidth:36;horizontalAlignment:Text.AlignHCenter;color:theme.muted}
-    Label {visible:root.tracks.length>0;text:"联合";Layout.preferredWidth:36;horizontalAlignment:Text.AlignHCenter;color:theme.muted}
-    Desk.DeskButton {objectName:"referenceRestoreTrack";iconName:"undo";text:"恢复删除";Layout.preferredWidth:implicitWidth;enabled:root.deletedTracks.length>0;onClicked:root.restoreDeletedTrack()}
+   RowLayout {Layout.fillWidth:true;visible:!theme.studio||root.deletedTracks.length>0||root.tracks.length>1;spacing:4;Layout.leftMargin:2;Layout.rightMargin:2+(trackScroll.visible?trackScroll.width:0)
+    Label {text:theme.studio?"音轨 · "+root.tracks.length:"音轨";Layout.fillWidth:true;color:theme.text}
+    Label {visible:!theme.studio&&root.tracks.length>0;text:"静音";Layout.preferredWidth:36;horizontalAlignment:Text.AlignHCenter;color:theme.muted}
+    Label {visible:!theme.studio&&root.tracks.length>0;text:"独听";Layout.preferredWidth:36;horizontalAlignment:Text.AlignHCenter;color:theme.muted}
+    Label {visible:!theme.studio&&root.tracks.length>0;text:"联合";Layout.preferredWidth:36;horizontalAlignment:Text.AlignHCenter;color:theme.muted}
+    Desk.DeskButton {objectName:"referenceRestoreTrack";iconName:"undo";text:"恢复删除";Layout.preferredWidth:implicitWidth;visible:!theme.studio||root.deletedTracks.length>0;enabled:root.deletedTracks.length>0;onClicked:root.restoreDeletedTrack()}
    }
    ListView {id:trackRows;objectName:"referenceTrackRows";Layout.fillWidth:true;Layout.preferredHeight:Math.min(3,root.tracks.length)*32;clip:true;model:root.tracks
     ScrollBar.vertical:ScrollBar{id:trackScroll;policy:trackRows.contentHeight>trackRows.height?ScrollBar.AlwaysOn:ScrollBar.AsNeeded}
-    delegate:Rectangle {objectName:"referenceTrackRow";property int trackIndex:index;width:trackRows.width-(trackScroll.visible?trackScroll.width:0);height:32;color:index===root.selectedTrack?theme.selected:theme.background
+    delegate:Rectangle {objectName:"referenceTrackRow";property int trackIndex:index;width:trackRows.width-(trackScroll.visible?trackScroll.width:0);height:32;radius:theme.studio?4:0;color:theme.studio?theme.field:(index===root.selectedTrack?theme.selected:theme.background)
+     Rectangle {visible:theme.studio&&index===root.selectedTrack;anchors.left:parent.left;width:3;height:parent.height;radius:1;color:theme.studio?theme.tokens.audio:theme.accent}
      RowLayout {anchors.fill:parent;anchors.margins:2;spacing:4
-      Desk.DeskButton {text:modelData.name;Layout.fillWidth:true;Layout.minimumWidth:50;checkable:true;checked:index===root.selectedTrack;onClicked:root.selectTrack(index)}
+      Desk.DeskButton {
+       id:trackSelect;text:modelData.name;Layout.fillWidth:true;Layout.minimumWidth:50;Layout.leftMargin:3
+       flat:theme.studio;checkable:!theme.studio;checked:!theme.studio&&index===root.selectedTrack
+       contentItem:Label {
+        text:trackSelect.text;elide:Text.ElideMiddle;verticalAlignment:Text.AlignVCenter
+        color:theme.studio&&index===root.selectedTrack?theme.tokens.audioText:theme.text
+       }
+       onClicked:root.selectTrack(index)
+      }
       Desk.DeskButton {objectName:"referenceLocateAudio"+index;visible:!!modelData.missing;iconName:"open";text:"找回文件";onClicked:{root.selectTrack(index);root.relocating=true;audioDialog.open()}}
-      Desk.DeskButton {objectName:"referenceTrackMute";iconName:"mute";text:"";Layout.preferredWidth:36;checkable:true;checked:!!modelData.mute;Accessible.name:"静音 "+modelData.name;ToolTip.visible:hovered;ToolTip.text:"静音这条音轨";onClicked:root.setTrackFlag(index,"mute",checked)}
-      Desk.DeskButton {objectName:"referenceTrackSolo";iconName:"solo";text:"";Layout.preferredWidth:36;checkable:true;checked:!!modelData.solo;Accessible.name:"联合播放时独听 "+modelData.name;ToolTip.visible:hovered;ToolTip.text:"联合播放时独听这条音轨";onClicked:root.setTrackFlag(index,"solo",checked)}
-      Desk.DeskButton {objectName:"referenceTrackParticipate";iconName:"link";text:"";Layout.preferredWidth:36;checkable:true;enabled:!root.audioProject||!root.audioProject.playing;checked:modelData.participate!==false;Accessible.name:"参加联合播放 "+modelData.name;ToolTip.visible:hovered;ToolTip.text:"让这条音轨参加一起播放";onClicked:root.setTrackFlag(index,"participate",checked)}
-      Desk.DeskButton {objectName:"referenceTrackDelete";iconName:"delete";text:"删除";Layout.preferredWidth:70;Accessible.name:"删除音轨 "+modelData.name;onClicked:root.removeTrack(index)}
+      Desk.DeskButton {objectName:"referenceTrackMute";iconName:"mute";text:theme.studio?"M":"";display:theme.studio?AbstractButton.TextOnly:AbstractButton.IconOnly;flat:theme.studio;Layout.preferredWidth:36;checkable:true;checked:!!modelData.mute;Accessible.name:"静音 "+modelData.name;ToolTip.visible:hovered;ToolTip.text:"静音这条音轨";onClicked:root.setTrackFlag(index,"mute",checked)}
+      Desk.DeskButton {objectName:"referenceTrackSolo";iconName:"solo";text:theme.studio?"S":"";display:theme.studio?AbstractButton.TextOnly:AbstractButton.IconOnly;flat:theme.studio;Layout.preferredWidth:36;checkable:true;checked:!!modelData.solo;Accessible.name:"联合播放时独听 "+modelData.name;ToolTip.visible:hovered;ToolTip.text:"联合播放时独听这条音轨";onClicked:root.setTrackFlag(index,"solo",checked)}
+      Desk.DeskButton {objectName:"referenceTrackParticipate";iconName:"link";text:theme.studio?"联合":"";display:theme.studio?AbstractButton.TextOnly:AbstractButton.IconOnly;flat:theme.studio;Layout.preferredWidth:48;checkable:true;enabled:!root.audioProject||!root.audioProject.playing;checked:modelData.participate!==false;Accessible.name:"参加联合播放 "+modelData.name;ToolTip.visible:hovered;ToolTip.text:"让这条音轨参加一起播放";onClicked:root.setTrackFlag(index,"participate",checked)}
+      Desk.DeskButton {objectName:"referenceTrackDelete";iconName:"delete";text:"删除";flat:theme.studio;Layout.preferredWidth:70;Accessible.name:"删除音轨 "+modelData.name;onClicked:root.removeTrack(index)}
      }
     }
    }
   }
-  RowLayout {Layout.fillWidth:true;Layout.preferredHeight:28;visible:!root.compact
-   Label {Layout.fillWidth:true;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;text:root.transportHint||(root.readingAudioCount>0?"正在读取 "+root.readingAudioCount+" 条音频…":root.audioProject&&root.audioProject.playing?root.audioProject.status:root.status);color:theme.muted;font.pixelSize:11}
+  RowLayout {Layout.fillWidth:true;Layout.preferredHeight:28;visible:!root.compact&&(!header.roomForStatus||root.readingAudioCount>0)
+   Label {Layout.fillWidth:true;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;text:header.statusText;color:theme.muted;font.pixelSize:11}
    Desk.DeskButton {objectName:"referenceCancelAudioRead";visible:root.readingAudioCount>0;iconName:"stop";text:"取消读取";onClicked:root.cancelAudioReads()}
   }
    Column {Layout.fillWidth:true;visible:!root.compact;spacing:6
@@ -750,14 +768,16 @@ MuseScore {
      Label {text:root.tracks.filter(function(t){return t.participate!==false&&!t.mute}).length+" 条音轨";color:theme.muted}
     }
   Item {
-   id:waveHost;objectName:"referenceWaveform";clip:true;width:parent.width;height:Math.max(90,Math.min(360,root.height-420));visible:!root.compact
+   id:waveHost;objectName:"referenceWaveform";clip:true;width:parent.width;height:Math.max(90,Math.min(440,root.height-(header.roomForStatus?300:theme.studio?338:420)));visible:!root.compact
    Rectangle {anchors.fill:parent;color:theme.field;border.color:theme.line}
    Rectangle {x:(root.a-root.viewStart)/(root.viewEnd-root.viewStart||1)*parent.width;width:(root.b-root.a)/(root.viewEnd-root.viewStart||1)*parent.width;height:parent.height;color:theme.selected;opacity:root.onlyRange||root.playingAssociation?1:.3;visible:root.b>root.a&&root.media&&root.media.duration>0;clip:true}
    Canvas {
     id:wave;anchors.fill:parent;clip:true
+    property bool studioWave:theme.studio
+    onStudioWaveChanged:requestPaint()
     onWidthChanged:requestPaint();onHeightChanged:requestPaint()
     onPaint:{
-     var c=getContext("2d");c.clearRect(0,0,width,height);c.strokeStyle=theme.muted;c.lineWidth=1;c.beginPath();
+     var c=getContext("2d");c.clearRect(0,0,width,height);c.strokeStyle=theme.studio?theme.tokens.audio:theme.muted;c.lineWidth=1;c.beginPath();
      if(!root.usable || !root.media.waveform.length)return;
      var detail=root.viewportPeaks.length && root.peaksFrom===root.viewStart && root.peaksUntil===root.viewEnd;var data=detail?root.viewportPeaks:root.media.waveform,duration=detail?root.viewEnd-root.viewStart:root.media.duration;
      for(var x=0;x<width;++x){var index=Math.floor((detail?(root.viewEnd-root.viewStart)*x/width:root.viewStart+(root.viewEnd-root.viewStart)*x/width)/duration*data.length);var level=data[Math.max(0,Math.min(data.length-1,index))]||0;var h=Math.max(1,Math.min(1,level)*height*.46);c.moveTo(x,height/2-h);c.lineTo(x,height/2+h);}c.stroke();
@@ -800,31 +820,104 @@ MuseScore {
         position:root.usable&&root.media.duration>0?root.viewStart/root.media.duration:0
         onPositionChanged:if(pressed&&root.usable){var span=root.viewEnd-root.viewStart;root.viewStart=Math.max(0,Math.min(root.media.duration-span,position*root.media.duration));root.viewEnd=root.viewStart+span;root.refreshWaveform()}
     }
-    Flow {width:parent.width;spacing:5
-        Desk.DeskButton {objectName:"referencePositionTool";iconName:"select";text:"定位";checkable:true;checked:!root.handTool&&!root.selectingRange;onClicked:{root.handTool=false;root.selectingRange=false}}
-        Desk.DeskButton {objectName:"referenceRangeTool";iconName:"range";text:"选段";checkable:true;checked:!root.handTool&&root.selectingRange;onClicked:{root.handTool=false;root.selectingRange=true}}
-        Desk.DeskButton {iconName:"hand";text:"手形平移";checkable:true;checked:root.handTool;onClicked:root.handTool=true;ToolTip.visible:hovered;ToolTip.text:"拖动波形平移时间轴；鼠标中键也可以平移"}
+    Flow {
+     id:waveTools
+     width:parent.width
+     spacing:5
+     Rectangle {
+      width:gestures.implicitWidth+4;height:30;radius:5
+      color:theme.studio?theme.tokens.well:theme.background
+      Row {id:gestures;x:2;y:2;spacing:2
+       Desk.DeskButton {flat:true;objectName:"referencePositionTool";iconName:"select";text:"定位";checkable:true;checked:!root.handTool&&!root.selectingRange;onClicked:{root.handTool=false;root.selectingRange=false}}
+       Desk.DeskButton {flat:true;objectName:"referenceRangeTool";iconName:"range";text:"选段";checkable:true;checked:!root.handTool&&root.selectingRange;onClicked:{root.handTool=false;root.selectingRange=true}}
+       Desk.DeskButton {flat:true;iconName:"hand";text:"平移";checkable:true;checked:root.handTool;onClicked:root.handTool=true;ToolTip.visible:hovered;ToolTip.text:"拖动波形平移时间轴；鼠标中键也可以平移"}
+      }
+     }
+     Row {spacing:4
+      Common.DragNumber {hintHost:root;objectName:"referenceSliceStart";width:126;value:root.a;minimum:0;maximum:Math.max(0,root.b-1);sensitivity:10;caption:"开始 ";formatter:root.time;parser:root.readTime;onEditingStarted:root.beginSlice();onEdited:root.a=value;onEditingFinished:root.finishSlice()}
+      Desk.DeskButton {iconName:"loop-in";text:"设为起点";ToolTip.visible:hovered;ToolTip.text:"用当前播放位置设置选段起点";onClicked:{root.beginSlice();root.a=Math.min(root.b-1,root.shownPosition);root.finishSlice()}}
+     }
+     Row {spacing:4
+      Common.DragNumber {hintHost:root;objectName:"referenceSliceEnd";width:126;value:root.b;minimum:root.a+1;maximum:root.usable?root.media.duration:1;sensitivity:10;caption:"结束 ";formatter:root.time;parser:root.readTime;onEditingStarted:root.beginSlice();onEdited:root.b=value;onEditingFinished:root.finishSlice()}
+      Desk.DeskButton {iconName:"loop-out";text:"设为终点";ToolTip.visible:hovered;ToolTip.text:"用当前播放位置设置选段终点";onClicked:{root.beginSlice();root.b=Math.max(root.a+1,root.shownPosition);root.finishSlice()}}
+     }
+     Row {spacing:3
+        Desk.DeskButton {iconName:"fit";text:"片段视图";onClicked:root.fitSlice()}
+        Desk.DeskButton {iconName:"fit";text:"全曲视图";enabled:root.usable;onClicked:{root.viewStart=0;root.viewEnd=root.media.duration;root.viewportPeaks=[];wave.requestPaint()}}
+     }
+     Desk.DeskButton {
+      id:moreOptions;objectName:"referenceMore";visible:theme.studio
+      text:"更多设置 ▾";checkable:false
+      onClicked:optionsPopup.open()
+     }
+     Row {
+      id:seekControls
+      parent:!theme.studio||waveTools.width>=1140?waveTools:seekSlot
+      spacing:3
+        Desk.DeskButton {objectName:"referenceSeekBack";text:"−5秒";enabled:root.usable;onClicked:root.seekAudio(Math.max(0,root.shownPosition-5000))}
+        Desk.DeskButton {objectName:"referenceReturnToSlice";text:"回到段首";enabled:root.usable;onClicked:root.seekAudio(root.a)}
+        Desk.DeskButton {objectName:"referenceSeekForward";text:"+5秒";enabled:root.usable;onClicked:root.seekAudio(Math.min(root.media.duration,root.shownPosition+5000))}
+     }
+    }
+    Column {
+     id:inlineOptions
+     width:parent.width;spacing:5
+     visible:!theme.studio
+    }
+    Popup {
+     id:optionsPopup;objectName:"referenceSettings"
+     parent:root;focus:true;padding:12
+     width:Math.max(1,Math.min(362,root.width-12))
+     closePolicy:Popup.CloseOnEscape | Popup.CloseOnPressOutside
+     onOpened:{
+      // This panel is embedded in a native child window. Give its popup
+      // keyboard focus only on the explicit click that opens the menu.
+      if(root.Window.window)root.Window.window.requestActivate()
+      optionScroller.forceActiveFocus()
+     }
+     property point beside
+     x:Math.max(6,Math.min(root.width-width-6,beside.x-width))
+     y:Math.max(6,Math.min(root.height-height-6,beside.y-height-4))
+     height:Math.max(1,Math.min(options.implicitHeight+padding*2,root.height-12))
+     onAboutToShow:{
+      beside=moreOptions.mapToItem(root,moreOptions.width,0)
+     }
+     background:Rectangle {radius:6;color:theme.section;border.color:theme.line}
+     contentItem:Flickable {
+      id:optionScroller;clip:true
+      contentHeight:options.implicitHeight;contentWidth:width
+      focus:true
+      Keys.onShortcutOverride:if(event.key===Qt.Key_Escape)event.accepted=true
+      Keys.onEscapePressed:optionsPopup.close()
+      boundsBehavior:Flickable.StopAtBounds
+      ScrollBar.vertical:ScrollBar {policy:optionScroller.contentHeight>optionScroller.height?ScrollBar.AlwaysOn:ScrollBar.AlwaysOff}
+     }
+    }
+    Column {
+     id:options
+     parent:theme.studio?optionScroller.contentItem:inlineOptions
+     visible:!theme.studio||optionsPopup.visible
+     width:Math.max(0,parent.width-(theme.studio?12:0));spacing:5
+     RowLayout {
+      visible:theme.studio;width:parent.width
+      Label {text:"播放和定位";Layout.fillWidth:true;font.bold:true;color:theme.text}
+      Desk.DeskButton {flat:true;iconName:"close";implicitWidth:26;Accessible.name:"关闭更多设置";onClicked:optionsPopup.close()}
+     }
+     Item {id:seekSlot;visible:seekControls.parent===seekSlot;width:parent.width;height:seekControls.implicitHeight}
+     Flow {width:parent.width;spacing:6
+        Desk.DeskSwitch {objectName:"referenceAudioStopsScoreControl";text:"播原曲时停乐谱";checked:root.audioProject?root.audioProject.audioStopsScore:false;onClicked:if(root.audioProject)root.audioProject.audioStopsScore=checked}
+        Desk.DeskSwitch {objectName:"referenceScoreStopsAudioControl";text:"播乐谱时停原曲";checked:root.audioProject?root.audioProject.scoreStopsAudio:false;onClicked:if(root.audioProject)root.audioProject.scoreStopsAudio=checked}
+        Desk.DeskSwitch {text:"联动编辑器定位";checked:root.linkEditor;onClicked:{root.linkEditor=checked;root.linkFromScore()}}
+        Desk.DeskButton {text:"边界淡入淡出";checkable:true;checked:root.fade;onClicked:{root.fade=checked;root.applyLoop()}}
+        Desk.DeskButton {text:"书签";enabled:root.usable;onClicked:{var list=Project.copy(root.bookmarks);list.push({ms:root.shownPosition,name:root.time(root.shownPosition)});root.bookmarks=list}}
+     }
+     Rectangle {visible:theme.studio;width:parent.width;height:1;color:theme.line}
+     Label {visible:theme.studio;text:"谱面关联";font.bold:true;color:theme.text}
+     Flow {width:parent.width;spacing:6
         Desk.DeskSwitch {objectName:"referenceScoreControls";text:"谱面播放按钮";checked:root.audioProject&&root.audioProject.scoreControls;onClicked:if(root.audioProject)root.audioProject.scoreControls=checked}
         Desk.DeskComboBox {objectName:"referenceScoreRangeDisplay";width:140;model:["范围：悬停时显示","范围：始终显示","范围：播放时显示"];currentIndex:root.audioProject?({hover:0,always:1,playing:2}[root.audioProject.scoreRangeDisplay]||0):0;onActivated:if(root.audioProject)root.audioProject.scoreRangeDisplay=["hover","always","playing"][currentIndex]}
         Desk.DeskButton {objectName:"referenceRestoreScoreControls";iconName:"reset";text:"恢复谱面按钮";enabled:root.observer&&!root.observer.playing;onClicked:{var result=root.observer.setWorkflowData("referenceControls",{schema:1});root.status=result.error||"谱面按钮已恢复显示和自动位置；Ctrl+Z可撤销。"}}
-        Desk.DeskSwitch {text:"联动编辑器定位";font.pixelSize:11;checked:root.linkEditor;onClicked:{root.linkEditor=checked;root.linkFromScore()}}
-    }
-    Flow {width:parent.width;spacing:5
-     Desk.DeskButton {objectName:"referenceReturnToSlice";text:"回到段首";enabled:root.usable;onClicked:root.seekAudio(root.a)}
-     Desk.DeskButton {objectName:"referenceSeekBack";text:"−5秒";enabled:root.usable;onClicked:root.seekAudio(Math.max(0,root.shownPosition-5000))}
-     Desk.DeskButton {objectName:"referenceSeekForward";text:"+5秒";enabled:root.usable;onClicked:root.seekAudio(Math.min(root.media.duration,root.shownPosition+5000))}
-     Desk.DeskSwitch {objectName:"referenceAudioStopsScoreControl";text:"播原曲时停乐谱";checked:root.audioProject?root.audioProject.audioStopsScore:false;onClicked:if(root.audioProject)root.audioProject.audioStopsScore=checked}
-     Desk.DeskSwitch {objectName:"referenceScoreStopsAudioControl";text:"播乐谱时停原曲";checked:root.audioProject?root.audioProject.scoreStopsAudio:false;onClicked:if(root.audioProject)root.audioProject.scoreStopsAudio=checked}
-    }
-    Flow {width:parent.width;spacing:5
-     Common.DragNumber {hintHost:root;objectName:"referenceSliceStart";width:126;value:root.a;minimum:0;maximum:Math.max(0,root.b-1);sensitivity:10;caption:"开始 ";formatter:root.time;parser:root.readTime;onEditingStarted:root.beginSlice();onEdited:root.a=value;onEditingFinished:root.finishSlice()}
-     Common.DragNumber {hintHost:root;objectName:"referenceSliceEnd";width:126;value:root.b;minimum:root.a+1;maximum:root.usable?root.media.duration:1;sensitivity:10;caption:"结束 ";formatter:root.time;parser:root.readTime;onEditingStarted:root.beginSlice();onEdited:root.b=value;onEditingFinished:root.finishSlice()}
-     Desk.DeskButton {iconName:"fit";text:"片段视图";onClicked:root.fitSlice()}
-     Desk.DeskButton {iconName:"fit";text:"全曲视图";enabled:root.usable;onClicked:{root.viewStart=0;root.viewEnd=root.media.duration;root.viewportPeaks=[];wave.requestPaint()}}
-     Desk.DeskButton {iconName:"loop-in";text:"播放头设为开始";onClicked:{root.beginSlice();root.a=Math.min(root.b-1,root.shownPosition);root.finishSlice()}}
-     Desk.DeskButton {iconName:"loop-out";text:"播放头设为结束";onClicked:{root.beginSlice();root.b=Math.max(root.a+1,root.shownPosition);root.finishSlice()}}
-     Desk.DeskButton {text:"书签";enabled:root.usable;onClicked:{var list=Project.copy(root.bookmarks);list.push({ms:root.shownPosition,name:root.time(root.shownPosition)});root.bookmarks=list}}
-     Desk.DeskButton {text:"边界淡入淡出";checkable:true;checked:root.fade;onClicked:{root.fade=checked;root.applyLoop()}}
+     }
     }
     Flow {width:parent.width;spacing:5
      Desk.DeskButton {text:"重新定位音频";visible:root.selectedTrack>=0&&!!root.tracks[root.selectedTrack]&&root.tracks[root.selectedTrack].missing===true;onClicked:{root.relocating=true;audioDialog.open()}}

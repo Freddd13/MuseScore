@@ -7,7 +7,10 @@ Controls.Button {
     readonly property bool unavailable: theme.studio && !control.enabled
     readonly property bool mute: control.iconName === "mute" || control.iconName === "record"
     readonly property bool solo: control.iconName === "solo"
-    readonly property color labelColor: unavailable ? theme.disabled : checked ? theme.accentText : theme.text
+    readonly property color labelColor: unavailable ? theme.disabled
+                                     : theme.studio && mute && checked ? "#FFAAAA"
+                                     : theme.studio && solo && checked ? theme.tokens.solo
+                                     : checked ? theme.accentText : theme.text
     readonly property color glyphColor: unavailable ? theme.disabled
                                       : theme.studio && mute && (checked || iconName === "record") ? theme.tokens.record
                                       : theme.studio && solo && checked ? theme.tokens.solo
@@ -20,6 +23,9 @@ Controls.Button {
     font.pixelSize:theme.studio ? 12 : 11
     opacity:enabled || theme.studio ? 1 : 0.45
     palette.buttonText:labelColor
+    palette.windowText:labelColor
+    palette.text:labelColor
+    palette.highlightedText:labelColor
     icon.width:16
     icon.height:16
     icon.color:glyphColor

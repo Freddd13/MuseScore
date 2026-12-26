@@ -161,6 +161,7 @@ class SpectrumPane : public QWidget {
     bool eventFilter(QObject *, QEvent *) override;
     void updateActions();
     int inputPitch(const QVariantMap &) const;
+    void updateStudioStrip();
     void requestVisible();
     void ensureSessions();
     void saveMarks();

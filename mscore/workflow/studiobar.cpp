@@ -223,7 +223,7 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
     transport->setObjectName("studioTransport");
     auto bottom = new QHBoxLayout(transport);
     bottom->setSpacing(4);
-    bottom->setContentsMargins(12,4,8,4);
+    bottom->setContentsMargins(12,1,8,1);
     play = item(bottom,"play",tr("播放或停止当前材料"),"play");
     play->setCheckable(true);
     connect(play,&QToolButton::clicked,this,&StudioBar::toggle);
@@ -236,9 +236,15 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
     pass->setAlignment(Qt::AlignCenter);
     pass->setMinimumWidth(78);
     bottom->addWidget(pass);
+    auto target = new QWidget;
+    target->setObjectName("studioListening");
+    auto choicesRow = new QHBoxLayout(target);
+    choicesRow->setContentsMargins(2,2,2,2);
+    choicesRow->setSpacing(1);
+    bottom->addWidget(target);
     for (int source : {1,0,2}) {
         auto label = source == 0 ? tr("原曲") : (source == 1 ? tr("乐谱") : tr("一起播放"));
-        auto button = item(bottom,"listen-"+QString::number(source),label);
+        auto button = item(choicesRow,"listen-"+QString::number(source),label);
         button->setCheckable(true);
         connect(button,&QToolButton::clicked,this,[this,source]{choose(source,false);});
         sources.append(button);
@@ -251,6 +257,8 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
     bottom->addStretch();
     if (auto action=main->findChild<QAction*>("kumo-score-video"))
         video = item(bottom,"video",tr("动态乐谱视频"),"post",action);
+    if (auto output = getAction("file-export"))
+        exportScore = item(bottom, "export", tr("导出 PDF / MIDI / 音频"), {}, output);
     if (auto action=main->findChild<QAction*>("performance-editor"))
         editor = item(bottom,"editor",tr("演奏编辑"),"daw",action);
     compare = item(bottom,"comparison",tr("显示乐谱对照"),{},comparison);
@@ -266,17 +274,21 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
     setStyleSheet(R"(
         QToolBar#kumoStudioBar {background:#1C2027; padding:0; border:0;}
         #studioStrip {background:#1C2027;}
-        #studioTransport {background:#1C2027; border-top:1px solid #2F3642;}
+        #studioTransport {background:#1C2027;}
+        #studioListening {background:#151920; border-radius:5px;}
+        #studioStrip #studioListening QToolButton {height:26px; padding:0 10px;}
+        #studioStrip #studioListening QToolButton:checked {background:#2B4460;color:#A6D4FF;}
+        #studioStrip QToolButton#studio-video:enabled {background:#253A50;color:#A6D4FF;}
         #studioStrip QLabel, #studioStrip QToolButton {font:12px "Microsoft YaHei UI"; color:#E6ECF5;}
         #studioStrip QLabel#studioLogo {font: bold 18px "Segoe UI"; color:#f0f5fb;}
         #studioStrip QLabel#studioTitle {font-weight:600; color:#97A3B6;}
         #studioStrip QLabel#studioClock {font: bold 14px "Consolas"; color:#E6ECF5; padding:4px 7px; background:#14171C; border-radius:4px;}
         #studioStrip QToolButton {border:none; border-radius:4px; padding:0 9px; height:28px; background:transparent;}
-        #studioStrip QToolButton[station="true"] {border-radius:0; height:40px; padding:0 12px; border-bottom:2px solid transparent;}
+        #studioStrip QToolButton[station="true"] {border-radius:0; height:35px; padding:0 12px; border-bottom:2px solid transparent;}
         #studioStrip QToolButton:enabled:hover {background:#2D3440; color:#ffffff;}
         #studioStrip QToolButton:checked {background:#253A50; color:#A6D4FF;}
         #studioStrip QToolButton[station="true"]:checked {background:#253A50;color:#A6D4FF;border-bottom-color:#4EA1F3;}
-        #studioStrip QToolButton#studio-listen-0:checked {background:#1B3B34;color:#89E8C8;}
+        #studioStrip #studioListening QToolButton#studio-listen-0:checked {background:#1B3B34;color:#89E8C8;}
         #studioStrip QToolButton#studio-play {background:#253A50;}
         #studioStrip QToolButton#studio-play:checked {background:#104c7a;}
         #studioStrip QToolButton:disabled {color:#545E6E;}
@@ -296,6 +308,7 @@ void StudioBar::hideEvent(QHideEvent* e) {
 void StudioBar::setWorkspace(const QString& mode) {
     if (editor) editor->setVisible(mode=="arrange");
     if (video) video->setVisible(mode=="post");
+    if (exportScore) exportScore->setVisible(mode=="post");
     compare->setVisible(mode=="daw" || mode=="transcribe");
     selectTarget(mode=="transcribe" ? 0 : 1);
     refresh();
@@ -430,7 +443,7 @@ void StudioBar::toggle() {
         }
         if (selected==0 && main->property("kumoWorkspaceView").toString()=="transcribe") {
             auto source=main->findChild<QToolButton*>("transcriptionPlay");
-            if (source && source->isEnabled() && source->isVisible()) {source->click();refresh();return;}
+            if (source && source->isEnabled() && source->parentWidget()->isVisible()) {source->click();refresh();return;}
         }
         root->setProperty("transportTarget",selected);
         QMetaObject::invokeMethod(root,"toggleReferencePlayback");

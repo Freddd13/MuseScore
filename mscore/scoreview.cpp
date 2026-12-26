@@ -1150,13 +1150,22 @@ void ScoreView::paintEvent(QPaintEvent* ev)
 //   drawBackground
 //---------------------------------------------------------
 
+static QColor studioPaper()
+      {
+      return qApp->property("kumoStudioTheme").toBool()
+             ? qApp->property("kumoStudioPaper").value<QColor>() : QColor();
+      }
+
 void ScoreView::drawBackground(QPainter* p, const QRectF& r) const
       {
       if (score()->printing()) {
             p->fillRect(r, Qt::white);
             return;
             }
-      if (_fgPixmap == 0 || _fgPixmap->isNull())
+      const auto paper = studioPaper();
+      if (paper.isValid())
+            p->fillRect(r, paper);
+      else if (_fgPixmap == 0 || _fgPixmap->isNull())
             p->fillRect(r, _fgColor);
       else {
             p->drawTiledPixmap(r, *_fgPixmap, r.topLeft()
@@ -1170,10 +1179,10 @@ void ScoreView::drawBackground(QPainter* p, const QRectF& r) const
 
 void ScoreView::paintPageBorder(QPainter& p, Page* page)
       {
-      //add a black border to pages
+      const bool studio = !_score->printing() && qApp->property("kumoStudioTheme").toBool();
       QRectF r(page->canvasBoundingRect());
       p.setBrush(Qt::NoBrush);
-      p.setPen(QPen(QColor(0,0,0,102), 1));
+      p.setPen(studio ? QPen(QColor("#323844"), 0) : QPen(QColor(0,0,0,102), 1));
       p.drawRect(r);
 
       if (_score->showPageborders()) {
@@ -1305,7 +1314,11 @@ void ScoreView::drawElements(QPainter& painter, QList<Element*>& el, Element* ed
 void ScoreView::paint(const QRect& r, QPainter& p)
       {
       p.save();
-      if (_fgPixmap == 0 || _fgPixmap->isNull())
+      const bool studio = !_score->printing() && qApp->property("kumoStudioTheme").toBool();
+      const auto paper = studio ? studioPaper() : QColor();
+      if (paper.isValid())
+            p.fillRect(r, paper);
+      else if (_fgPixmap == 0 || _fgPixmap->isNull())
             p.fillRect(r, _fgColor);
       else {
             p.drawTiledPixmap(r, *_fgPixmap, r.topLeft()
@@ -1368,6 +1381,7 @@ void ScoreView::paint(const QRect& r, QPainter& p)
       // ------------
 
       QRegion r1(r);
+      QVector<QRect> paperBounds;
       if ((_score->layoutMode() == LayoutMode::LINE) || (_score->layoutMode() == LayoutMode::SYSTEM)) {
             if (_score->pages().size() > 0) {
 
@@ -1492,7 +1506,10 @@ void ScoreView::paint(const QRect& r, QPainter& p)
                         }
 
                   p.translate(-pos);
-                  r1 -= _matrix.mapRect(pr).toAlignedRect();
+                  const auto paperRect = _matrix.mapRect(pr).toAlignedRect();
+                  r1 -= paperRect;
+                  if (studio)
+                        paperBounds.append(paperRect);
                   }
             }
       if (!score()->printing() && !fotoMode()) {
@@ -1648,6 +1665,10 @@ void ScoreView::paint(const QRect& r, QPainter& p)
                   p.fillRect(r, qApp->property("kumoStudioTheme").toBool() ? QColor("#181b21") : _bgColor);
             else
                   p.drawTiledPixmap(r, *_bgPixmap, r.topLeft() - QPoint(_matrix.m31(), _matrix.m32()));
+            for (const auto& bounds : paperBounds) {
+                  for (int i = 1; i <= 3; ++i)
+                        p.fillRect(bounds.translated(i, i), QColor(0, 0, 0, 22));
+                  }
             }
       p.restore();
       }

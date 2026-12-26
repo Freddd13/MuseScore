@@ -91,7 +91,11 @@ class EditorAreas : public QObject {
     if (!layout) return;
     // The scroll area's sizeHint is cached even when its flow layout loses
     // two rows. Use the current content and the actual viewport width.
-    const int rows=layout->heightForWidth(qMax(1,controlStrip->width()-4));
+    auto detail = controlContent->findChild<QWidget*>("performanceDetailTools");
+    auto top = layout->itemAt(0) ? layout->itemAt(0)->layout() : nullptr;
+    const int width = qMax(1, controlStrip->width() - 4);
+    const int rows = top && detail && detail->isHidden() ? top->heightForWidth(width)
+                                                         : layout->heightForWidth(width);
     const int limit=workspace().startsWith("studio/") && rows>0 ? qBound(30,rows+4,120) : 120;
     if (controlStrip->maximumHeight()!=limit) controlStrip->setMaximumHeight(limit);
   }
@@ -173,21 +177,46 @@ class EditorAreas : public QObject {
     area.right->setEnabled(!outside || area.dock->isFloating());
   }
   void showTools(bool expanded) {
-    for (const char* name : {"performanceKeyboardMode","performanceVelocityArrangement",
+    for (const char* name : {"performanceTrackFilter","performanceKeyboardMode","performanceVelocityArrangement",
                              "performanceGroupVelocity","performanceDragSensitivity",
                              "performanceDetailTools"}) {
-      if (auto control=editor->findChild<QWidget*>(name)) control->setVisible(expanded);
+      auto control=editor->findChild<QWidget*>(name);
+      if (!control) continue;
+      const auto parameter=editor->findChild<QComboBox*>("performanceParameter");
+      const bool velocityOnly=control->objectName()=="performanceVelocityArrangement" ||
+                              control->objectName()=="performanceGroupVelocity";
+      control->setVisible(expanded && (!velocityOnly || !parameter || !parameter->currentIndex()));
     }
   }
   void arrangeTools(QWidget* header, int page) {
-    const bool compact = workspace().startsWith("studio/") && page==0;
+    const bool studio = workspace().startsWith("studio/");
+    const bool compact = studio && page == 0;
+    if (auto tool = editor->findChild<QComboBox*>("performanceTool")) {
+      tool->setProperty("studioSegmented", compact);
+      tool->setVisible(!compact && tool->isEnabled());
+    }
+    if (auto play = editor->findChild<QToolButton*>("performancePlay"))
+      play->setVisible(!studio || editor->window() != mscore);
+    if (auto modes = editor->findChild<QWidget*>("performanceDrawModes")) {
+      const QString style = compact ? QStringLiteral(
+        "#performanceDrawModes {background:#151920;border-radius:5px;}"
+        "#performanceDrawModes QToolButton {padding:0 6px;border:none;background:transparent;}"
+        "#performanceDrawModes QToolButton:hover {background:#2D3440;}"
+        "#performanceDrawModes QToolButton:checked {background:#2B4460;color:#A6D4FF;}") : QString();
+      if (modes->styleSheet() != style) {
+        modes->setAttribute(Qt::WA_StyledBackground,compact);
+        modes->setStyleSheet(style);
+        const int margin = compact ? 2 : 0;
+        modes->layout()->setContentsMargins(margin,margin,margin,margin);
+      }
+    }
     auto toggle = header->findChild<QToolButton*>("studioMoreTools");
     if (!toggle && !compact) return;
     if (!toggle) {
       toggle = new QToolButton(header);
       toggle->setObjectName("studioMoreTools");
       toggle->setText(tr("更多编辑工具"));
-      toggle->setToolTip(tr("展开力度写入、显示、分区、拖动灵敏度和跟随设置"));
+      toggle->setToolTip(tr("展开谱表／声部筛选、力度写入、显示、分区、拖动灵敏度和跟随设置"));
       toggle->setCheckable(true);
       auto layout=static_cast<QHBoxLayout*>(header->layout());
       layout->insertWidget(layout->count()-1,toggle);
@@ -679,8 +708,11 @@ public:
   bool eventFilter(QObject *watched, QEvent *event) override {
     if (watched==controlContent.data() && (event->type()==QEvent::LayoutRequest || event->type()==QEvent::Resize))
       fitControls();
-    if (watched == editor && (event->type() == QEvent::Show || event->type() == QEvent::Resize))
+    if (watched == editor && (event->type() == QEvent::Show || event->type() == QEvent::Resize)) {
       queueFit();
+      if (auto play = editor->findChild<QToolButton*>("performancePlay"))
+        play->setVisible(!workspace().startsWith("studio/") || editor->window() != mscore);
+    }
     if (watched == mscore && event->type() == QEvent::DynamicPropertyChange &&
         static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName() ==
             "kumoEditorLayout") {

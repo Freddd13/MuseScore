@@ -97,21 +97,30 @@ void PerformanceEditor::setupUsabilityControls()
       auto together=new QComboBox(this);together->setObjectName("performanceGroupVelocity");together->addItems({tr("一起增减百分比"),tr("相同MIDI差值")});_groupRelative=settings.value("performanceEditor/groupRelative",true).toBool();together->setCurrentIndex(_groupRelative?0:1);
       together->setToolTip(tr("百分比方式分别按各音的力度参考线换算；例如80和40同时增加10%，得到88和44。"));
       connect(together,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int i){finishWheel();cancelGesture();_groupRelative=i==0;DocumentSettings().setValue("performanceEditor/groupRelative",_groupRelative);});add(together);
-      connect(_parameter,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[actual,arrangement,together](int i){actual->setVisible(i==0);arrangement->setVisible(i==0);together->setVisible(i==0);});
+      connect(_parameter,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[actual,arrangement,together,filters](int i){
+            actual->setVisible(i==0);
+            const bool details=i==0 && !filters->isHidden();
+            arrangement->setVisible(details);
+            together->setVisible(details);
+            });
       auto sensitivity=new QComboBox(this);sensitivity->setObjectName("performanceDragSensitivity");
       const QList<double> factors{.25,.5,1,2,4};for(double factor:factors)sensitivity->addItem(tr("拖动 %1 倍").arg(factor),factor);
       sensitivity->setCurrentIndex(qMax(0,sensitivity->findData(_dragSensitivity)));
       sensitivity->setToolTip(tr("只改变鼠标上下拖动调整力度的速度；不改变滚轮步长或显示缩放。"));
       connect(sensitivity,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this,sensitivity](int i){finishWheel();cancelGesture();_dragSensitivity=sensitivity->itemData(i).toDouble();DocumentSettings().setValue("performanceEditor/dragSensitivity",_dragSensitivity);});add(sensitivity);
-      auto tools=new QWidget(this);auto bar=new QGridLayout(tools);bar->setContentsMargins(0,0,0,0);bar->setSpacing(1);
+      auto tools=new QWidget(this);tools->setObjectName("performanceDrawModes");auto bar=new QGridLayout(tools);bar->setContentsMargins(0,0,0,0);bar->setSpacing(1);
       const QStringList labels{tr("选择"),tr("铅笔"),tr("直线")};
       for(int i=0;i<3;++i){auto button=new QToolButton(tools);button->setText(labels[i]);
             setComponentToolIcon(button,QStringList{"select","pencil","line"}[i]);
-            button->setCheckable(true);button->setChecked(i==_tool->currentIndex());button->setObjectName(QString("performanceDrawTool%1").arg(i));
+            button->setCheckable(true);button->setAutoExclusive(true);button->setChecked(i==_tool->currentIndex());button->setObjectName(QString("performanceDrawTool%1").arg(i));
             button->setToolTip(i==0?tr("拖动已选音；速度模式下点按添加速度节点。"):(i==1?tr("拖过一段力度柱进行绘制；有选音时只改选音，没有选音时只改筛选允许的音。松开后可一次撤销。速度模式绘制速度。") : tr("从起点到终点画一条直线，调整经过的力度或速度。")));
             connect(button,&QToolButton::clicked,this,[this,i]{_tool->setCurrentIndex(i);});
             connect(_tool,QOverload<int>::of(&QComboBox::currentIndexChanged),button,[button,i](int index){button->setChecked(index==i);});
-            connect(_parameter,QOverload<int>::of(&QComboBox::currentIndexChanged),button,[button](int index){button->setEnabled(index!=2);});bar->addWidget(button,0,i);}
+            connect(_parameter,QOverload<int>::of(&QComboBox::currentIndexChanged),button,[button,i](int index){
+                  button->setEnabled(index!=2);
+                  button->setChecked(i==0);
+                  if (i==0) button->setText(index==1 ? tr("节点") : tr("选择"));
+                  });bar->addWidget(button,0,i);}
       tools->setVisible(_parameter->currentIndex()!=2);
       connect(_parameter,QOverload<int>::of(&QComboBox::currentIndexChanged),tools,[tools](int i){tools->setVisible(i!=2);});
       sensitivity->setVisible(_parameter->currentIndex()==0);

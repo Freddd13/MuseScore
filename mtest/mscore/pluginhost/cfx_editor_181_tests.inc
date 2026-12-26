@@ -35,6 +35,8 @@ void TestPluginHost::cfxEditor181()
     sequence->setDriver(new ReferenceCallbackDriver120(sequence));sequence->setMasterSynthesizer(synth.get());QVERIFY(sequence->init());
     auto engine=static_cast<VstSynth*>(synth->synthesizer("KumoVST"));
     main->resize(1366,768);main->show();
+    const bool studioTest = qEnvironmentVariableIsSet("KUMO_STUDIO_VISUAL_REVIEW");
+    const auto restoreTheme = qScopeGuard([&] {if (studioTest) setStudioTheme(false);});
     QList<MasterScore*> scores;
     auto closeScores=qScopeGuard([&]{for (auto item:scores) if(main->scores().contains(item)) main->closeScore(item);});
     for (int i : {0,1,2,0}) {
@@ -53,6 +55,7 @@ void TestPluginHost::cfxEditor181()
             action->trigger();
         } else showVstPanel(channel);
         auto panel=main->findChild<QDockWidget*>("kumoVstPanel");QVERIFY(panel);
+        if (studioTest) { setStudioTheme(true); main->resizeDocks({panel},{362},Qt::Horizontal); QTest::qWait(60); }
         QVERIFY(panel->isVisible());
         auto open=panel->findChild<QPushButton*>("kumoVstOpenSource");QVERIFY(open);
         auto status=panel->findChild<QLabel*>("kumoVstStatusSummary");QVERIFY(status);

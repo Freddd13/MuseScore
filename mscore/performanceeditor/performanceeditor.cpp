@@ -126,7 +126,7 @@ PerformanceEditor::PerformanceEditor(QWidget* parent) : QWidget(parent)
       _axis = combo({tr("MIDI 力度"), tr("相对 %")}, "performanceAxis");
       _scope = combo({tr("当前乐器"), tr("当前谱表"), tr("全谱")}, "performanceScope");
       _voice = combo({tr("声部 1–4"), "1", "2", "3", "4"}, "performanceVoice"); row->removeWidget(_voice); _voice->hide();
-      auto voiceButton = new QToolButton(this); voiceButton->setText(tr("声部…")); voiceButton->setPopupMode(QToolButton::InstantPopup);
+      auto voiceButton = new QToolButton(this); voiceButton->setText(tr("声部")); voiceButton->setPopupMode(QToolButton::InstantPopup);
       auto voiceMenu = new QMenu(voiceButton); voiceMenu->setObjectName("performanceVoiceMenu"); voiceButton->setMenu(voiceMenu);
       connect(voiceMenu,&QMenu::aboutToShow,this,[this,voiceMenu]{for(int v=0;v<4;++v){QSignalBlocker block(voiceMenu->actions()[v]);voiceMenu->actions()[v]->setChecked(_voiceMask&(1<<v));}QSignalBlocker block(voiceMenu->actions()[4]);voiceMenu->actions()[4]->setChecked(_ghostVoices);});
       for (int v = 0; v < 4; ++v) {
@@ -141,7 +141,7 @@ PerformanceEditor::PerformanceEditor(QWidget* parent) : QWidget(parent)
             connect(action, &QAction::triggered, this, [this, scope] { selectVoices(scope); });
             }
       row->addWidget(voiceButton);
-      auto staffButton = new QToolButton(this); staffButton->setText(tr("谱表…")); staffButton->setObjectName("performanceStaffFilter"); staffButton->setPopupMode(QToolButton::InstantPopup);
+      auto staffButton = new QToolButton(this); staffButton->setText(tr("谱表")); staffButton->setObjectName("performanceStaffFilter"); staffButton->setPopupMode(QToolButton::InstantPopup);
       staffButton->setToolTip(tr("在上方的当前乐器／当前谱表／全谱范围内筛选谱表；过滤保留原选择，只限制新编辑。"));
       _staffMenu = new QMenu(staffButton); staffButton->setMenu(_staffMenu); row->addWidget(staffButton);
       connect(_staffMenu, &QMenu::aboutToShow, this, &PerformanceEditor::rebuildStaffMenu);
@@ -346,7 +346,7 @@ PerformanceEditor::PerformanceEditor(QWidget* parent) : QWidget(parent)
             _pedalGrid->setVisible(_parameter->currentIndex() == 2);
             _pedalTool->setVisible(_parameter->currentIndex() == 2); _pedalDelete->setVisible(_parameter->currentIndex() == 2);
             _pedalPlaybackButton->setVisible(_parameter->currentIndex() == 2);
-            _tool->setVisible(_parameter->currentIndex() != 2); _tool->setEnabled(_parameter->currentIndex() != 2); syncPedalSelection();
+            _tool->setVisible(_parameter->currentIndex() != 2 && !_tool->property("studioSegmented").toBool()); _tool->setEnabled(_parameter->currentIndex() != 2); syncPedalSelection();
             _tool->setItemText(0, _parameter->currentIndex() == 1 ? tr("节点 · 点按添加") : tr("拖动"));
             _parameterHint->setText(_parameter->currentIndex() == 1 ? tr("节点：空白点按添加，上下拖动改 BPM。rit.：拖首尾圆点或曲率菱形，右键解除关联后可自由画速度。时间尺定位播放。")
                   : (_parameter->currentIndex() == 2 ? tr("踏板按乐器共享。向右三角为踩下，向左三角为抬起；拖两端改时机，拖内部移动整段。可画踩下段、抬起间隙或分开。时间尺定位播放。") : QString()));

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "workspaceviews.h"
+#include <QSettings>
+#include "mscore/preferences.h"
 #include <QPainter>
 #include "studiobar.h"
 #include "referencepanel.h"
@@ -39,6 +41,8 @@ class WorkspaceViews : public QObject {
   QActionGroup *choices;
   QAction *scoreComparison;
   QAction *studioAction;
+  QMenu *paperMenu = nullptr;
+  bool groupInputBar = false;
   StudioBar *bar = nullptr;
   bool studio = false;
   QByteArray classicStartup;
@@ -55,6 +59,7 @@ class WorkspaceViews : public QObject {
   void syncWorkspaceActions() {
     setStudioTheme(studio);
     studioAction->setChecked(studio);
+    paperMenu->menuAction()->setVisible(studio);
     for (auto action : choices->actions()) {
       const auto mode = action->data().toString();
       if (mode == "transcribe") action->setVisible(studio);
@@ -76,6 +81,10 @@ class WorkspaceViews : public QObject {
           window->toolBarArea(toolbar)!=Qt::TopToolBarArea || toolbar->isHidden()) continue;
       if (!first || toolbar->y()<first->y() ||
           (toolbar->y()==first->y() && toolbar->x()<first->x())) first=toolbar;
+    }
+    if (groupInputBar) {
+      first = window->findChild<QToolBar*>("entry-tools");
+      groupInputBar = false;
     }
     if (first) {
       window->insertToolBar(first,bar);
@@ -110,6 +119,19 @@ class WorkspaceViews : public QObject {
         toolbar->setVisible(current=="arrange" && (input || toolbar->objectName()=="file-operations"));
       else
         toolbar->setVisible(!input || (current != "daw" && current != "engrave"));
+    }
+    // Only group the default Studio bars. Explicit layouts and floating tools
+    // retain their saved positions and line breaks.
+    if (studio && current == "arrange") {
+      auto notes = window->findChild<QToolBar*>("entry-tools");
+      auto files = window->findChild<QToolBar*>("file-operations");
+      if (notes && files && !notes->isFloating() && !files->isFloating()
+          && window->toolBarArea(notes) == Qt::TopToolBarArea && window->toolBarArea(files) == Qt::TopToolBarArea) {
+        window->removeToolBarBreak(notes);
+        window->insertToolBar(files, notes);
+        window->removeToolBarBreak(files);
+        groupInputBar = true;
+      }
     }
   }
   void restoreToolbars() {
@@ -359,6 +381,33 @@ public:
     Workspace::addActionAndString(scoreComparison, "kumo-workspace-score");
     connect(scoreComparison, &QAction::triggered, this,
             [this](bool shown) { showScore(shown, true); });
+    paperMenu = menu->addMenu(tr("谱纸显示颜色"));
+    paperMenu->menuAction()->setVisible(false);
+    auto colors = new QActionGroup(paperMenu);
+    const bool plain = preferences.getBool(PREF_UI_CANVAS_FG_USECOLOR)
+                       && preferences.getColor(PREF_UI_CANVAS_FG_COLOR) == QColor("#F9F9F9");
+    const QString choice = QSettings().value("kumo/studio/paper", plain ? "warm" : "original").toString();
+    auto paper = [this, colors, choice](QString name, QString label, QColor color) {
+      auto action = paperMenu->addAction(label);
+      action->setObjectName("studio-paper-" + name);
+      action->setCheckable(true);
+      colors->addAction(action);
+      if (choice == name) {
+        action->setChecked(true);
+        qApp->setProperty("kumoStudioPaper", color);
+      }
+      connect(action, &QAction::triggered, this, [this, name, color] {
+        QSettings().setValue("kumo/studio/paper", name);
+        qApp->setProperty("kumoStudioPaper", color);
+        for (auto view : window->findChildren<ScoreView*>())
+          view->update();
+      });
+    };
+    paper("warm", tr("柔和暖白"), QColor("#F4F3EF"));
+    paper("cool", tr("浅灰白"), QColor("#ECEFF2"));
+    paper("white", tr("纯白"), QColor(Qt::white));
+    paperMenu->addSeparator();
+    paper("original", tr("沿用原谱纸设置"), QColor());
     auto restore = menu->addAction(tr("恢复当前视图工具栏"));
     restore->setObjectName("kumo-workspace-restore-toolbars");
     markPersonalAction(restore);

@@ -67,3 +67,21 @@ QWidget#performanceEditor QComboBox, QWidget#transcriptionSpectrumPane QComboBox
 QLabel#spectrumStatus, QLabel#spectrumInputTarget {color:#97A3B6;}
 QToolButton[regionalBadge="true"] { border-radius:6px; background:rgba(25,31,40,218); color:#E6ECF5; border:1px solid #5A6577; padding:3px 12px 3px 6px; }
 QToolButton[regionalBadge="true"]:hover {background:#253A50; border-color:#4EA1F3;}
+
+/* Keep the score input tools and file tools in one row at desktop widths. */
+QToolBar#entry-tools, QToolBar#file-operations { spacing:1px; }
+QToolBar#entry-tools QToolButton, QToolBar#file-operations QToolButton {
+    padding:1px 0px; border:1px solid transparent; min-height:24px;
+}
+QToolBar#entry-tools QToolButton:checked, QToolBar#file-operations QToolButton:checked {
+    background:#253A50; color:#A6D4FF; border:1px solid #447BB5;
+}
+
+QDockWidget#kumoVstPanel QGroupBox {
+    background:#20252E; margin-top:12px; padding:12px 6px 5px 6px;
+}
+QDockWidget#kumoVstPanel QGroupBox::title { color:#A6D4FF; font-weight:600; }
+QLabel#kumoVstCurrentSource { color:#E6ECF5; font-weight:600; }
+QLabel#kumoVstReadyBadge { color:#89E8C8; }
+QPushButton#kumoVstOpenSource:enabled { background:#253A50; color:#A6D4FF; border:1px solid #447BB5; }
+QPushButton#kumoVstOpenSource:enabled:hover { background:#2B4460; border-color:#4EA1F3; }

@@ -281,7 +281,9 @@ class Panel final : public QDockWidget {
   QListWidget *chain;
   QStackedWidget *chainArea;
   SourceStatus* state;
-  QLabel *current, *chainHint;
+  QLabel *current, *chainHint, *readyBadge;
+  QToolButton* sourceOptions;
+  QAction *locateAction, *showPresetMode;
   QPushButton *scan, *forget, *choose, *removeSource, *restoreSource, *openSource, *addEffect,
       *removeEffect, *up, *down, *openEffect, *loadPreset, *savePreset, *effectLoadPreset,
       *effectSavePreset;
@@ -821,8 +823,8 @@ class Panel final : public QDockWidget {
     const auto mode = automaticCfx || source.value("isolated").toBool() ? tr("独立运行") : tr("直接运行");
     const auto activeSource = automaticCfx && !loaded ? tr("内置 SF2（临时）")
         : externalSource ? tr("VST · %1").arg(mode) : tr("内置 SF2／SF3");
-    const auto sourceSummary = automaticCfx && !loaded ? tr("当前音源：%1\n谱中音色：%2")
-        : tr("当前音源：%1\n音色：%2");
+    const auto sourceSummary = automaticCfx && !loaded ? tr("谱中音色：%2\n%1")
+        : tr("%2\n%1");
     current->setText(c ? sourceSummary
                           .arg((shared?tr("共用钢琴 · "):QString()) + activeSource,
                                commonSlot(id) || automaticCfx ? descriptor.value("name").toString()
@@ -832,9 +834,20 @@ class Panel final : public QDockWidget {
                        picked()["instrument"].toBool());
     retrySource->setVisible((externalSource || sharedDesired) && !loaded && !preparing);
     retrySource->setEnabled(!seq || !seq->isPlaying());
-    locateSource->setVisible(externalSource || (!descriptor.isEmpty() && !loaded));
+    const bool missingSource = !descriptor.isEmpty() && !loaded && !preparing;
+    locateSource->setVisible(missingSource);
+    sourceOptions->setVisible(externalSource && loaded && !preparing);
+    readyBadge->setVisible(c && !preparing && !missingSource && commonError.isEmpty()
+                           && (externalSource ? loaded : (patch && c->synti()=="Fluid")));
     locateSource->setEnabled(!preparing && (!seq || !seq->isPlaying()) && scanner.state()==QProcess::NotRunning);
-    sourceModeBox->setVisible(externalSource);
+    locateAction->setEnabled(locateSource->isEnabled());
+    openSource->setVisible(externalSource && (loaded || preparing));
+    removeSource->setVisible(id || sharedDesired);
+    loadPreset->setVisible(loaded && externalSource);
+    savePreset->setVisible(loaded && externalSource);
+    restoreSource->setVisible(sharedDesired ? !removedCommon.isEmpty() : c && !id && removed.contains(c));
+    showPresetMode->setVisible(automaticCfx);
+    sourceModeBox->setVisible(externalSource && (!automaticCfx || showPresetMode->isChecked()));
     sourceMode->setEnabled(loaded && externalSource);
     modeLabel->setText(automaticCfx ? tr("预设运行偏好") : tr("运行方式"));
     sourceMode->setToolTip(automaticCfx ? tr("这里保留预设的选择。后台载入 CFX 时使用独立进程，当前状态见上方。")
@@ -846,7 +859,7 @@ class Panel final : public QDockWidget {
 
     openSource->setEnabled((loaded || preparing) && externalSource);
     openSource->setText(pendingEditor.slot ? tr("取消打开")
-        : preparing ? tr("载入后打开") : tr("打开音源"));
+        : preparing ? tr("载入后打开") : tr("打开音源界面"));
     openSource->setToolTip(preparing ? tr("载入完成后打开这件乐器的窗口。播放中会等到停播后切换。")
                                     : tr("打开音源窗口，或把已有窗口带回前面。"));
     loadPreset->setEnabled(loaded && externalSource);
@@ -893,7 +906,7 @@ class Panel final : public QDockWidget {
       state->setText(engine->problems().join('\n'));
       sourceStatus=true;
     } else if(sourceStatus) {
-      state->setText(tr("音源已就绪。"));sourceStatus=false;
+      state->setText(QString());sourceStatus=false;
     }
     lastPatch = displayedPatch;
     updating = false;
@@ -946,16 +959,25 @@ public:
     parts->setSizeAdjustPolicy(
         QComboBox::AdjustToMinimumContentsLengthWithIcon);
     row->addWidget(parts, 1);
-    layout->addLayout(row);
-    auto sourceGroup = new QGroupBox(tr("正在使用的音源"), body);
+    auto sourceGroup = new QGroupBox(tr("当前乐器与音源"), body);
     sourceGroup->setObjectName("kumoVstCurrentSourceGroup");
     auto sourceLayout = new QVBoxLayout(sourceGroup);
-    sourceLayout->setSpacing(6);
+    sourceLayout->setSpacing(7);
+    sourceLayout->addLayout(row);
     current = new QLabel(body);
     current->setObjectName("kumoVstCurrentSource");
     current->setWordWrap(true);
     current->setMinimumHeight(fontMetrics().lineSpacing() * 2);
-    sourceLayout->addWidget(current);
+    current->setTextFormat(Qt::PlainText);
+    current->setMinimumWidth(0);
+    current->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    auto overview = new QHBoxLayout;
+    overview->addWidget(current, 1);
+    readyBadge = new QLabel(tr("● 已就绪"),sourceGroup);
+    readyBadge->setObjectName("kumoVstReadyBadge");
+    readyBadge->hide();
+    overview->addWidget(readyBadge, 0, Qt::AlignTop);
+    sourceLayout->addLayout(overview);
     openSource = new QPushButton(tr("打开音源"), body);
     openSource->setObjectName("kumoVstOpenSource");
     auto restoreActions = new ControlFlowLayout;
@@ -964,7 +986,23 @@ public:
     removeSource->setToolTip(tr("恢复选用 VST 之前的音源与音色，例如 SF2 钢琴。"));
     restoreSource = new QPushButton(tr("恢复刚才音源"), body);
     restoreSource->setObjectName("kumoVstRestoreSource");
-    restoreActions->addWidget(openSource);
+    auto sourceMain = new QHBoxLayout;
+    sourceMain->addWidget(openSource);
+    sourceOptions = new QToolButton(sourceGroup);
+    sourceOptions->setText(tr("更多"));
+    sourceOptions->setObjectName("kumoVstMore");
+    sourceOptions->setPopupMode(QToolButton::InstantPopup);
+    auto files = new QMenu(sourceOptions);
+    showPresetMode = files->addAction(tr("显示预设运行偏好"));
+    showPresetMode->setCheckable(true);
+    connect(showPresetMode,&QAction::toggled,this,[this](bool on) {
+      sourceModeBox->setVisible(on);
+    });
+    locateAction = files->addAction(tr("找回插件文件…"));
+    sourceOptions->setMenu(files);
+    sourceMain->addWidget(sourceOptions);
+    sourceMain->addStretch();
+    sourceLayout->addLayout(sourceMain);
     restoreActions->addWidget(removeSource);
     restoreActions->addWidget(restoreSource);
     sourceLayout->addLayout(restoreActions);
@@ -1067,7 +1105,7 @@ public:
     });
     layout->addWidget(sourceGroup);
     calibration=new AudioCalibrationPanel(body);layout->addWidget(calibration);
-    auto libraryGroup = new QGroupBox(tr("添加或更换插件"), body);
+    auto libraryGroup = new QGroupBox(tr("更换或添加插件"), body);
     libraryGroup->setObjectName("kumoVstLibraryGroup");
     auto libraryLayout = new QVBoxLayout(libraryGroup);
     libraryLayout->setSpacing(6);
@@ -1077,6 +1115,9 @@ public:
         QComboBox::AdjustToMinimumContentsLengthWithIcon);
     catalog->setToolTip(tr("选择已添加的音源或效果器，再使用下方对应操作。"));
     libraryLayout->addWidget(catalog);
+    choose = new QPushButton(tr("用作此乐器音源"), body);
+    choose->setObjectName("kumoVstChoose");
+    libraryLayout->addWidget(choose, 0, Qt::AlignLeft);
     row = new QHBoxLayout;
     scan = new QPushButton(tr("添加插件…"), body);
     scan->setObjectName("kumoVstScan");
@@ -1093,11 +1134,6 @@ public:
     isolate->setToolTip(tr("将这个插件放在单独进程，额外增加约两个 256 "
                            "样本块的播放延迟。直接运行适合低延迟弹奏。"));
     libraryLayout->addWidget(isolate);
-    auto sourceActions = new ControlFlowLayout;
-    choose = new QPushButton(tr("用作此乐器音源"), body);
-    choose->setObjectName("kumoVstChoose");
-    sourceActions->addWidget(choose);
-    libraryLayout->addLayout(sourceActions);
     layout->addWidget(libraryGroup);
     auto effectsGroup = new QGroupBox(tr("效果链"), body);
     effectsGroup->setObjectName("kumoVstEffectsGroup");
@@ -1148,7 +1184,8 @@ public:
     effectPresets->addWidget(effectLoadPreset);
     effectPresets->addWidget(effectSavePreset);
     effectsLayout->addLayout(effectPresets);
-    layout->addWidget(effectsGroup, 1);
+    layout->addWidget(effectsGroup);
+    layout->addStretch();
     for (const auto& item : QList<QPair<QAbstractButton*, QString>>{
              {scan,"add"},{forget,"delete"},{choose,"keyboard"},{openSource,"panel"},
              {removeSource,"keyboard"},{restoreSource,"undo"},{import,"open"},{save,"save"},
@@ -1160,12 +1197,16 @@ public:
     connect(effectSavePreset, &QPushButton::clicked, this,
             [this] { preset(true, targetSlot(), chain->currentRow()); });
     state = new SourceStatus(sourceGroup);
-    state->setText(QString());sourceLayout->insertWidget(1,state);
+    state->setText(QString());sourceLayout->insertWidget(2,state);
     retrySource = new QPushButton(tr("重新载入音源"), body);
     retrySource->setObjectName("kumoVstRetrySource");
     locateSource=new QPushButton(tr("找回插件文件…"),sourceGroup);
     locateSource->setObjectName("kumoVstLocateSource");setComponentToolIcon(locateSource,"open");
-    auto recovery=new QHBoxLayout;recovery->addWidget(locateSource);recovery->addWidget(retrySource);recovery->addStretch();sourceLayout->insertLayout(2,recovery);
+    auto recovery = new ControlFlowLayout;
+    recovery->addWidget(locateSource);
+    recovery->addWidget(retrySource);
+    sourceLayout->insertLayout(3,recovery);
+    connect(locateAction,&QAction::triggered,locateSource,&QPushButton::click);
     connect(locateSource,&QPushButton::clicked,this,[this]{findSourceFile();});
     connect(retrySource, &QPushButton::clicked, this, [this] {
       if (!seq || !seq->isPlaying()) {

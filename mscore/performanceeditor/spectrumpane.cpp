@@ -99,6 +99,23 @@ class SpectrumCanvas : public QWidget {
     }
 };
 
+// Keep the full readout available to accessibility and hover, even if
+// the current spectrum occupies a small floating window.
+class SpectrumLabel final : public QLabel {
+public:
+    using QLabel::QLabel;
+    void paintEvent(QPaintEvent* e) override {
+        if (wordWrap() || fontMetrics().horizontalAdvance(text()) <= contentsRect().width()) {
+            QLabel::paintEvent(e);
+            return;
+        }
+        QPainter p(this);
+        p.setPen(palette().color(foregroundRole()));
+        p.drawText(contentsRect(), Qt::AlignVCenter | Qt::AlignLeft,
+                   fontMetrics().elidedText(text(), Qt::ElideRight, contentsRect().width()));
+    }
+};
+
 SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor(editor) {
     _playOwner = QUuid::createUuid().toString(QUuid::WithoutBraces);
     setObjectName("transcriptionSpectrumPane");
@@ -117,6 +134,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     toolHost->setObjectName("spectrumTransportTools");
     tools->setSpacing(5);
     auto toolbarScroll = new ControlScrollArea;
+    toolbarScroll->setObjectName("spectrumToolsScroll");
     toolbarScroll->setWidget(toolHost);
     toolbarScroll->setWidgetResizable(true);
     toolbarScroll->setFrameShape(QFrame::NoFrame);
@@ -132,6 +150,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
         return b;
     };
     auto referenceButton = button(tr("原曲参考"), 0, 0, [] { showReferencePanel(true); });
+    referenceButton->setObjectName("spectrumOpenReference");
     setComponentToolIcon(referenceButton, "waveform");
     _tracks = new QComboBox;
     _tracks->setObjectName("transcriptionTracks");
@@ -145,7 +164,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     _clips = new QComboBox;
     _clips->setObjectName("transcriptionClips");
     _clips->setPlaceholderText(tr("时间范围"));
-    _clips->setToolTip(tr("整条录音：独立浏览原曲时间。按谱对齐：选择一个关联片段，与编辑器共用缩放和平移。"));
+    _clips->setToolTip(tr("整条录音可独立浏览。选择对齐片段后，与编辑器共用缩放和平移。"));
     _clips->addItem(tr("整条录音 · 原曲时间"), QVariantMap());
     _clips->setCurrentIndex(0);
     _clips->setEnabled(false);
@@ -154,6 +173,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     tools->addWidget(_clips);
     _fitTime = button(tr("匹配视图"), 0, 0, [this] { fitTimeRange(); });
     _fitTime->setObjectName("spectrumFitTime");
+    _fitTime->setToolTip(tr("匹配视图，显示整条录音或当前片段"));
     setComponentToolIcon(_fitTime, "fit");
     _fitTime->setEnabled(false);
     _display = new QComboBox;
@@ -189,7 +209,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     _returnToPlayback->setObjectName("spectrumReturnToPlayback");
     _returnToPlayback->setAccessibleName(tr("回到播放位置"));
     _returnToPlayback->setToolTip(tr("回到播放位置。手动平移或缩放后，也可在这里恢复跟随。"));
-    setComponentToolIcon(_returnToPlayback, "fit");
+    setComponentToolIcon(_returnToPlayback, "locate");
     transport->addWidget(_returnToPlayback);
     connect(_returnToPlayback, &QToolButton::clicked, this, [this] {
         _followSuspended = false;
@@ -358,7 +378,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
     auto detachButton = new QToolButton;
     detachButton->setObjectName("spectrumDetach");
     detachButton->setDefaultAction(getAction("editor-float-spectrum"));
-    detachButton->setIcon(style()->standardIcon(QStyle::SP_TitleBarNormalButton));
+    setComponentToolIcon(detachButton, "panel");
     detachButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     _controls.insert(1,detachButton);
     _scorePeek=new SpectrumScorePeek(this);
@@ -582,19 +602,23 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
         _low = _high - span;
         viewChanged();
     });
-    _target = new QLabel;
+    _target = new SpectrumLabel;
     _target->setObjectName("spectrumInputTarget");
     _target->setMinimumWidth(0);
     _target->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    layout->addWidget(_target);
+    auto footer = new QBoxLayout(QBoxLayout::TopToBottom);
+    footer->setObjectName("spectrumFooter");
+    layout->addLayout(footer);
+    footer->addWidget(_target);
     auto bottomHost = new QWidget;
     bottomHost->setObjectName("spectrumMarkTools");
     auto bottom = new ControlFlowLayout(bottomHost);
-    _status = new QLabel(tr("先在原曲参考中打开音频。"));
+    _status = new SpectrumLabel(tr("先在原曲参考中打开音频。"));
     _status->setObjectName("spectrumStatus");
     _status->setWordWrap(true);
     _status->setMaximumHeight(fontMetrics().lineSpacing() * 2 + 4);
-    layout->addWidget(_status);
+    _status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    footer->addWidget(_status);
     auto mark = new QToolButton;
     mark->setObjectName("transcriptionMark");
     mark->setText(tr("标注这个音"));
@@ -636,7 +660,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
         updateMarksVisibility();
     });
     bottom->addWidget(_marksToggle);
-    layout->addWidget(bottomHost);
+    footer->addWidget(bottomHost);
     _marks = new QListWidget;
     _marks->setObjectName("transcriptionMarks");
     _marks->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -718,7 +742,7 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
         _clips->addItem(tr("整条录音 · 原曲时间"), QVariantMap());
         for (auto c : _track.value("associations").toList()) {
             auto a = c.toMap();
-            _clips->addItem(tr("按谱对齐 · %1").arg(a.value("name", tr("对应片段")).toString()), a);
+            _clips->addItem(tr("对齐 · %1").arg(a.value("name", tr("对应片段")).toString()), a);
         }
         int selected = 0;
         const bool resuming=_pendingNavigation.contains("clip") &&
@@ -1191,13 +1215,13 @@ QString SpectrumPane::settingsVisibleKey() const {
 }
 // Narrow windows leave the canvas open. Tracks and settings then share one
 // slot, without changing the two independent choices in the wide workspace.
-constexpr int studioDualSidebarWidth = 1080;
+constexpr int studioDualSidebarWidth = 1500;
 
 void SpectrumPane::selectSidebar(Sidebar side, bool visible) {
     DocumentSettings settings(_editor->score());
     const bool tracks = side == Sidebar::Sources;
     if (_compactStudio)
-        settings.setValue("spectrum/studio/narrowPanel", visible ? (tracks ? "tracks" : "settings") : "none");
+        settings.setValue(_standalone ? "spectrum/studio/floatingPanel" : "spectrum/studio/narrowPanel", visible ? (tracks ? "tracks" : "settings") : "none");
     else
         settings.setValue(tracks ? QStringLiteral("spectrum/studio/sourceList") : settingsVisibleKey(), visible);
     restoreSidebars();
@@ -1206,7 +1230,9 @@ void SpectrumPane::selectSidebar(Sidebar side, bool visible) {
 void SpectrumPane::restoreSidebars() {
     DocumentSettings settings(_editor->score());
     _compactStudio = _studio && width() < studioDualSidebarWidth;
-    const auto side = settings.value("spectrum/studio/narrowPanel").toString();
+    const auto side = settings.value(_standalone ? "spectrum/studio/floatingPanel" : "spectrum/studio/narrowPanel",
+        settings.value("spectrum/studio/sourceList", false).toBool() ? "tracks" :
+        width() >= 1080 && settings.value(settingsVisibleKey(), true).toBool() ? "settings" : "none").toString();
     const bool sources = _compactStudio ? side == "tracks"
         : _studio && settings.value("spectrum/studio/sourceList", _editor->window()->width() >= 1580).toBool();
     const bool options = _compactStudio ? side == "settings"
@@ -1222,6 +1248,7 @@ void SpectrumPane::resizeEvent(QResizeEvent *event) {
     QWidget::resizeEvent(event);
     if (_studio && _compactStudio != (width() < studioDualSidebarWidth))
         restoreSidebars();
+    if (_studio) updateStudioStrip();
 }
 
 void SpectrumPane::sizeSettings() {
@@ -1230,7 +1257,7 @@ void SpectrumPane::sizeSettings() {
         const int left = _sourceColumn->isHidden() ? 0 : _sourceColumn->width() + _sourceArea->handleWidth();
         const int available = qMax(0, width() - left - _workspaceSplitter->handleWidth());
         const int preferred = _compactStudio ? 332 : DocumentSettings().value("spectrum/studio/settingsWidth",344).toInt();
-        const int w = qBound(220, preferred, qMax(220, available - 400));
+        const int w = qBound(220, preferred, qMax(220, available - qRound(width() * .55) - style()->pixelMetric(QStyle::PM_ScrollBarExtent)));
         _workspaceSplitter->setSizes({available-w,w});
     } else {
         const int h=DocumentSettings().value("spectrum/settingsHeight",160).toInt();
@@ -1309,7 +1336,7 @@ void SpectrumPane::setStudioWorkspace(bool on) {
     auto roll=findChild<QToolButton*>("studioRoll");
     if (auto notes=_editor->findChild<QWidget*>("performanceNotesArea"))
         roll->setChecked(!notes->isHidden());
-    if (_studio==on) return;
+    if (_studio==on) { if (on) updateStudioStrip(); return; }
     _studio=on;
     _sourceToggle->setVisible(on);
     _toMidi->setVisible(on);
@@ -1318,20 +1345,79 @@ void SpectrumPane::setStudioWorkspace(bool on) {
     findChild<QToolButton*>("studioRegions")->setVisible(on);
     auto speed=findChild<QWidget*>("spectrumSpeed");
     auto transport=findChild<QHBoxLayout*>("spectrumPlaybackRow");
-    // Let the speed rail flex before the window is forced wider by button padding.
-    speed->setMinimumWidth(on ? 168 : 224);
-    speed->setMaximumWidth(224);
+    auto footer = findChild<QBoxLayout*>("spectrumFooter");
+    auto marks = findChild<QWidget*>("spectrumMarkTools");
+    auto insert = findChild<QToolButton*>("transcriptionInput");
+    auto grid = findChild<QToolButton*>("spectrumGridSettings");
+    auto extras = findChild<QWidget*>("spectrumDisplayExtras");
+    if (!extras) {
+        extras = new QWidget(_displayControls);
+        extras->setObjectName("spectrumDisplayExtras");
+        new ControlFlowLayout(extras);
+        static_cast<QGridLayout*>(_displayControls->layout())->addWidget(extras, 9, 0, 1, 3);
+    }
+    extras->setVisible(on);
+    auto scroll = findChild<QScrollArea*>("spectrumToolsScroll");
+    scroll->setSizePolicy(QSizePolicy::Expanding, on ? QSizePolicy::Maximum : QSizePolicy::Preferred);
+    footer->setDirection(on ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    footer->setSpacing(on ? 8 : 3);
+    _status->setWordWrap(!on);
+    marks->setSizePolicy(on ? QSizePolicy::Fixed : QSizePolicy::Preferred, QSizePolicy::Preferred);
+    // These are the same live widgets in both layouts. Restore their initial
+    // order when leaving Studio; no alternate actions or playback state.
+    const QList<QWidget*> leading{_play, _follow, _returnToPlayback, _loop, grid};
+    const QList<QWidget*> trailing{_sourceToggle, roll, findChild<QToolButton*>("studioRegions")};
+    for (auto c : _controls) _tools->removeWidget(c);
+    _tools->removeWidget(_fitTime);
+    _tools->setSpacing(on ? 4 : 5);
     if (on) {
-        _tools->removeWidget(speed);
-        transport->insertWidget(5,speed);
-    } else {
-        transport->removeWidget(speed);
-        for (auto control:_controls) _tools->removeWidget(control);
-        _tools->removeWidget(_fitTime);
-        for (auto control:_controls) {
-            _tools->addWidget(control);
-            if (control==_clips) _tools->addWidget(_fitTime);
+        for (auto c : leading) _tools->addWidget(c);
+        _tools->addWidget(speed);
+        _tools->addWidget(_sourceToggle);
+        for (auto c : _controls) {
+            if (c == speed) continue;
+            if (c == _tuning || c == _transpose || c == _harmonics) {
+                extras->layout()->addWidget(c);
+                c->show();
+            } else if (c == insert) {
+                footer->insertWidget(2, c);
+                c->show();
+            } else {
+                _tools->addWidget(c);
+                if (c == _clips) _tools->addWidget(_fitTime);
+            }
         }
+        _tools->addWidget(roll);
+        _tools->addWidget(trailing.back());
+        for (auto c : trailing) c->show();
+        _fitTime->show();
+        speed->show();
+        footer->setStretch(0, 3);
+        footer->setStretch(1, 5);
+        grid->show();
+        _follow->show();
+        _returnToPlayback->show();
+        _loop->show();
+    } else {
+        for (int i=0; i<leading.size(); ++i) {
+            transport->insertWidget(i, leading[i]);
+            leading[i]->show();
+        }
+        for (auto c : trailing) {
+            transport->addWidget(c);
+            c->hide();
+        }
+        for (auto c : _controls) {
+            _tools->addWidget(c);
+            if (c==_clips) _tools->addWidget(_fitTime);
+        }
+        for (auto c : QList<QWidget*>{insert, _tuning, _transpose, _harmonics}) c->show();
+        footer->setStretch(0, 0);
+        footer->setStretch(1, 0);
+        _target->show();
+        _tracks->setMaximumWidth(240);
+        _clips->setMaximumWidth(280);
+        speed->setFixedWidth(224);
     }
     _workspaceSplitter->setOrientation(on ? Qt::Horizontal : Qt::Vertical);
     _workspaceSplitter->insertWidget(0,on?static_cast<QWidget*>(_marksSplitter):_displayPanel);
@@ -1344,6 +1430,45 @@ void SpectrumPane::setStudioWorkspace(bool on) {
     applyAppearance();
     viewChanged();
 }
+void SpectrumPane::updateStudioStrip() {
+    // An independent window must remain usable with the main window behind it.
+    const bool embedded = _studio && !_standalone && window() == mscore;
+    auto detach = findChild<QToolButton*>("spectrumDetach");
+    detach->setText(_standalone ? tr("放回编辑器") : tr("独立频谱"));
+    detach->setToolTip(detach->text());
+    detach->setAccessibleName(detach->text());
+    if (embedded) { detach->setText(tr("拆出")); if (detach->icon().isNull()) setComponentToolIcon(detach, "panel"); }
+    detach->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    findChild<QToolButton*>("spectrumOpenReference")->setVisible(!embedded);
+    _play->setVisible(!embedded);
+    _loop->setToolButtonStyle(embedded ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+    _fitTime->setToolButtonStyle(embedded ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+    const bool compact = _studio && width() < 1520;
+    const bool floatingCompact = _studio && !embedded && width() < 980;
+    const auto buttonStyle = floatingCompact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon;
+    auto reference = findChild<QToolButton*>("spectrumOpenReference");
+    reference->setToolButtonStyle(buttonStyle);
+    reference->setToolTip(tr("原曲参考"));
+    _settingsToggle->setToolButtonStyle(buttonStyle);
+    _settingsToggle->setToolTip(tr("频谱设置"));
+    if (floatingCompact) {
+        _loop->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        _fitTime->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        if (_standalone) detach->setText(tr("放回"));
+    }
+    _sourceToggle->setText(compact ? tr("音轨") : tr("音轨与片段"));
+    _sourceToggle->setToolTip(tr("音轨与片段 · 选择录音和遍次，导入 MIDI 或新建临时轨，调整静音和独听"));
+    findChild<QToolButton*>("studioRegions")->setText(compact ? tr("区域") : tr("更多区域"));
+    _tracks->setMinimumWidth(compact ? 118 : 140);
+    _clips->setMinimumWidth(floatingCompact ? 198 : (compact ? 168 : 180));
+    if (!_studio) return;
+    findChild<QWidget*>("spectrumSpeed")->setFixedWidth(width() >= 1520 ? 202 : 164);
+    _tracks->setMaximumWidth(width() >= 1520 ? 225 : (compact ? 124 : 150));
+    _clips->setMaximumWidth(floatingCompact ? 212 : (width() >= 1520 ? 264 : 185));
+    _target->setVisible(width() >= 1010);
+    _display->setVisible(!_standalone);
+    _tools->parentWidget()->updateGeometry();
+}
 void SpectrumPane::applyAppearance() {
     const bool outside = property("kumoDetachedArea").toBool();
     if (outside != _standalone && _display) {
@@ -1351,9 +1476,9 @@ void SpectrumPane::applyAppearance() {
         _standalone = outside;
         _display->setCurrentIndex(outside ? 0 : _embeddedDisplay);
         _display->setVisible(!outside);
+        if (_studio) restoreSidebars();
     }
-    if (auto button=findChild<QToolButton*>("spectrumDetach"))
-        button->setText(outside?tr("放回编辑器"):tr("独立频谱"));
+    updateStudioStrip();
     if (property("kumoDetachedArea").toBool()) {
         setStyleSheet(QString());
         setPalette(QApplication::palette());

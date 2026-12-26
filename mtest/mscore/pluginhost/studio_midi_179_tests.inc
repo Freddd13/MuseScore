@@ -106,7 +106,7 @@
         QVERIFY(full&&full->isEnabled());
         full->trigger();
         QTRY_VERIFY(detached->isFullScreen());
-        if (detached->width()>=1080) QTRY_VERIFY(toggle->isChecked() && settings->isChecked());
+        if (pane->width()>=1500) QTRY_VERIFY(toggle->isChecked() && settings->isChecked());
         QTest::qWait(150);
         full->trigger();
         QTRY_VERIFY(!detached->isFullScreen()&&move->isVisible()&&plot->width()>560);

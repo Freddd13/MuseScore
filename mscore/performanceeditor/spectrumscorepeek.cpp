@@ -112,9 +112,10 @@ bool SpectrumScorePeek::handleKey(QObject* object,QEvent* event) {
 void SpectrumScorePeek::sync() {
     auto score=pane->_editor->score();
     if (!score || !score->lastMeasure() || !pane->isVisible()) { closePeek(); return; }
-    // Keep the playback controls and the release button in place.
+    // The pressed button keeps its mouse grab beneath the transparent sheet.
+    // Cover the whole pane without hiding, moving or reparenting that button.
     const auto area=pane->_sourceArea->geometry();
-    const QRect desired=area.height()>=155 ? area : pane->rect();
+    const QRect desired=pane->_studio || area.height()<155 ? pane->rect() : area;
     if (desired.size()!=size()) paper=QImage();
     if (geometry()!=desired) setGeometry(desired);
     int tick=score->playPos().ticks(), pass=0;
