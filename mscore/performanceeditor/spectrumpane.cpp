@@ -1,5 +1,7 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #include "spectrumpane.h"
+#include "pianokeycolors.h"
+#include "mscore/workflow/studiotheme.h"
 #include "../workflow/pointergesture.h"
 #include "../musescore.h"
 #include "../scoreview.h"
@@ -1316,6 +1318,9 @@ void SpectrumPane::setStudioWorkspace(bool on) {
     findChild<QToolButton*>("studioRegions")->setVisible(on);
     auto speed=findChild<QWidget*>("spectrumSpeed");
     auto transport=findChild<QHBoxLayout*>("spectrumPlaybackRow");
+    // Let the speed rail flex before the window is forced wider by button padding.
+    speed->setMinimumWidth(on ? 168 : 224);
+    speed->setMaximumWidth(224);
     if (on) {
         _tools->removeWidget(speed);
         transport->insertWidget(5,speed);
@@ -1355,22 +1360,10 @@ void SpectrumPane::applyAppearance() {
         setAutoFillBackground(true);
         return;
     }
-    if (_studio) {
+    if (StudioTheme::active()) {
         setPalette(QApplication::palette());
         setAttribute(Qt::WA_StyledBackground,true);
-        setStyleSheet(R"(
-          QWidget#transcriptionSpectrumPane, QScrollArea, QTabWidget::pane {background:#20242b; border:0;}
-          QToolButton,QComboBox,QDoubleSpinBox,QSpinBox,QPushButton {background:#292f38;color:#e8ecf1;border:1px solid #3c4551;border-radius:4px;padding:3px;}
-          QToolButton:hover,QPushButton:hover {background:#3a4654;}
-          QToolButton:checked,QPushButton:checked {background:#25433d;border-color:#346e62;color:#83e0c5;}
-          QToolButton:disabled,QPushButton:disabled,QComboBox:disabled {color:#8b98a9;}
-          QLabel,QCheckBox {color:#d5dfec;}
-          QTabBar::tab {padding:5px 8px;background:#1b2027;border:0;color:#b9c5d4;}
-          QTabBar::tab:selected {color:#82c6ff;background:#293545;border-bottom:2px solid #6ab8ff;}
-          QSplitter::handle {background:#383f4a;}
-          QScrollBar::handle {background:#586879;}
-          #spectrumInputTarget,#spectrumStatus {color:#b4c5db;}
-        )");
+        setStyleSheet(QString());
         return;
     }
     const auto &colors = _editor->_appearance.colors;
@@ -1921,11 +1914,11 @@ void SpectrumPane::paint(QPainter &p, const QRectF &bounds, bool overlay) {
                 if (shown < 0 || shown > 127 || PerformanceKeyboard::isBlack(shown) != black)
                     continue;
                 const auto shape = PerformanceKeyboard::shape(shown, top + _transpose->value(), row, gutter);
-                p.setBrush(shown==_hoverKey?palette().highlight().color():QColor(black ? "#161616" : "#f1f1f1"));
+                p.setBrush(shown==_hoverKey?palette().highlight().color():PianoKeyColors::key(black));
                 if (row < 3)
                     p.setPen(Qt::NoPen);
                 else
-                    p.setPen(QColor(black ? "#161616" : "#777777"));
+                    p.setPen(black ? PianoKeyColors::key(true) : QColor("#8993A2"));
                 p.drawPolygon(shape);
                 if (row >= 10 || shown % 12 == 0)
                     labels.append(qMakePair(shown, shape.boundingRect()));
@@ -1941,12 +1934,12 @@ void SpectrumPane::paint(QPainter &p, const QRectF &bounds, bool overlay) {
             if (center < 0 || center > bounds.height())
                 continue;
             const bool black = PerformanceKeyboard::isBlack(label.first);
-            p.setPen(QColor(black ? "#ededed" : "#292929"));
             const double y = qBound(0., center - labelHeight / 2,
                                     qMax(0., bounds.height() - labelHeight));
-            p.drawText(QRectF(black ? 2 : gutter * .58 + 2, y,
+            PianoKeyColors::label(p, QRectF(black ? 2 : gutter * .58 + 2, y,
                               gutter * (black ? .58 : .42) - 4, labelHeight),
-                       Qt::AlignCenter, pitchName(label.first));
+                       pitchName(label.first), black, label.first % 12 == 0,
+                       label.first==_hoverKey ? palette().highlight().color() : QColor());
         }
         p.restore();
     }

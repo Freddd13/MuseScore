@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #include "config.h"
+#include "mscore/workflow/studiotheme.h"
 #include "toolicons.h"
 #include "workspaceviews.h"
 #include "mscore/icons.h"
@@ -12,6 +13,7 @@
 #include <QToolButton>
 #ifdef SCRIPT_INTERFACE
 #include <QQmlEngine>
+#include <QQmlContext>
 #include <QQuickImageProvider>
 #endif
 
@@ -151,6 +153,16 @@ void setComponentToolIcon(QAbstractButton* button, const QString& key) {
       if (auto tool = qobject_cast<QToolButton*>(button)) tool->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 }
 #ifdef SCRIPT_INTERFACE
-void installComponentToolIcons(QQmlEngine* engine) { engine->addImageProvider("kumo-tools", new ToolIconProvider); }
+void installComponentToolIcons(QQmlEngine* engine)
+{
+      engine->addImageProvider("kumo-tools", new ToolIconProvider);
+      auto sync = [engine] {
+            engine->rootContext()->setContextProperty("kumoStudioColors",
+                StudioTheme::colors());
+            engine->rootContext()->setContextProperty("kumoStudioActive", StudioTheme::active());
+            };
+      sync();
+      QObject::connect(qApp, &QApplication::paletteChanged, engine, sync);
+}
 #endif
 }

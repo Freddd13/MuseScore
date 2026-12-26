@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL version 2.
 #include "regionalcontrols.h"
+#include "mscore/workflow/studiotheme.h"
 #include "featuregate.h"
 #include "libmscore/measure.h"
 #include "libmscore/page.h"
@@ -28,6 +29,48 @@
 #include <QToolTip>
 namespace Ms {
 namespace {
+// Only inspect the strip near this system. Keep the saved drag offset relative
+// to the original staff anchor, so existing hand-placed buttons stay put.
+static QPoint clearBadgePosition(ScoreView* view, System* system, int x, QSize size,
+                                 const QVector<QRect>& occupied)
+{
+      const auto page = system->page();
+      const int first = system->firstVisibleStaff();
+      const int top = qRound(view->toPhysical(QPointF(0, page->pos().y() +
+                                                    (first >= 0 ? system->staffYpage(first) : system->pagePos().y()))).y());
+      const int base = qBound(0, top - size.height() - 8, qMax(0, view->height() - size.height()));
+      const int maxX = qMax(0, view->width() - size.width());
+      const int step = qMax(1, size.width() / 2);
+      const int limit = qMax(0, base - 4 * (size.height()+6));
+      const auto strip = QRectF(x - step*2 - 6, limit-5, size.width()+step*4+12, base+size.height()-limit+10);
+      auto obstacles = occupied;
+      for (auto el : page->items(view->toLogical(strip).translated(-page->pos()))) {
+            if (!el || !el->visible() || el->isMeasureBase() || el->type() == ElementType::PAGE
+                || el->type() == ElementType::SYSTEM)
+                  continue;
+            const auto rect = view->toPhysical(el->canvasBoundingRect());
+            if (!rect.isEmpty())
+                  obstacles.append(rect);
+            }
+      for (const auto& marker : view->notePreviewMarkerBoxes())
+            obstacles.append(view->toPhysical(marker));
+      // Prefer the original beat. Try an adjacent gap if the previous system is close.
+      for (int dx : {0,step,-step,2*step,-2*step}) {
+            const int left = qBound(0,x+dx,maxX);
+            for (int y = base; y >= limit;) {
+                  const QRect box(QPoint(left,y), size);
+                  int next = y;
+                  for (const auto& obstacle : obstacles)
+                        if (box.intersects(obstacle.adjusted(-4,-4,4,4)))
+                              next = qMin(next, obstacle.top()-size.height()-5);
+                  if (next == y)
+                        return box.topLeft();
+                  y = next;
+                  }
+            }
+      return QPoint(x,base);
+}
+
 class Controls : public QObject {
       QPointer<ScoreView> _view;
       QHash<QString, QPointer<QToolButton>> _buttons;
@@ -145,6 +188,7 @@ class Controls : public QObject {
             }
             if (regionalControlsVisible() && score && score->isMaster() && _view->isVisible()) {
                   QHash<int, int> stacked;
+                  QVector<QRect> occupied;
                   for (auto value : RegionalVariants::state(score).value("groups").toList()) {
                         auto group = value.toMap();
                         if (group.value("controlHidden").toBool()) continue;
@@ -172,6 +216,7 @@ class Controls : public QObject {
                         if (!button) {
                               button = new QToolButton(_view);
                               button->setObjectName("regionalScoreSwitch/" + key);
+                              button->setProperty("regionalBadge",true);
                               button->setProperty("regionalGroup",key);button->installEventFilter(this);
                               button->setAutoRaise(false);
                               button->setPopupMode(QToolButton::InstantPopup);
@@ -212,7 +257,10 @@ class Controls : public QObject {
                         const auto shift=_view->toPhysical(QPointF(offset.value("x").toDouble(),offset.value("y").toDouble())*score->spatium())-_view->toPhysical(QPointF());
                         x=qBound(0,x+qRound(shift.x()),qMax(0,_view->width()-button->width()));
                         y=qBound(0,y+qRound(shift.y()),qMax(0,_view->height()-button->height()));
-                        const QRect box(QPoint(x, y), button->size());
+                        const auto origin = StudioTheme::active() && offset.isEmpty()
+                              ? clearBadgePosition(_view,system,x,button->size(),occupied) : QPoint(x,y);
+                        const QRect box(origin, button->size());
+                        occupied.append(box);
                         if (button != _dragButton && button->geometry() != box)
                               button->setGeometry(box);
                         if (!button->isVisible()) {

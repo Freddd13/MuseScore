@@ -66,7 +66,7 @@ QIcon glyph(const QString& name) {
         pm.fill(Qt::transparent);
         QPainter p(&pm);
         p.setRenderHint(QPainter::Antialiasing);
-        const QColor ink = state == QIcon::On || name == "logo" ? QColor("#6ab8ff") : QColor("#becddd");
+        const QColor ink = state == QIcon::On || name == "logo" ? QColor("#4EA1F3") : QColor("#becddd");
         p.setPen(QPen(ink,name=="logo"?2.3:1.65,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
         if (name=="arrange") {
             p.drawPolyline(QPolygonF{QVector<QPointF>{{6,17},{6,6},{19,3},{19,14}}});
@@ -125,9 +125,23 @@ QIcon glyph(const QString& name) {
     }
     return icon;
 }
+class StudioActionButton final : public QToolButton {
+public:
+    QIcon studioIcon;
+    QString studioLabel;
+protected:
+    void actionEvent(QActionEvent* event) override {
+        QToolButton::actionEvent(event);
+        // A checked action refreshes its original toolbar glyph after changed().
+        if (defaultAction() && !studioLabel.isEmpty()) {
+            setText(studioLabel);
+            if (!studioIcon.isNull()) setIcon(studioIcon);
+        }
+    }
+};
 QToolButton* item(QHBoxLayout* row, const QString& name, const QString& text,
                   const QString& icon = {}, QAction* action = nullptr) {
-    auto button = new QToolButton;
+    auto button = new StudioActionButton;
     button->setObjectName("studio-" + name);
     button->setFocusPolicy(Qt::NoFocus);
     if (action) button->setDefaultAction(action);
@@ -141,11 +155,8 @@ QToolButton* item(QHBoxLayout* row, const QString& name, const QString& text,
                                : icon.isEmpty() ? Qt::ToolButtonTextOnly : Qt::ToolButtonTextBesideIcon);
     button->setText(text);
     if (action) {
-        const auto iconForBar = button->icon();
-        QObject::connect(action,&QAction::changed,button,[button,iconForBar,text]{
-            button->setText(text);
-            button->setIcon(iconForBar);
-        });
+        button->studioIcon = button->icon();
+        button->studioLabel = text;
     }
     row->addWidget(button);
     return button;
@@ -243,22 +254,22 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
     rows->addWidget(transport);
     addWidget(strip);
     setStyleSheet(R"(
-        QToolBar#kumoStudioBar {background:#181b21; padding:0; border:0;}
-        #studioStrip {background:#181b21;}
-        #studioTransport {background:#242a33; border-top:1px solid #383f4a;}
-        #studioStrip QLabel, #studioStrip QToolButton {font:13px "Microsoft YaHei UI"; color:#d5deeb;}
+        QToolBar#kumoStudioBar {background:#1C2027; padding:0; border:0;}
+        #studioStrip {background:#1C2027;}
+        #studioTransport {background:#1C2027; border-top:1px solid #2F3642;}
+        #studioStrip QLabel, #studioStrip QToolButton {font:12px "Microsoft YaHei UI"; color:#E6ECF5;}
         #studioStrip QLabel#studioLogo {font: bold 18px "Segoe UI"; color:#f0f5fb;}
-        #studioStrip QLabel#studioTitle {font-weight:600; color:#aab5c4;}
-        #studioStrip QLabel#studioClock {font: bold 14px "Consolas"; color:#e8ecf1; padding:4px 7px; background:#13181f; border-radius:4px;}
+        #studioStrip QLabel#studioTitle {font-weight:600; color:#97A3B6;}
+        #studioStrip QLabel#studioClock {font: bold 14px "Consolas"; color:#E6ECF5; padding:4px 7px; background:#14171C; border-radius:4px;}
         #studioStrip QToolButton {border:none; border-radius:4px; padding:0 9px; height:28px; background:transparent;}
         #studioStrip QToolButton[station="true"] {border-radius:0; height:40px; padding:0 12px; border-bottom:2px solid transparent;}
-        #studioStrip QToolButton:hover {background:#303945; color:#ffffff;}
-        #studioStrip QToolButton:checked {background:#304357; color:#99cfff;}
-        #studioStrip QToolButton[station="true"]:checked {background:#232e3b;color:#7ec2ff;border-bottom-color:#6ab8ff;}
-        #studioStrip QToolButton#studio-listen-0:checked {background:#1f4741;color:#74e1bd;}
-        #studioStrip QToolButton#studio-play {background:#344c65;}
+        #studioStrip QToolButton:enabled:hover {background:#2D3440; color:#ffffff;}
+        #studioStrip QToolButton:checked {background:#253A50; color:#A6D4FF;}
+        #studioStrip QToolButton[station="true"]:checked {background:#253A50;color:#A6D4FF;border-bottom-color:#4EA1F3;}
+        #studioStrip QToolButton#studio-listen-0:checked {background:#1B3B34;color:#89E8C8;}
+        #studioStrip QToolButton#studio-play {background:#253A50;}
         #studioStrip QToolButton#studio-play:checked {background:#104c7a;}
-        #studioStrip QToolButton:disabled {color:#788594;}
+        #studioStrip QToolButton:disabled {color:#545E6E;}
         #studioStrip QToolButton::menu-indicator {image:none;}
     )");
     connect(&timer,&QTimer::timeout,this,&StudioBar::refresh);

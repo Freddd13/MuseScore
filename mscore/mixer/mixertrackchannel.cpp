@@ -18,6 +18,7 @@
 //=============================================================================
 
 #include "mixertrackchannel.h"
+#include "studiomixer.h"
 
 #include "musescore.h"
 
@@ -81,6 +82,16 @@ MixerTrackChannel::MixerTrackChannel(QWidget *parent, MixerTrackItemPtr mti) :
       QWidget(parent), _mti(mti), _selected(false), _group(0)
       {
       setupUi(this);
+      StudioMixer::bind(muteBn, false);
+      StudioMixer::bind(soloBn, true);
+      const auto originalDial = panSlider->scaleColor();
+      auto refreshMixer = [this,originalDial] {
+            panSlider->setScaleColor(StudioTheme::active() ? QColor("#647186") : originalDial);
+            applyStyle();
+            updateNameLabel();
+            };
+      connect(qApp, &QApplication::paletteChanged, this, refreshMixer);
+      panSlider->setScaleColor(StudioTheme::active() ? QColor("#647186") : originalDial);
 
       connect(soloBn, SIGNAL(toggled(bool)), SLOT(updateSolo(bool)));
       connect(muteBn, SIGNAL(toggled(bool)), SLOT(updateMute(bool)));
@@ -135,6 +146,12 @@ void MixerTrackChannel::applyStyle()
                   break;
             }
 
+      const bool studio = StudioTheme::active();
+      volumeSlider->setProperty("studioFader", studio);
+      volumeSlider->update();
+      if (studio)
+            style = QString("#controlWidget {background:%1; border:1px solid %2; border-radius:4px;}")
+                        .arg(_selected ? "#253A50" : "#1C2027", _selected ? "#447BB5" : "#2F3642");
       setStyleSheet(style);
       }
 
@@ -184,7 +201,7 @@ void MixerTrackChannel::updateNameLabel()
                  "padding: 6px 0px;"
              "}").arg(trackColorName, val > 128 ? "black" : "white");
 
-      trackLabel->setStyleSheet(trackStyle);
+      trackLabel->setStyleSheet(StudioMixer::label(trackColorName, trackStyle));
 
       QColor bgPartCol((QRgb)part->color());
       QString partColorName = bgPartCol.name();
@@ -200,7 +217,7 @@ void MixerTrackChannel::updateNameLabel()
                  "padding: 6px 0px;"
              "}").arg(partColorName, val > 128 ? "black" : "white");
 
-      partLabel->setStyleSheet(partStyle);
+      partLabel->setStyleSheet(StudioMixer::label(partColorName, partStyle));
       partLabel->setToolTip(tr("This channel is a child of part %1").arg(part->partName()));
 
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "workspaceviews.h"
+#include <QPainter>
 #include "studiobar.h"
 #include "referencepanel.h"
 #include "systemlocks.h"
@@ -880,7 +881,22 @@ void addEditorDockActions(QDockWidget *dock) {
   QObject::connect(dock, &QWidget::windowTitleChanged, name, &QLabel::setText);
   auto button = new QToolButton(title);
   button->setObjectName("performanceReturnToScore");
-  toScore->setIcon(dock->style()->standardIcon(QStyle::SP_ArrowBack));
+  auto setReturnIcon = [toScore] {
+    const auto pen = QApplication::palette().color(QPalette::WindowText);
+    QPixmap glyph(36,36);
+    glyph.fill(Qt::transparent);
+    QPainter painter(&glyph);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.scale(2,2);
+    painter.setPen(QPen(pen,1.5,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+    painter.drawPolyline(QPolygonF() << QPointF(7,4) << QPointF(2,9) << QPointF(7,14));
+    painter.drawLine(QPointF(3,9),QPointF(15,9));
+    painter.end();
+    glyph.setDevicePixelRatio(2);
+    toScore->setIcon(QIcon(glyph));
+  };
+  setReturnIcon();
+  QObject::connect(qApp,&QApplication::paletteChanged,dock,[setReturnIcon](const QPalette&){setReturnIcon();});
   button->setDefaultAction(toScore);
   button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   button->setAutoRaise(true);

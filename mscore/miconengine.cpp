@@ -13,6 +13,7 @@
 // this is a modified version of qt QSvgIconEngine
 
 #include "miconengine.h"
+#include "mscore/workflow/studiotheme.h"
 #include "preferences.h"
 
 //---------------------------------------------------------
@@ -120,7 +121,12 @@ void MIconEnginePrivate::loadDataForModeAndState(QSvgRenderer* renderer, QIcon::
                   QFile f(svgFile);
                   f.open(QIODevice::ReadOnly);
                   QByteArray ba = f.readAll();
-                  if (mode == QIcon::Disabled) {
+                  if (Ms::StudioTheme::active()) {
+                        const QByteArray color = mode == QIcon::Disabled ? "#545E6E"
+                              : state == QIcon::On ? "#A6D4FF" : "#E6ECF5";
+                        ba.replace("#3b3f45", color).replace("#3B3F45", color).replace("rgb(59,63,69)", color);
+                        }
+                  else if (mode == QIcon::Disabled) {
                         if (Ms::preferences.isThemeDark()) {
                               if (state == QIcon::On) {
                                     auto colorName = Ms::preferences.getColor(PREF_UI_BUTTON_HIGHLIGHT_COLOR_DISABLED_DARK_ON).name().toLatin1();

@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #include "scorevideopanel.h"
+#include "mscore/workflow/studiotheme.h"
 #include "mscore/musescore.h"
 #include "mscore/workspace.h"
 #include "mscore/seq.h"
@@ -83,14 +84,16 @@ class VideoPreview final : public QWidget
     void paintEvent(QPaintEvent*) override
     {
         QPainter painter(this);
-        painter.fillRect(rect(), palette().dark());
+        const bool studio = StudioTheme::active();
+        painter.fillRect(rect(), studio ? QBrush(QColor("#14171C")) : palette().dark());
+        const QColor shadeA = studio ? QColor("#232730") : QColor(205,205,205);
+        const QColor shadeB = studio ? QColor("#2C313C") : QColor(235,235,235);
         const auto area = frameRect();
         for (int y = area.top(); y <= area.bottom(); y += 12)
             for (int x = area.left(); x <= area.right(); x += 12)
                 painter.fillRect(QRect(x, y, 12, 12).intersected(area),
                                  ((x - area.left()) / 12 + (y - area.top()) / 12) % 2
-                                     ? QColor(205, 205, 205)
-                                     : QColor(235, 235, 235));
+                                     ? shadeA : shadeB);
         auto snapshot = document->snapshot();
         if (dragging && picture >= 0) {
             auto offsets = snapshot.settings.value("pictureOffsets").toMap();
@@ -105,8 +108,16 @@ class VideoPreview final : public QWidget
             painter.drawImage(area.topLeft(),
                               scoreVideoFrame(snapshot, position, &cache, area.size()));
         else {
-            painter.setPen(palette().text().color());
-            painter.drawText(rect(), Qt::AlignCenter, tr("准备画面后在这里预览"));
+            const auto text = tr("准备画面后在这里预览");
+            auto label = painter.fontMetrics().boundingRect(area.adjusted(8,4,-8,-4),
+                          Qt::AlignCenter | Qt::TextWordWrap, text).adjusted(-14,-8,14,8);
+            label.moveCenter(area.center());
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(QColor("#465363"));
+            painter.setBrush(QColor(20,24,30,230));
+            painter.drawRoundedRect(label,6,6);
+            painter.setPen(QColor("#E6ECF5"));
+            painter.drawText(label, Qt::AlignCenter|Qt::TextWordWrap, text);
         }
     }
     void mousePressEvent(QMouseEvent* event) override

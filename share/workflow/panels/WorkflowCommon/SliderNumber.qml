@@ -27,6 +27,27 @@ RowLayout {
         Layout.preferredHeight: 28
         from: root.minimum; to: root.maximum; value: root.value; stepSize: root.step
         Accessible.name: root.caption
+        // Keep the native hit area and keyboard controls in both themes.
+        Binding { target: slider.background; property: "opacity"; value: theme.studio ? 0 : 1 }
+        Binding { target: slider.handle; property: "opacity"; value: theme.studio ? 0 : 1 }
+        Item {
+            visible: theme.studio
+            anchors.fill: parent
+            readonly property real span: Math.max(0, slider.availableWidth - slider.handle.width)
+            readonly property real railStart: slider.leftPadding + slider.handle.width / 2
+            readonly property color ink: !slider.enabled ? theme.disabled : theme.studio ? theme.tokens.audio : theme.accent
+            Rectangle {
+                x: parent.railStart; y: Math.round(parent.height/2)-2
+                height: 4; radius: 2; width: parent.span
+                color: theme.studio ? theme.tokens.track : theme.line
+                Rectangle { height: 4; radius:2; width:parent.width*slider.visualPosition; color:parent.parent.ink }
+            }
+            Rectangle {
+                width:12;height:12;radius:6
+                x:parent.railStart + parent.span*slider.visualPosition - 6; y:Math.round(parent.height/2)-6
+                color:slider.activeFocus ? theme.text : parent.ink
+            }
+        }
         onMoved: root.edited(value)
         onPressedChanged: if (!pressed) root.editingFinished()
         ToolTip.visible: hovered || pressed
@@ -46,7 +67,7 @@ RowLayout {
             text = root.value.toLocaleString(Qt.locale(), 'f', root.decimals)
             root.editingFinished()
         }
-        Label { anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter; text: root.suffix; font: number.font; color: theme.text }
+        Label { anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter; text: root.suffix; font: number.font; color: theme.muted }
         Accessible.name: root.caption + "数值"
     }
 }

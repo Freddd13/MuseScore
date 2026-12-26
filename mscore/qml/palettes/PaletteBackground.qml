@@ -29,7 +29,9 @@ Canvas {
     property int cellHeight: 24
 
     property color background: mscore.paletteBackground
-    property color gridColor: enabled ? "#808080" : "#55808080"
+    property color gridColor: typeof studioPalette !== "undefined" && studioPalette.studio
+                               ? studioPalette.line : enabled ? "#808080" : "#55808080"
+    onBackgroundChanged: if (visible) requestPaint()
 
     onVisibleChanged: {
         if (visible)

@@ -26,6 +26,10 @@
         <file alias="data/orders.xml">../share/instruments/orders.xml</file>
         <file alias="themes/style_light_fusion.css">../share/themes/style_light_fusion.css</file>
         <file alias="themes/style_dark_fusion.css">../share/themes/style_dark_fusion.css</file>
+        <file alias="themes/style_kumo_studio.css">../share/themes/style_kumo_studio.css</file>
+        <file alias="themes/studio-check.svg">../share/themes/studio-check.svg</file>
+        <file alias="themes/studio-up.svg">../share/themes/studio-up.svg</file>
+        <file alias="themes/studio-down.svg">../share/themes/studio-down.svg</file>
         <file alias="themes/palette_light_fusion.json">../share/themes/palette_light_fusion.json</file>
         <file alias="themes/palette_dark_fusion.json">../share/themes/palette_dark_fusion.json</file>
         <file>data/maintenance.svg</file>

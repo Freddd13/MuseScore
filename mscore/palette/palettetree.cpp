@@ -18,6 +18,7 @@
 //=============================================================================
 
 #include "palettetree.h"
+#include "mscore/workflow/studiotheme.h"
 #include "../temposymbols.h"
 #include "../handbracketsettings.h"
 
@@ -1201,7 +1202,28 @@ void PaletteCellIconEngine::paint(QPainter* painter, const QRect& r, QIcon::Mode
       QPainter& p = *painter;
       p.save(); // so we can restore it later
       p.setRenderHint(QPainter::Antialiasing, true);
-      paintCell(p, r, mode == QIcon::Selected, state == QIcon::On);
+      const auto el = _cell ? _cell->element.get() : nullptr;
+      // The score renderer also draws black ink internally. Tint the thumbnail only.
+      if (StudioTheme::active() && el && !el->isChord() && !el->isIcon()
+          && el->type() != ElementType::IMAGE && !r.isEmpty()) {
+            const auto dpr = p.device()->devicePixelRatioF();
+            QImage glyph(r.size() * dpr, QImage::Format_ARGB32_Premultiplied);
+            glyph.setDevicePixelRatio(dpr);
+            glyph.fill(Qt::transparent);
+            QPainter ink(&glyph);
+            ink.setRenderHint(QPainter::Antialiasing);
+            ink.save();
+            const QRect cell(QPoint(), r.size());
+            paintCell(ink, cell, false, false);
+            ink.restore();
+            ink.setCompositionMode(QPainter::CompositionMode_SourceIn);
+            ink.fillRect(cell, QColor("#E6ECF5"));
+            ink.end();
+            paintBackground(p, r, mode == QIcon::Selected, state == QIcon::On);
+            p.drawImage(r.topLeft(), glyph);
+            }
+      else
+            paintCell(p, r, mode == QIcon::Selected, state == QIcon::On);
       p.restore(); // return painter to saved initial state (undo any changes to pen, coordinates, font, etc.)
       }
 

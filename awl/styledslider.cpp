@@ -141,7 +141,8 @@ void StyledSlider::paintEvent(QPaintEvent *ev)
     double midPtPix = w / 2.0;
 
     //Ticks
-    p.setPen(QPen(_tickColor));
+    const bool studio = property("studioFader").toBool();
+    p.setPen(QPen(studio ? QColor("#454F5F") : _tickColor));
 
 //    for (qreal yVal = _minValue; yVal <= _maxValue + .00001; yVal += _numMinorTicks) {
 //          qreal yPix = (yVal - _minValue) / valueSpan;
@@ -197,6 +198,17 @@ void StyledSlider::paintEvent(QPaintEvent *ev)
     QRectF bgRect(x0, _margin, _barThickness, barLength);
     QRectF hiliteRect(x0, yPix, _barThickness, barLength - y1);
 
+    if (studio) {
+          p.setRenderHint(QPainter::Antialiasing);
+          p.setPen(QPen(QColor("#353D4B"), 4, Qt::SolidLine, Qt::RoundCap));
+          p.drawLine(QPointF(midPtPix, _margin), QPointF(midPtPix, _margin + barLength));
+          p.setPen(QPen(QColor("#4EA1F3"), 4, Qt::SolidLine, Qt::RoundCap));
+          p.drawLine(QPointF(midPtPix, yPix), QPointF(midPtPix, _margin + barLength));
+          p.setPen(Qt::NoPen);
+          p.setBrush(QColor(hasFocus() ? "#A6D4FF" : "#4EA1F3"));
+          p.drawEllipse(QPointF(midPtPix, yPix), 6, 6);
+          return;
+          }
     p.fillRect(bgRect, QBrush(_backgroundColor));
 
     p.fillRect(hiliteRect, QBrush(_hilightColor));

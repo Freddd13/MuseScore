@@ -34,6 +34,50 @@ if (qEnvironmentVariableIsSet("KUMO_STUDIO_TEST")) {
         return true;
     };
     QVERIFY(captured("arrange"));
+    if (qEnvironmentVariableIsSet("KUMO_STUDIO_VISUAL_REVIEW")) {
+        main->resize(1920,1080);
+        main->resizeDocks({palette},{288},Qt::Horizontal);
+        QTest::qWait(180);
+        // Inspect real palette cells, not just the closed category headers.
+        for (const auto& label : {QString("谱号"), QString("拍号")}) {
+            QQuickItem* header = nullptr;
+            QList<QQuickItem*> pending{paletteView->rootObject()};
+            while (!pending.isEmpty()) {
+                auto item = pending.takeFirst();
+                pending.append(item->childItems());
+                if (!QByteArray(item->metaObject()->className()).startsWith("TreePaletteHeader")
+                    || !item->isVisible() || item->width() < 40)
+                    continue;
+                const auto y = item->mapToScene(QPointF()).y();
+                if (y < 0 || y >= paletteView->height() - 20)
+                    continue;
+                if (item->property("text").toString() == label) {
+                    header = item;
+                    break;
+                }
+                if (!item->property("expanded").toBool() &&
+                    (!header || y < header->mapToScene(QPointF()).y()))
+                    header = item;
+            }
+            QVERIFY(header);
+            if (!header->property("expanded").toBool()) {
+                QTest::mouseClick(paletteView,Qt::LeftButton,Qt::NoModifier,
+                    header->mapToScene(QPointF(10,header->height()/2)).toPoint());
+                QTRY_VERIFY(header->property("expanded").toBool());
+                QTest::qWait(240);
+            }
+        }
+        getAction("toggle-mixer")->trigger();
+        QTest::qWait(250);
+        QVERIFY(captured("palette-mixer"));
+        getAction("toggle-mixer")->trigger();
+        dock->show();
+        dock->raise();
+        main->resizeDocks({dock},{490},Qt::Vertical);
+        QTRY_VERIFY(quick->isVisible());
+        QVERIFY(captured("reference"));
+        return;
+    }
     QVERIFY(nav->isVisible()&&enable->isChecked());
     auto before=palette->width();
     QVERIFY(QMetaObject::invokeMethod(root,"toggleReferencePlayback"));

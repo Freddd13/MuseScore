@@ -1,4 +1,5 @@
 #include "workflow/toolicons.h"
+#include "mscore/workflow/studiotheme.h"
 #include "scorevideo/scorevideopanel.h"
 //=============================================================================
 //  MuseScore
@@ -8617,9 +8618,10 @@ void tryToRequestTelemetryPermission()
 static void applyUiPalette(bool studio)
       {
 
+      const bool useDark = studio || preferences.isThemeDark();
 #ifdef Q_OS_MAC
       // On Mac, update the color of the window title bars
-      CocoaBridge::setWindowAppearanceIsDark(preferences.isThemeDark());
+      CocoaBridge::setWindowAppearanceIsDark(useDark);
 #endif
 
 #if defined(WIN_PORTABLE)
@@ -8629,11 +8631,11 @@ static void applyUiPalette(bool studio)
 #endif
 
       // set UI Color Palette
-      QPalette p(QApplication::palette());
-      QString jsonPaletteFilename = preferences.isThemeDark() ? "palette_dark_fusion.json" : "palette_light_fusion.json";;
+      QPalette p = qApp->style()->standardPalette();
+      QString jsonPaletteFilename = useDark ? "palette_dark_fusion.json" : "palette_light_fusion.json";
       QFile jsonPalette(QString(":/themes/%1").arg(jsonPaletteFilename));
       // read from Documents TODO: remove this
-      if (QFile::exists(QString("%1/%2").arg(wd, "ms_palette.json")))
+      if (!studio && QFile::exists(QString("%1/%2").arg(wd, "ms_palette.json")))
             jsonPalette.setFileName(QString("%1/%2").arg(wd, "ms_palette.json"));
       if (jsonPalette.open(QFile::ReadOnly | QFile::Text)) {
             QJsonDocument d = QJsonDocument::fromJson(jsonPalette.readAll());
@@ -8645,25 +8647,16 @@ static void applyUiPalette(bool studio)
                         p.setColor(static_cast<QPalette::ColorRole>(metaEnum.value(i)), QColor(v.toString()));
                   }
             }
-      if (studio) {
-            p.setColor(QPalette::Window, QColor("#20242b"));
-            p.setColor(QPalette::Base, QColor("#181b21"));
-            p.setColor(QPalette::AlternateBase, QColor("#232830"));
-            p.setColor(QPalette::Button, QColor("#292f38"));
-            p.setColor(QPalette::Highlight, QColor("#345677"));
-            for (const auto role : {QPalette::Text, QPalette::WindowText, QPalette::ButtonText, QPalette::HighlightedText}) {
-                  p.setColor(role, QColor("#e8ecf1"));
-                  p.setColor(QPalette::Disabled,role,QColor("#8592a3"));
-                  }
-            }
+      if (studio)
+            StudioTheme::apply(p);
       QApplication::setPalette(p);
 
       // set UI Style
       QString css;
-      QString styleFilename = preferences.isThemeDark() ? "style_dark_fusion.css" : "style_light_fusion.css";
+      QString styleFilename = useDark ? "style_dark_fusion.css" : "style_light_fusion.css";
       QFile fstyle(QString(":/themes/%1").arg(styleFilename));
       // read from Documents TODO: remove this
-      if (QFile::exists(QString("%1/%2").arg(wd, "ms_style.css")))
+      if (!studio && QFile::exists(QString("%1/%2").arg(wd, "ms_style.css")))
             fstyle.setFileName(QString("%1/%2").arg(wd, "ms_style.css"));
       if (fstyle.open(QFile::ReadOnly | QFile::Text)) {
             QTextStream in(&fstyle);
@@ -8675,7 +8668,7 @@ static void applyUiPalette(bool studio)
       css.replace("$voice3-bgcolor", MScore::selectColor[2].name(QColor::HexRgb));
       css.replace("$voice4-bgcolor", MScore::selectColor[3].name(QColor::HexRgb));
 
-      if (preferences.isThemeDark()) {
+      if (useDark) {
             css.replace("$buttonHighlightDisabledOff", Ms::preferences.getColor(PREF_UI_BUTTON_HIGHLIGHT_COLOR_DISABLED_DARK_OFF).name().toLatin1());
             css.replace("$buttonHighlightDisabledOn", Ms::preferences.getColor(PREF_UI_BUTTON_HIGHLIGHT_COLOR_DISABLED_DARK_ON).name().toLatin1());
             css.replace("$buttonHighlightEnabledOff", Ms::preferences.getColor(PREF_UI_BUTTON_HIGHLIGHT_COLOR_ENABLED_DARK_OFF).name().toLatin1());
@@ -8688,8 +8681,11 @@ static void applyUiPalette(bool studio)
             css.replace("$buttonHighlightEnabledOn", Ms::preferences.getColor(PREF_UI_BUTTON_HIGHLIGHT_COLOR_ENABLED_LIGHT_ON).name().toLatin1());
             }
 
-      if (studio)
-            css += QStringLiteral("QMainWindow::separator {background:#383f4a;} QDockWidget::title {background:#20242b; padding:4px; color:#cdd6e3;} QToolBar {background:#20242b; border-color:#383f4a;} QTabBar::tab {background:#242a33; color:#c2cedd; border:0; padding:5px 10px;} QTabBar::tab:selected {background:#334254; color:#e8f4ff;}");
+      if (studio) {
+            QFile rules(":/themes/style_kumo_studio.css");
+            if (rules.open(QFile::ReadOnly | QFile::Text))
+                  css += QString::fromUtf8(rules.readAll());
+            }
       qApp->setStyleSheet(QString("*, QSpinBox { font: %1pt \"%2\" } ")
                   .arg(QString::number(preferences.getDouble(PREF_UI_THEME_FONTSIZE)), preferences.getString(PREF_UI_THEME_FONTFAMILY)) + css);
       }

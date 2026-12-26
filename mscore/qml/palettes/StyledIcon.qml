@@ -22,16 +22,20 @@ import QtGraphicalEffects 1.0
 
 Item {
     property string source: ""
-    property color color: globalStyle.buttonText
+    readonly property bool studio: typeof studioPalette !== "undefined" && !!studioPalette.studio
+    property color color: studio ? (parent && parent.hovered ? studioPalette.text : studioPalette.secondary)
+                                 : globalStyle.buttonText
 
     Image {
         id: img
         anchors.fill: parent
         fillMode: Image.PreserveAspectFit
-        source: parent.source
+        source: parent.studio && parent.source ? "image://kumo-palette/" + parent.source.split("/").pop()
+                                                 + "/" + String(parent.color).replace("#","") : parent.source
     }
 
     ColorOverlay {
+        visible: !parent.studio
         anchors.fill: img
         source: img
         color: parent.color

@@ -254,7 +254,17 @@ void PerformanceEditor::renderOriginalVelocity(QPainter& painter, const QRectF& 
       const int from = qBound(0, tickForX(rect.left(), onScore), _endTick);
       const int until = qBound(from, tickForX(rect.right(), onScore), _endTick);
       if (from >= until) return;
-      QVector<QRectF> labels;
+      struct Tag {
+            int tick, value;
+            QRectF lane;
+            QPointF at;
+            QString mark;
+            QStringList staves;
+            QColor color;
+            bool enabled;
+      };
+      QVector<Tag> tags;
+      QHash<QString,int> groups;
       for (int staff : _velocityStaves) {
             const int index = _velocityStaffNote.value(staff, -1);
             if (index < 0 || staff >= _velocityReferences.size()) continue;
@@ -302,24 +312,74 @@ void PerformanceEditor::renderOriginalVelocity(QPainter& painter, const QRectF& 
                   const QString identity = name + QLatin1Char(':') + QString::number(value);
                   if (labelled.contains(identity)) continue;
                   const QPointF point(xForTick(tick, onScore), yForValue(value, lane, onScore));
-                  const QString text = tr("谱表 %1 · %2 %3").arg(staff + 1).arg(name).arg(value);
-                  const double width = painter.fontMetrics().horizontalAdvance(text) + 8;
-                  const double height = painter.fontMetrics().height() + 2;
-                  const double offsets[4]{-height - 3, 3, -2 * height - 5, height + 5};
-                  for (int attempt = 0; attempt < 12; ++attempt) {
-                        const double left = qBound(lane.left(), point.x() + 4 + (attempt / 4) * (width + 6), qMax(lane.left(), lane.right() - width));
-                        const QRectF box(left, point.y() + offsets[attempt % 4], width, height);
-                        if (!lane.contains(box)) continue;
-                        if (std::any_of(labels.cbegin(), labels.cend(), [&](const QRectF& used) { return box.intersects(used); })) continue;
-                        painter.setPen(QPen(onScore ? color.darker(160) : color, 1));
-                        painter.fillRect(box, onScore ? QColor("#f1f2ef") : _appearance.colors[PerformanceAppearance::Background]);
-                        painter.drawText(box.adjusted(4, 0, -4, 0), Qt::AlignVCenter, text);
-                        labels.append(box);
-                        labelled.insert(identity);
-                        break;
+                  const auto id = QString::number(tick) + "/" + identity + "/" + QString::number(lane.top())
+                              + (note.enabled ? "/on" : "/off");
+                  if (!groups.contains(id)) {
+                        groups.insert(id,tags.size());
+                        const QColor ink = onScore ? color.darker(160) : QColor(staff%2 ? "#E2CFA8" : "#CBE0F2");
+                        tags.append({tick,value,lane,point,name,{},ink,note.enabled});
                         }
+                  tags[groups.value(id)].staves.append(QString::number(staff+1));
+                  labelled.insert(identity);
                   }
             }
+      if (tags.isEmpty()) return;
+
+      // Reserve a narrow vertical strip for each visible stem and its largest
+      // selection ring. The cached reference layer is independent of selection.
+      QVector<QRectF> slotsByX;
+      const auto first = std::lower_bound(_notes.cbegin(), _notes.cend(), from,
+            [](const NoteInfo& n, int t) { return n.tick < t; });
+      auto reserveHandle = [&](int i) {
+            const auto& n = _notes[i];
+            if (!n.inScope || (!n.enabled && !_ghostVoices) || !hasNoteValue(n)) return;
+            const auto lane = velocityLane(i,rect,onScore);
+            const double x = xForNote(i,onScore);
+            if (lane.isEmpty() || x < lane.left()-7 || x > lane.right()+7) return;
+            const auto y = velocityY(i,rect,onScore);
+            slotsByX.append(QRectF(x-7, y-8, 14, qMax(16.,lane.bottom()-y+8)).intersected(lane));
+      };
+      if (onScore) {
+            for (int i : _systemIndices) reserveHandle(i);
+            std::sort(slotsByX.begin(), slotsByX.end(), [](const QRectF& a, const QRectF& b) {return a.left()<b.left();});
+            }
+      else {
+            for (auto it = first; it != _notes.cend() && it->tick <= until; ++it)
+                  reserveHandle(int(it-_notes.cbegin()));
+            }
+      QVector<QRectF> labels;
+      painter.save();
+      painter.setRenderHint(QPainter::Antialiasing);
+      for (const auto& tag : tags) {
+            const QString text = tr("谱表 %1 · %2 %3").arg(tag.staves.join("/"),tag.mark).arg(tag.value);
+            const double width = painter.fontMetrics().horizontalAdvance(text)+12;
+            const double height = painter.fontMetrics().height()+3;
+            const auto lane=tag.lane.adjusted(1,1,-1,-1);
+            if (lane.width()<width || lane.height()<height) continue;
+            QRectF box;
+            for (int shift=0; shift<4 && box.isEmpty(); ++shift) {
+                  const double left=qBound(lane.left(),tag.at.x()+4+shift*(width+4),lane.right()-width);
+                  double bottom=qMin(lane.bottom(),tag.at.y()-5);
+                  auto it=std::lower_bound(slotsByX.cbegin(),slotsByX.cend(),left,
+                        [](const QRectF& handle,double pos){return handle.right()<pos;});
+                  for (;it!=slotsByX.cend() && it->left()<=left+width;++it)
+                        if (it->intersects(lane)) bottom=qMin(bottom,it->top()-2);
+                  QRectF candidate(left,bottom-height,width,height);
+                  for (const auto& used: labels)
+                        if (used.intersects(candidate)) candidate.moveBottom(used.top()-3);
+                  if (lane.contains(candidate) && std::none_of(labels.cbegin(),labels.cend(),
+                        [&](const QRectF& used){return used.intersects(candidate);})) box=candidate;
+                  }
+            if (box.isEmpty()) continue;
+            labels.append(box);
+            painter.setOpacity(tag.enabled ? 1. : .55);
+            painter.setPen(QPen(QColor(145,165,185,64),1));
+            painter.setBrush(onScore ? QColor(246,247,244,239) : QColor(24,28,34,217));
+            painter.drawRoundedRect(box,3,3);
+            painter.setPen(tag.color);
+            painter.drawText(box,Qt::AlignCenter,text);
+            }
+      painter.restore();
       }
 void PerformanceEditor::rebuildScoreNoteRows()
       {

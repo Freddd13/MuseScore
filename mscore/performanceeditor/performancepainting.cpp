@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL version 2, see LICENCE.GPL.
 #include "performanceeditor.h"
+#include "pianokeycolors.h"
 #include "performancelabels.h"
 #include "../workflow/editorareas.h"
 #ifdef SCRIPT_INTERFACE
@@ -108,8 +109,9 @@ void PerformanceEditor::paintBackground(QPainter& painter, PerformanceSurface su
             QVector<QPair<int, QRectF>> labels;
             for (bool black : {false, true}) for (int pitch = low; pitch <= high; ++pitch) {
                   if (PerformanceKeyboard::isBlack(pitch) != black || !_viewport.showsPitch(pitch)) continue;
-                  painter.setPen(QPen(QColor(black ? "#161616" : "#777777"), 1)); painter.setBrush(QColor(black ? "#161616" : "#f1f1f1"));
-                  if(_keyboardMode==1&&!_usedPitches.contains(pitch))painter.setOpacity(.28);
+                  const QColor key = PianoKeyColors::key(black, _keyboardMode==1 && !_usedPitches.contains(pitch));
+                  painter.setPen(QPen(black ? key : QColor("#8993A2"), 1));
+                  painter.setBrush(key);
                   if(_keyboardMode==2&&!_viewport.pitchRows.isEmpty())painter.drawRect(QRectF(0,_viewport.pitchY(pitch),PerformanceViewport::gutter*(black?.58:1.),_viewport.rowHeight));
                   else painter.drawPolygon(PerformanceKeyboard::shape(pitch, _viewport.topPitch, _viewport.rowHeight, PerformanceViewport::gutter));
                   if (_keyboardNames && (_viewport.rowHeight >= 10 || pitch % 12 == 0)) {
@@ -117,7 +119,6 @@ void PerformanceEditor::paintBackground(QPainter& painter, PerformanceSurface su
                         const auto keyBounds = (_keyboardMode==2&&!_viewport.pitchRows.isEmpty()) ? QRectF(0,y,PerformanceViewport::gutter,_viewport.rowHeight) : PerformanceKeyboard::shape(pitch,_viewport.topPitch,_viewport.rowHeight,PerformanceViewport::gutter).boundingRect();
                         labels.append(qMakePair(pitch, keyBounds));
                         }
-                  painter.setOpacity(1);
                   }
             // Keep text above adjacent key shapes at compact pitch zoom.
             QFont font = painter.font(); font.setPixelSize(qBound(7, int(_viewport.rowHeight * .82), 12)); painter.setFont(font);
@@ -127,11 +128,9 @@ void PerformanceEditor::paintBackground(QPainter& painter, PerformanceSurface su
                   if (center < 0 || center > widget->height()) continue;
                   const int pitch = label.first;
                   const bool black = PerformanceKeyboard::isBlack(pitch);
-                  painter.setPen(black ? QColor("#ededed") : QColor("#292929"));
-                  painter.setOpacity(_keyboardMode == 1 && !_usedPitches.contains(pitch) ? .28 : 1.);
                   const double y = qBound(0., center - labelHeight / 2, qMax(0., widget->height() - labelHeight));
-                  painter.drawText(QRectF(black ? 2 : PerformanceViewport::gutter * .58 + 2, y,
-                        PerformanceViewport::gutter * (black ? .58 : .42) - 4, labelHeight), Qt::AlignCenter, pitchName(pitch));
+                  PianoKeyColors::label(painter, QRectF(black ? 2 : PerformanceViewport::gutter * .58 + 2, y,
+                        PerformanceViewport::gutter * (black ? .58 : .42) - 4, labelHeight), pitchName(pitch), black, pitch % 12 == 0);
                   }
             painter.setOpacity(1);
             painter.restore();

@@ -18,6 +18,7 @@
 //=============================================================================
 
 #include "mixer.h"
+#include "mscore/workflow/studiotheme.h"
 
 #include <QtGlobal>
 #include <qmessagebox.h>
@@ -43,6 +44,19 @@
 #include "mixertrackitem.h"
 
 namespace Ms {
+
+class MixerScroll final : public QScrollArea {
+public:
+      using QScrollArea::QScrollArea;
+      QSize sizeHint() const override
+            {
+            auto size = QScrollArea::sizeHint();
+            if (StudioTheme::active() && widget())
+                  size.setWidth(qBound(456, widget()->sizeHint().width() + 20, 520));
+            return size;
+            }
+      };
+
 
 #define _setValue(__x, __y) \
       __x->blockSignals(true); \
@@ -89,7 +103,7 @@ Mixer::Mixer(QWidget* parent)
       if (personalFeaturesEnabled()) {
             // Keep the existing mixer form intact; scrolling lets bottom tools
             // expand without the form's minimum height enlarging the window.
-            auto scroll = new QScrollArea(this);
+            auto scroll = new MixerScroll(this);
             scroll->setObjectName("mixerContentScroll");
             scroll->setWidgetResizable(true);
             scroll->setFrameShape(QFrame::NoFrame);
@@ -132,6 +146,16 @@ Mixer::Mixer(QWidget* parent)
       QIcon iconSliderHead;
       iconSliderHead.addFile(QStringLiteral(":/data/icons/mixer-slider-handle-vertical.svg"), QSize(), QIcon::Normal, QIcon::Off);
       masterSlider->setSliderHeadIcon(iconSliderHead);
+      const QIcon classicArrow = toggleDetailsButton->icon();
+      auto updateFader = [this, classicArrow] {
+            QIcon arrow(":/themes/studio-down.svg");
+            arrow.addFile(":/themes/studio-up.svg", QSize(), QIcon::Normal, QIcon::On);
+            toggleDetailsButton->setIcon(StudioTheme::active() ? arrow : classicArrow);
+            masterSlider->setProperty("studioFader", StudioTheme::active());
+            masterSlider->update();
+            };
+      connect(qApp, &QApplication::paletteChanged, this, updateFader);
+      updateFader();
 
       connect(toggleDetailsButton, &QPushButton::toggled, this, &Mixer::showDetailsToggled);
       connect(masterSlider, SIGNAL(valueChanged(double)), SLOT(masterVolumeChanged(double)));

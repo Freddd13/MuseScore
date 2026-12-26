@@ -25,7 +25,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
-#include <QStackedWidget>
 #include <QVBoxLayout>
 #include <memory>
 
@@ -80,6 +79,7 @@ void collectGeometry(void* data, Element* item)
 QDoubleSpinBox* distance(QWidget* owner, double minimum = -10.0)
 {
     auto field = new QDoubleSpinBox(owner);
+    field->setAlignment(Qt::AlignRight);
     field->setRange(minimum, 20.0);
     field->setDecimals(2);
     field->setSingleStep(0.25);
@@ -314,12 +314,21 @@ void openEngravingTools(MuseScore* window)
     mode->setObjectName("kumoEngravingTool");
     mode->addItems({tr("符号位置"), tr("横向间距"), tr("谱表与分行")});
     layout->addWidget(mode);
-    auto pages = new QStackedWidget(content);
-    layout->addWidget(pages);
+    layout->setContentsMargins(10,10,10,10);
+    layout->setSpacing(9);
+    // Only the visible form contributes to the height above the action row.
+    int pageIndex = 0;
     auto page = [&] {
-        auto widget = new QWidget(pages);
-        pages->addWidget(widget);
-        return new QFormLayout(widget);
+        const int index = pageIndex++;
+        auto widget = new QWidget(content);
+        layout->addWidget(widget);
+        widget->setVisible(mode->currentIndex()==index);
+        QObject::connect(mode,QOverload<int>::of(&QComboBox::currentIndexChanged),widget,
+                         [widget,index](int active){widget->setVisible(active==index);});
+        auto form = new QFormLayout(widget);
+        form->setContentsMargins(0,0,0,0);
+        form->setSpacing(9);
+        return form;
     };
     auto symbols = page();
     auto x = distance(content), y = distance(content);
@@ -328,6 +337,7 @@ void openEngravingTools(MuseScore* window)
     auto spacing = page();
     auto leading = distance(content);
     auto stretch = new QDoubleSpinBox(content);
+    stretch->setAlignment(Qt::AlignRight);
     stretch->setRange(25, 400);
     stretch->setValue(100);
     stretch->setSuffix("%");
@@ -383,7 +393,6 @@ void openEngravingTools(MuseScore* window)
         status->setText(instructions.at(index));
     };
     prompt(0);
-    QObject::connect(mode, QOverload<int>::of(&QComboBox::currentIndexChanged), pages, &QStackedWidget::setCurrentIndex);
     QObject::connect(mode, QOverload<int>::of(&QComboBox::currentIndexChanged), content, prompt);
     const auto tool = [=] {
         if (mode->currentIndex() == 0)

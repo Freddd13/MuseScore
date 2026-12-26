@@ -31,7 +31,7 @@ SpectrumDisplayControls::SpectrumDisplayControls(QWidget *parent) : QWidget(pare
                                {"pitchHint",0},
                                {"harmonicCount",10},
                                {"harmonicOpacity",.85},
-                               {"harmonicColor",QString("#ffdd88")},
+                               {"harmonicColor",QString("#E2B354")},
                                {"middle", QString("#20a5b6")},
                                {"high", QString("#f5db87")}};
     setProperty("documentDefaults", defaults);

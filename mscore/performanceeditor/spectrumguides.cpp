@@ -1,5 +1,7 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #include "spectrumpane.h"
+#include "spectrumbeat.h"
+#include <algorithm>
 #include "../workflow/workspaceviews.h"
 #include "performanceeditor.h"
 #include "spectrumdisplay.h"
@@ -58,11 +60,12 @@ void SpectrumPane::hoverChanged(QPointF point, bool overlay)
     if(_displayControls->values().value("pitchHint",0).toInt()<2) {
         auto surface=overlay?static_cast<QWidget*>(_editor->_noteCanvas):_canvas;
         surface->update(_hoverHintRect);
-        const auto at=_displayControls->values().value("pitchHint",0).toInt()==1
-            ?QPoint(PerformanceViewport::gutter+8,30):point.toPoint()+QPoint(14,16);
-        const QPoint corner(qBound(PerformanceViewport::gutter,at.x()-8,qMax(PerformanceViewport::gutter,surface->width()-370)),
-                            qBound(0,at.y()-5,qMax(0,surface->height()-75)));
-        surface->update(QRect(corner,QSize(370,75)).intersected(surface->rect()));
+        if (_displayControls->values().value("pitchHint",0).toInt()==1)
+            surface->update(QRect(PerformanceViewport::gutter,0,355,108));
+        else
+            surface->update(QRect(point.toPoint()-QPoint(340,98),QSize(680,196)));
+        if (_hasPick && _harmonics->isChecked())
+            surface->update(QRect(PerformanceViewport::gutter,0,150,surface->height()));
     }
     const int height = overlay ? _editor->_noteCanvas->height() : _canvas->height();
     int pitch = -1;
@@ -145,37 +148,59 @@ void SpectrumPane::paintReferences(QPainter& p, const QRectF& bounds, bool overl
         return;
     p.save();
     auto font = p.font();
-    font.setPixelSize(qMax(9, p.fontMetrics().height() - 2));
+    font.setPixelSize(11);
     p.setFont(font);
-    double labelTop[2] = {bounds.height() + 20, bounds.height() + 20};
+    struct Guide { int number; double y; QString label; };
+    QVector<Guide> guides;
+    const qreal left = PerformanceViewport::gutter+7;
+    const qreal right = bounds.right()-PerformanceViewport::rightMargin-4;
+    const qreal lineHeight = p.fontMetrics().height()+2;
+    const qreal top = _beatControls->values().value("visible").toBool() ? 29 : 16;
+    const qreal bottom = bounds.bottom()-lineHeight-2;
     for (int harmonic = 1; harmonic <= count; ++harmonic) {
         const double y = yAtPitch(_cursorPitch + 12. * std::log2(harmonic), overlay);
         if (y < 0 || y > bounds.bottom())
             continue;
         const QString label = harmonic == 1 ? tr("1 · 基音") : tr("%1倍").arg(harmonic);
-        const double width = p.fontMetrics().horizontalAdvance(label) + 8;
+        guides.append(Guide{harmonic, y, label});
         color.setAlphaF(opacity * (harmonic == 1 ? 1. : .8));
         const auto style = harmonic == 1 ? Qt::SolidLine : Qt::DashLine;
         p.setPen(QPen(QColor(0, 0, 0, qRound(190 * opacity)), 3.5, style));
         p.drawLine(QPointF(PerformanceViewport::gutter, y), QPointF(bounds.right(), y));
         p.setPen(QPen(color, harmonic == 1 ? 1.7 : 1.2, style));
         p.drawLine(QPointF(PerformanceViewport::gutter, y), QPointF(bounds.right(), y));
-        const double height = p.fontMetrics().height() + 2;
-        int column = harmonic == 1 ? 0 : harmonic % 2;
-        double top = qMin(y - height / 2, labelTop[column] - height - 2);
-        if (top < 0) {
-            column = 1 - column;
-            top = qMin(y - height / 2, labelTop[column] - height - 2);
+    }
+    // Draw labels last. Prioritise the line under the pointer in a dense stack.
+    const bool hovering = _hoverKey>=0 && _hoverOnRoll==overlay && _hoverPoint.x()>=left;
+    if (hovering) {
+        const auto nearer = [this](const Guide& a, const Guide& b) {
+            return qAbs(a.y-_hoverPoint.y()) < qAbs(b.y-_hoverPoint.y());
+        };
+        const auto hit = std::min_element(guides.begin(),guides.end(),nearer);
+        if (hit!=guides.end() && qAbs(hit->y-_hoverPoint.y())<=5.)
+            std::rotate(guides.begin(),hit,hit+1);
+    }
+    QVector<QRectF> used;
+    p.setRenderHint(QPainter::Antialiasing);
+    const auto step = p.fontMetrics().horizontalAdvance(tr("1 · 基音")) + 14.;
+    for (const auto& guide : guides) {
+        const bool focus = hovering && qAbs(guide.y-_hoverPoint.y())<=5.;
+        if (bottom<top || (guide.y<top-3 && !focus)) continue;
+        const auto y = qBound(top,guide.y-lineHeight/2,bottom);
+        const qreal width = p.fontMetrics().horizontalAdvance(guide.label)+9;
+        for (int column=0;column<2;++column) {
+            const QRectF badge(left+step*column,y,width,lineHeight);
+            if (badge.right()>right || std::any_of(used.cbegin(),used.cend(),[&](const QRectF& b){
+                    return b.intersects(badge.adjusted(-2,-2,2,2)); })) continue;
+            p.setPen(focus?QPen(QColor("#e2b354")):QPen(Qt::NoPen));
+            p.setBrush(QColor(20,24,30,230));
+            p.drawRoundedRect(badge,3,3);
+            color.setAlphaF(qMin(1.,opacity*1.2));
+            p.setPen(color);
+            p.drawText(badge,Qt::AlignCenter,guide.label);
+            used.append(badge);
+            break;
         }
-        if (top < 0)
-            continue;
-        labelTop[column] = top;
-        const QRectF badge(PerformanceViewport::gutter + 3 + column * 52, top, width, height);
-        p.fillRect(badge, QColor(12, 16, 22, 220));
-        p.setPen(color);
-        p.drawText(badge, Qt::AlignCenter, label);
-        if (qAbs(badge.center().y() - y) > height / 2)
-            p.drawLine(QPointF(badge.right(), badge.center().y()), QPointF(badge.right() + 5, y));
     }
     p.restore();
 }
@@ -297,15 +322,27 @@ void SpectrumPane::paintHoverInfo(QPainter& painter,const QRectF& bounds,bool ov
         .arg(note).arg(_hoverFrequency,0,'f',1).arg(_hoverCents>=0?"+":"")
         .arg(_hoverCents,0,'f',0).arg(_hoverTime/1000.,0,'f',3);
     painter.save();
-    auto rect=painter.fontMetrics().boundingRect(QRect(0,0,300,80),Qt::AlignLeft,text).adjusted(-6,-4,6,4);
-    const QPointF at=mode==1?QPointF(PerformanceViewport::gutter+8,30):_hoverPoint+QPointF(14,16);
-    rect.moveTopLeft(QPoint(qBound(PerformanceViewport::gutter+3,qRound(at.x()),qMax(PerformanceViewport::gutter+3,int(bounds.right())-rect.width()-3)),
-                           qBound(0,qRound(at.y()),qMax(0,int(bounds.bottom())-rect.height()-3))));
-    painter.setPen(palette().color(QPalette::ToolTipText));
-    painter.setBrush(palette().color(QPalette::ToolTipBase));
-    painter.drawRoundedRect(rect,3,3);
+    const QRect area = bounds.adjusted(PerformanceViewport::gutter+4,4,
+                                       -PerformanceViewport::rightMargin-4,-4).toAlignedRect();
+    const auto metrics = painter.fontMetrics();
+    const int flags = Qt::AlignLeft|Qt::AlignVCenter|Qt::TextWordWrap;
+    const int maxWidth = qMin(300,area.width()-16);
+    if (maxWidth<40 || area.height()<metrics.height()+6) { painter.restore(); return; }
+    const int width = qMin(maxWidth,metrics.boundingRect(QRect(0,0,300,80),flags,text).width()+2);
+    const int height = metrics.boundingRect(QRect(0,0,width,160),flags,text).height();
+    QRect rect(0,0,width+16,qMin(area.height(),height+10));
+    QPoint point = mode==1 ? area.topLeft()+QPoint(4,26) : _hoverPoint.toPoint()+QPoint(14,16);
+    if (mode==0 && point.x()+rect.width()>area.right()) point.setX(qRound(_hoverPoint.x())-14-rect.width());
+    if (mode==0 && point.y()+rect.height()>area.bottom()) point.setY(qRound(_hoverPoint.y())-12-rect.height());
+    rect.moveLeft(qBound(area.left(),point.x(),area.right()-rect.width()+1));
+    rect.moveTop(qBound(area.top(),point.y(),area.bottom()-rect.height()+1));
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QColor("#E2B354"));
+    painter.setBrush(QColor(24,29,36,235));
+    painter.drawRoundedRect(rect,6,6);
     _hoverHintRect=rect.adjusted(-2,-2,2,2);
-    painter.drawText(rect.adjusted(6,4,-6,-4),Qt::AlignLeft|Qt::AlignVCenter,text);
+    painter.setPen(QColor("#E6ECF5"));
+    painter.drawText(rect.adjusted(7,3,-7,-3),flags,text);
     painter.restore();
 }
 bool SpectrumPane::paintRollPlayhead(QPainter& p, QWidget* widget) const

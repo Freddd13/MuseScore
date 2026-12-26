@@ -18,6 +18,10 @@
 //=============================================================================
 
 #include "palettewidget.h"
+#include "mscore/workflow/studiotheme.h"
+#include <QQmlEngine>
+#include <QQuickImageProvider>
+#include <QImageReader>
 
 #include "musescore.h"
 #include "palette/paletteworkspace.h"
@@ -30,6 +34,31 @@
 #include <QTimer>
 
 namespace Ms {
+
+// Pre-tint cached glyphs. The software Qt Quick backend cannot run ColorOverlay.
+class PaletteGlyphs final : public QQuickImageProvider {
+public:
+      PaletteGlyphs() : QQuickImageProvider(QQuickImageProvider::Image) {}
+      QImage requestImage(const QString& id, QSize* size, const QSize& requested) override
+            {
+            const auto parts = id.split('/');
+            if (parts.size() != 2 || !parts[0].endsWith(".svg") || parts[0].contains(".."))
+                  return {};
+            QImageReader reader(":/qml/palettes/icons/" + parts[0]);
+            const auto extent = requested.isValid() ? requested : QSize(32,32);
+            reader.setScaledSize(reader.size().scaled(extent.boundedTo(QSize(96,96)), Qt::KeepAspectRatio));
+            auto image = reader.read().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+            if (!image.isNull()) {
+                  QPainter painter(&image);
+                  painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                  painter.fillRect(image.rect(), QColor("#" + parts[1]));
+                  }
+            if (size)
+                  *size = image.size();
+            return image;
+            }
+      };
+
 
 //---------------------------------------------------------
 //   PaletteQmlInterface
@@ -76,6 +105,8 @@ PaletteWidget::PaletteWidget(PaletteWorkspace* w, QQmlEngine* e, QWidget* parent
 
       QQmlContext* ctx = rootContext();
       Q_ASSERT(ctx);
+      if (!ctx->engine()->imageProvider("kumo-palette"))
+            ctx->engine()->addImageProvider("kumo-palette", new PaletteGlyphs);
 
       QmlNativeToolTip* tooltip = new QmlNativeToolTip(widget());
 
@@ -116,7 +147,11 @@ void PaletteWidget::retranslate()
 
 void PaletteWidget::setupStyle()
       {
-      if (preferences.getBool(PREF_UI_CANVAS_FG_USECOLOR) && preferences.getBool(PREF_UI_CANVAS_FG_USECOLOR_IN_PALETTES))
+      const bool studio = StudioTheme::active();
+      rootContext()->setContextProperty("studioPalette", studio ? StudioTheme::colors() : QVariantMap());
+      if (studio)
+            qmlInterface->setPaletteBackground(QColor("#262B34"));
+      else if (preferences.getBool(PREF_UI_CANVAS_FG_USECOLOR) && preferences.getBool(PREF_UI_CANVAS_FG_USECOLOR_IN_PALETTES))
             qmlInterface->setPaletteBackground(preferences.getColor(PREF_UI_CANVAS_FG_COLOR));
       else
             qmlInterface->setPaletteBackground(QColor(0xf9f9f9));
