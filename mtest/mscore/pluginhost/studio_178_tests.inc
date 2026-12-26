@@ -34,6 +34,86 @@ if (qEnvironmentVariableIsSet("KUMO_STUDIO_TEST")) {
         return true;
     };
     QVERIFY(captured("arrange"));
+    if (qEnvironmentVariableIsSet("KUMO_SCORE_SPACE")) {
+        // Leave the original audio selected for long enough to cross a Studio
+        // refresh, then put the cursor on a real note and use the score shortcut.
+        auto view = main->currentScoreView();
+        auto playScore = getAction("play");
+        main->activateWindow();
+        QTRY_VERIFY(main->isActiveWindow());
+        // PluginHost starts without the desktop shortcut profile.
+        const auto shortcuts = playScore->shortcuts();
+        const bool attach = !main->actions().contains(playScore);
+        const bool linkedStop = project->property("scoreStopsAudio").toBool();
+        auto restoreKeys = qScopeGuard([&] {
+            project->setProperty("scoreStopsAudio", linkedStop);
+            if (attach) main->removeAction(playScore);
+            playScore->setShortcuts(shortcuts);
+        });
+        playScore->setShortcut(QKeySequence(Qt::Key_Space));
+        if (attach) main->addAction(playScore);
+        auto backToScore = [&] {
+            view->adjustCanvasPosition(keep, false);
+            const auto point = view->toPhysical(keep->canvasPos()).toPoint();
+            QVERIFY(view->visibleRegion().contains(point));
+            QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, point);
+            QTRY_VERIFY(view->hasFocus() && keep->selected());
+            QSignalSpy shortcut(playScore, &QAction::triggered);
+            QTest::qWait(300);
+            QTest::keyClick(view, Qt::Key_Space);
+            QTest::qWait(260);
+            qInfo() << "Score Space" << sequence->isPlaying() << "audio" << project->property("playing")
+                    << "target" << root->property("transportTarget") << "focus" << QApplication::focusWidget();
+            QCOMPARE(shortcut.size(), 1);
+            QTRY_VERIFY_WITH_TIMEOUT(sequence->isPlaying(), 3000);
+            QVERIFY(!project->property("playing").toBool());
+            QTest::keyClick(view, Qt::Key_Space);
+            QTRY_VERIFY(!sequence->isPlaying());
+            sequence->synchronizeStoppedGui();
+        };
+        project->setProperty("scoreStopsAudio", true);
+        for (bool stopFirst : {true, false}) {
+            QVERIFY(click("listen-0"));
+            QVERIFY(click("play"));
+            QTRY_VERIFY_WITH_TIMEOUT(project->property("playing").toBool(), 5000);
+            QTest::qWait(300);
+            if (stopFirst) {
+                QVERIFY(click("play"));
+                QTRY_VERIFY(!project->property("playing").toBool());
+            }
+            backToScore();
+            if (QTest::currentTestFailed()) return;
+        }
+        // The video renderer shares the reference output device. Its audio
+        // must not arm "original" for a subsequent score shortcut.
+        QVERIFY(click("post"));
+        auto videoPanel = main->findChild<ScoreVideoPanel*>();
+        if (!videoPanel || !videoPanel->isVisible()) {
+            QVERIFY(click("video"));
+            videoPanel = main->findChild<ScoreVideoPanel*>();
+        }
+        QVERIFY(videoPanel);
+        auto preview = videoPanel->findChild<QWidget*>("scoreVideoPreview");
+        auto sound = videoPanel->findChild<QComboBox*>("scoreVideoSound");
+        QTRY_VERIFY_WITH_TIMEOUT(preview && preview->isVisible() && sound && sound->count() > 2, 6000);
+        auto doc = videoPanel->document();
+        doc->prepare({{"audioKind", "reference"}, {"audioId", sound->itemData(2).toMap().value("id")},
+                      {"width", 640}, {"height", 360}});
+        QTRY_VERIFY_WITH_TIMEOUT(doc->ready(), 15000);
+        main->resizeDocks({videoPanel}, {280}, Qt::Vertical);
+        project->setProperty("scoreStopsAudio", false);
+        for (bool stopFirst : {true, false}) {
+            preview->setFocus();
+            QTest::keyClick(preview, Qt::Key_Space);
+            QTRY_VERIFY_WITH_TIMEOUT(videoPanel->isPlaying() && project->property("playing").toBool(), 15000);
+            QTest::qWait(300);
+            if (stopFirst) QTest::keyClick(preview, Qt::Key_Space);
+            backToScore();
+            if (QTest::currentTestFailed()) return;
+            QVERIFY(!videoPanel->isPlaying());
+        }
+        return;
+    }
     if (qEnvironmentVariableIsSet("KUMO_STUDIO_VISUAL_REVIEW")) {
         main->resize(1920,1080);
         main->resizeDocks({palette},{288},Qt::Horizontal);

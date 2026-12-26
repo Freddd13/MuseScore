@@ -51,12 +51,12 @@ QString timeText(double seconds)
         .arg(seconds - minutes * 60, 6, 'f', 3, QChar('0'));
 }
 QString previewOwner() { return "score-video-preview"; }
-bool ownPlayback(QObject* project)
+} // namespace
+bool scoreVideoOwnsPlayback(QObject* project)
 {
     return project &&
            project->property("playbackPlan").toMap().value("owner").toString() == previewOwner();
 }
-} // namespace
 class VideoPreview final : public QWidget
 {
   public:
@@ -442,7 +442,7 @@ ScoreVideoPanel::ScoreVideoPanel(QWidget* parent)
         _document.changeSettings({{"volume", value / 100.}});
         if (_playing) {
             auto project = referenceProject();
-            if (ownPlayback(project))
+            if (scoreVideoOwnsPlayback(project))
                 project->setProperty("volume", value / 100.);
         }
     };
@@ -521,6 +521,13 @@ ScoreVideoPanel::ScoreVideoPanel(QWidget* parent)
         _export.cancel();
         _document.cancel();
     });
+    // The preview has its own clock. A delayed render must not take the
+    // device back from a user who already started playback on the score.
+    if (seq)
+        connect(seq, &Seq::started, this, [this] {
+            if (_playing || _playAfterPrepare || _preparingPreview)
+                stopPlayback();
+        });
     connect(_play, &QPushButton::clicked, this, &ScoreVideoPanel::togglePlayback);
     connect(stop, &QPushButton::clicked, this, &ScoreVideoPanel::stopPlayback);
     connect(_sound, QOverload<int>::of(&QComboBox::activated), this, [this] {
@@ -873,7 +880,7 @@ void ScoreVideoPanel::stopPlayback()
     }
     if (_playing && !_previewPlan.isEmpty()) {
         auto project = referenceProject();
-        if (ownPlayback(project)) {
+        if (scoreVideoOwnsPlayback(project)) {
             if (project->property("playing").toBool())
                 _position = project->property("position").toDouble() / 1000;
             QMetaObject::invokeMethod(project, "stop");
@@ -901,7 +908,7 @@ void ScoreVideoPanel::poll()
     if (_playing) {
         if (!_previewPlan.isEmpty()) {
             auto project = referenceProject();
-            if (!ownPlayback(project)) {
+            if (!scoreVideoOwnsPlayback(project)) {
                 stopPlayback();
                 return;
             }

@@ -1,4 +1,7 @@
 topic	path	symbol	line	role	tests
+谱面空格	mscore/workflow/studiobar.cpp	bool StudioBar::playKey(	409	点回谱面后恢复原生播放，保留联合停止	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
+切回谱面	mscore/workflow/studiobar.cpp	bool StudioBar::eventFilter(	312	区分已选材料和正在播放的声音	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
+动态乐谱试听	mscore/scorevideo/scorevideopanel.cpp	bool scoreVideoOwnsPlayback(	55	区分视频预览和原曲播放	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
 Studio 主题	mscore/musescore.cpp	static void applyUiPalette	8618	深色基底与返回经典布局	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
 界面色值	mscore/workflow/studiotheme.h	inline QVariantMap colors	16	Widgets 与 QML 语义颜色	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
 谱号和拍号	mscore/palette/palettetree.cpp	void PaletteCellIconEngine::paint(	1200	只给缩略图着色	mtest/mscore/pluginhost/studio_178_tests.inc#panelsPlaybackRecovery176
@@ -37,8 +40,8 @@ MIDI 写谱草稿	mscore/performanceeditor/miditrackalignment.cpp	void MidiTrack
 扒谱预览草稿	mscore/performanceeditor/rollwriting.cpp	void RollWritingBar::setWritingEnabled	261	启动写音时保留当前扒谱工具页	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
 扒谱定位	mscore/performanceeditor/spectrumguides.cpp	bool SpectrumPane::rollEvent	237	让时间尺点击也用于 MIDI 试听	mtest/mscore/pluginhost/studio_midi_179_tests.inc#panelsPlaybackRecovery176
 五个工作区	mscore/workflow/workspaceviews.cpp	void activate	481	按乐谱与布局恢复主画布、工具栏、左右栏和编辑区域	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
-播放与工作区	mscore/workflow/studiobar.cpp	StudioBar::StudioBar	170	同一处换页、选播放材料和回到经典布局	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
-播放位置	mscore/workflow/studiobar.cpp	void StudioBar::refresh	293	从实际声音位置读取录音时钟、原谱拍位和反复遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+播放与工作区	mscore/workflow/studiobar.cpp	StudioBar::StudioBar	177	同一处换页、选播放材料和回到经典布局	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
+播放位置	mscore/workflow/studiobar.cpp	void StudioBar::refresh	325	从实际声音位置读取录音时钟、原谱拍位和反复遍次	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 首次进入扒谱	mscore/workflow/referencepanel.cpp	QObject* referenceTransport	131	载入已有录音和关联，保留原曲参考面板的显隐	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 编曲与演奏	mscore/workflow/editorareas.cpp	void arrangeTools	182	按当前用途安排编辑工具和画布高度	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 扒谱波形	mscore/performanceeditor/spectrumoverview.h	class SpectrumOverview	12	在整条录音上显示可见区和播放线并定位	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
@@ -839,7 +842,7 @@ MIDI录制与播放	mscore/performanceeditor/miditrackplayback.cpp	void MidiTrac
 动态乐谱视频	mscore/scorevideo/scorevideoexport.cpp	void ScoreVideoExport::encode(	145	后台编码、有限队列与取消	mtest/mscore/pluginhost/scorevideo_164_tests.inc
 动态乐谱面板	mscore/scorevideo/scorevideopanel.cpp	ScoreVideoPanel::ScoreVideoPanel(	286	预览、试听、时间与位置编辑	mtest/mscore/pluginhost/scorevideo_164_tests.inc
 视频原曲声音	mscore/referenceaudio/mediaexport.cpp	void ReferenceAudioExport::render(	30	有界离线解码、空隙与原子声音文件	mtest/mscore/spectrum/tst_spectrum.cpp
-动态乐谱入口	mscore/scorevideo/scorevideopanel.cpp	QAction* scoreVideoAction(	980	共用菜单与工具栏动作、旧工作区恢复及实验开关	mtest/mscore/pluginhost/scorevideo_164_tests.inc
+动态乐谱入口	mscore/scorevideo/scorevideopanel.cpp	QAction* scoreVideoAction(	987	共用菜单与工具栏动作、旧工作区恢复及实验开关	mtest/mscore/pluginhost/scorevideo_164_tests.inc
 谱面输出尺寸	mscore/scorevideo/scorevideo.cpp	const int dotsPerMeter	474	原生文字与音乐符号共同缩放	mtest/mscore/pluginhost/scorevideo_166_review.inc
 视频统一比例	mscore/scorevideo/scorevideoframe.cpp	const double raster =	63	按原谱单位对齐各行	mtest/mscore/pluginhost/scorevideo_166_review.inc
 AI原图尺寸	mscore/workflow/arrangementimages.cpp	const int dotsPerMeter	102	原生谱图设备分辨率	mtest/mscore/pluginhost/scorevideo_166_review.inc

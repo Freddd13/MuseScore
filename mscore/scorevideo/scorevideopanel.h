@@ -62,6 +62,7 @@ class ScoreVideoPanel final : public QDockWidget
     Q_INVOKABLE bool isPlaying() const { return _playing; }
     double position() const { return _position; }
 };
+bool scoreVideoOwnsPlayback(QObject* project);
 QAction* scoreVideoAction(MuseScore*);
 void addScoreVideoAction(QMenu*, MuseScore*);
 } // namespace Ms

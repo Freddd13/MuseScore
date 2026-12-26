@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "studiobar.h"
+#include "mscore/scoreview.h"
+#include "mscore/scorevideo/scorevideopanel.h"
+#include <QFocusEvent>
 #include "mscore/musescore.h"
 #include "mscore/shortcut.h"
 #include "mscore/seq.h"
@@ -42,6 +45,7 @@ QObject* project() {
 // A temporary MIDI take can sound alone or own the score preview. Keep
 // the previous source selected for the next normal play command.
 constexpr int MidiPreview = 3;
+constexpr int VideoPreviewSource = 4;
 #ifdef SCRIPT_INTERFACE
 MidiTrackPane* activeMidiPreview() {
     auto context=workflowContextIfCreated();
@@ -54,8 +58,11 @@ int liveSource() {
     if (activeMidiPreview()) return MidiPreview;
 #endif
     auto audio = project();
-    if (audio && audio->property("playing").toBool())
-        return audio->property("joint").toBool() ? 2 : 0;
+    if (audio && audio->property("playing").toBool()) {
+        if (scoreVideoOwnsPlayback(audio)) return VideoPreviewSource;
+        if (audio->property("joint").toBool()) return 2;
+        if (!seq || !seq->isPlaying()) return 0;
+    }
     return seq && seq->isPlaying() ? 1 : -1;
 }
 QIcon glyph(const QString& name) {
@@ -237,7 +244,10 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
         sources.append(button);
     }
     auto replay = item(bottom,"replay",tr("从句首重听"),"back");
-    connect(replay,&QToolButton::clicked,this,[this]{choose(selected,true);});
+    connect(replay,&QToolButton::clicked,this,[this]{
+        const int live = liveSource();
+        choose(live >= 0 && live < MidiPreview ? live : selected, true);
+    });
     bottom->addStretch();
     if (auto action=main->findChild<QAction*>("kumo-score-video"))
         video = item(bottom,"video",tr("动态乐谱视频"),"post",action);
@@ -287,13 +297,36 @@ void StudioBar::setWorkspace(const QString& mode) {
     if (editor) editor->setVisible(mode=="arrange");
     if (video) video->setVisible(mode=="post");
     compare->setVisible(mode=="daw" || mode=="transcribe");
-    if (liveSource()<0) selected = mode=="transcribe" ? 0 : 1;
+    selectTarget(mode=="transcribe" ? 0 : 1);
     refresh();
+}
+void StudioBar::selectTarget(int target) {
+    selected = target;
+    // The source buttons deliberately keep focus on the score. A new click
+    // belongs to the score even when Qt sends no second focus-in event.
+    if (auto view = main->currentScoreView()) {
+        if (selected == 1) view->removeEventFilter(this);
+        else view->installEventFilter(this);
+    }
+}
+bool StudioBar::eventFilter(QObject* watched, QEvent* event) {
+    // Restoring the docks can focus the score briefly, even in a full-screen
+    // spectrum. Only a user action on the score changes the keyboard target.
+    const auto reason = event->type() == QEvent::FocusIn
+        ? static_cast<QFocusEvent*>(event)->reason() : Qt::OtherFocusReason;
+    if (isVisible() && selected != 1 && watched == main->currentScoreView()
+        && (event->type() == QEvent::MouseButtonPress || reason == Qt::TabFocusReason
+            || reason == Qt::BacktabFocusReason)) {
+        selectTarget(1);
+        refresh();
+    }
+    return QToolBar::eventFilter(watched, event);
 }
 void StudioBar::refresh() {
     auto score = main->currentScore();
     auto active = liveSource();
-    if (active>=0 && active!=MidiPreview) selected=active;
+    // Polling a preview must never change what the next Space press does.
+    const int display = active < 0 ? selected : active;
     const int interval=active>=0 ? 64 : 240;
     if (timer.interval()!=interval) timer.setInterval(interval);
     if (play->isChecked()!=(active>=0)) play->setChecked(active>=0);
@@ -301,7 +334,7 @@ void StudioBar::refresh() {
     if (play->toolTip()!=label) { play->setToolTip(label); play->setAccessibleName(label); }
     play->setEnabled(score || active>=0);
     for (auto button:sources) {
-        button->setChecked(active!=MidiPreview && button->objectName().endsWith(QString::number(selected)));
+        button->setChecked(button->objectName().endsWith(QString::number(display)));
         button->setEnabled(score);
     }
     const auto name=score ? score->masterScore()->fileInfo()->completeBaseName() : QString();
@@ -326,7 +359,10 @@ void StudioBar::refresh() {
             if (t>=r->tick && t<r->tick+r->len()) ++occurrence;
         }
     }
-    if (selected==0) {
+    if (display==VideoPreviewSource) {
+        clock->setText(timeText(project()->property("position").toDouble()));
+        pass->setText(tr("视频预览"));
+    } else if (display==0) {
         if (!player()) { clock->setText(tr("请打开原曲")); pass->clear(); return; }
         const bool ready=player()->property("audioReady").toBool();
         clock->setText(ready ? timeText(player()->property("shownPosition").toDouble()) : tr("请打开原曲"));
@@ -346,35 +382,37 @@ void StudioBar::showHint(QObject* root) {
 }
 void StudioBar::choose(int target, bool restart) {
 #ifdef SCRIPT_INTERFACE
-    if (auto midi=activeMidiPreview()) {
-        midi->stopPreview();
-        selected=target;
+    if (activeMidiPreview() || liveSource() == VideoPreviewSource) {
+        stopSession();
+        selectTarget(target);
         if (!restart) { toggle(); return; }
     }
 #endif
     const int current=liveSource();
     if (current<0 && !restart) {
-        selected=target;
+        selectTarget(target);
         refresh();
         return;
     }
     auto root=player(target!=1 || current==0);
     if (target==1 && (!root || root->property("selectedAssociation").toInt()<0) && (current<0 || current==1)) {
-        selected=1;
+        selectTarget(1);
         getAction("rewind")->trigger();
         if (current<0) getAction("play")->trigger();
     } else if (root) {
         QMetaObject::invokeMethod(root,"chooseTransport",Q_ARG(QVariant,target),Q_ARG(QVariant,restart));
-        selected=root->property("transportTarget").toInt();
+        selectTarget(root->property("transportTarget").toInt());
         showHint(root);
     }
     refresh();
 }
 bool StudioBar::playKey(bool scoreCommand) {
     const auto live=liveSource();
-    // Ordinary score playback stays in ScoreView, including note entry and
-    // accessibility commands. Only redirect it for a reference session.
-    if (scoreCommand && (live==1 || (live<0 && selected==1))) return false;
+    // A joint take stops as a unit. For a separate recording, leave the
+    // decision to pause it to the existing "stop audio on score" preference.
+    if (scoreCommand && (live == 1 || live == VideoPreviewSource ||
+                         (selected == 1 && (live < 0 || live == 0))))
+        return false;
     toggle();
     if (scoreCommand) getAction("play")->setChecked(seq && seq->isPlaying());
     return true;
@@ -406,6 +444,12 @@ void StudioBar::stopSession() {
 #endif
     if (auto audio=project()) {
         if (audio->property("playing").toBool()) {
+            if (scoreVideoOwnsPlayback(audio)) {
+                if (auto panel = main->findChild<ScoreVideoPanel*>()) panel->stopPlayback();
+                else QMetaObject::invokeMethod(audio,"stop");
+                refresh();
+                return;
+            }
             const bool joint=audio->property("joint").toBool();
             if (auto root=player()) QMetaObject::invokeMethod(root,"stopJoint");
             else QMetaObject::invokeMethod(audio,"stop");

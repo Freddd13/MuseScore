@@ -15,7 +15,9 @@ class StudioBar final : public QToolBar {
     QToolButton* editor = nullptr;
     QList<QToolButton*> sources;
     QTimer timer;
-    int selected = 1;
+    int selected = 1; // next play target, independent of other panels' live audio
+    void selectTarget(int);
+    bool eventFilter(QObject*, QEvent*) override;
     void refresh();
     void choose(int target, bool restart);
     void toggle();
