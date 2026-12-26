@@ -16,6 +16,7 @@ public:
   bool load(const QVariantMap &, double rate, QStringList *problems = nullptr,
             bool deferCfx = false);
   bool preparingSources() const;
+  bool preparingSource(int id) const;
   bool adoptPreparedSources(QStringList* problems);
   bool backgroundSource(int slot) const;
   void selectSession(const QString& id, const QString& label, bool retain);

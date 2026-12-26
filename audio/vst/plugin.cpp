@@ -131,6 +131,22 @@ void placeEditorOnScreen(QWidget* window) {
   window->move(qBound(area.left(), frame.left(), qMax(area.left(), area.right() - frame.width() + 1)),
                qBound(area.top(), frame.top(), qMax(area.top(), area.bottom() - frame.height() + 1)));
 }
+// A minimized top-level window still reports isVisible(). Only a user request
+// to open the editor should bring it forward, never the parameter refresh.
+bool presentEditor(QWidget *window, QString *error) {
+  if (window->isMinimized())
+    window->showNormal();
+  else
+    window->show();
+  placeEditorOnScreen(window);
+  window->raise();
+  window->activateWindow();
+  if (window->isVisible() && !window->isMinimized())
+    return true;
+  if (error)
+    *error = QStringLiteral("插件窗口未能显示，请再次打开。");
+  return false;
+}
 QVariantMap Descriptor::value() const {
   return {{"path", path}, {"format", format}, {"uid", uid},
           {"name", name}, {"vendor", vendor}, {"instrument", instrument}};

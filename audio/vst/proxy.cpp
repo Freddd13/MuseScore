@@ -329,6 +329,10 @@ public:
   qint64 tail() const override { return pluginTail; }
   QString presetName() const override { return preset; }
   bool openEditor(QWidget *, QString *error) override {
+    // The isolated editor belongs to a different process. Pass it activation
+    // permission for this explicit open request, without attaching input queues.
+    if (child.state() == QProcess::Running && child.processId() > 0)
+      ::AllowSetForegroundWindow(DWORD(child.processId()));
     const bool opened = rpc({{"op", "editor"}}, error)["ok"].toBool();
     if (opened && bridge.memory)
       InterlockedExchange(&bridge.memory->editorOpen, 1);

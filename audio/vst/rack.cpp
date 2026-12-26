@@ -722,6 +722,10 @@ bool Rack::preparingSources() const {
   return std::any_of(d->slots.begin(), d->slots.end(),
                      [](const auto& slot) { return bool(slot->source.pending); });
 }
+bool Rack::preparingSource(int id) const {
+  const auto* slot = d->find(id);
+  return slot && bool(slot->source.pending);
+}
 bool Rack::backgroundSource(int id) const {
   const auto* slot = d->find(id);
   return slot && slot->source.backgroundOwned;

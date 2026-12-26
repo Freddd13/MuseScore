@@ -275,6 +275,14 @@ void TestPluginHost::cfxLiveStateKeepsEditorInstance() {
     auto panel = main->findChild<QDockWidget*>("kumoVstPanel");
     QVERIFY(panel);
     auto engine = static_cast<VstSynth*>(synth->synthesizer("KumoVST"));
+    // Assignment now prepares CFX asynchronously. Verify that path first.
+    // This test also exercises the direct, parented editor and its live state.
+    QTRY_VERIFY_WITH_TIMEOUT(!engine->rack().preparingSource(channel->bank()), 45000);
+    QVERIFY2(engine->rack().plugin(channel->bank()), qPrintable(engine->problems().join("\n")));
+    if (engine->rack().backgroundSource(channel->bank())) {
+        engine->clearState();
+        restoreVstForScore(score, false);
+    }
     auto plugin = engine->rack().plugin(channel->bank());
     QVERIFY(plugin);
     QVERIFY2(plugin->openEditor(panel, &error), qPrintable(error));

@@ -506,12 +506,8 @@ public:
     return description.name;
   }
   bool openEditor(QWidget *parent, QString *error) override {
-    if (editor) {
-      editor->show();
-      editor->raise();
-      editor->activateWindow();
-      return true;
-    }
+    if (editor)
+      return presentEditor(editor, error);
     if (!(effect->flags & effFlagsHasEditor)) {
       if (error)
         *error = QStringLiteral("这个音源没有独立界面。");
@@ -544,8 +540,7 @@ public:
     }
     editor->setPluginSize(
         QSize(rect->right - rect->left, rect->bottom - rect->top));
-    editor->show();
-    return true;
+    return presentEditor(editor, error);
   }
   bool editorVisible() const override { return editor && editor->isVisible(); }
   void closeEditor() override {

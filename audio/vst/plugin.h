@@ -122,6 +122,7 @@ public:
 std::unique_ptr<Plugin> createIsolated(const Descriptor &);
 bool sameConfiguration(const QVariantMap &, const QVariantMap &);
 void placeEditorOnScreen(QWidget *);
+bool presentEditor(QWidget *window, QString *error);
 QVariantList scanVst3(const QString &, QString *error);
 QVariantList scanVst2(const QString &, QString *error);
 std::unique_ptr<Plugin> createVst3(const Descriptor &, QString *error);

@@ -6,7 +6,7 @@ namespace Ms {
 namespace VstHost {
 Vst2Editor::Vst2Editor(QWidget *parent, std::function<void()> onIdle,
                        std::function<void()> onClose)
-    : QWidget(parent, Qt::Tool), detach(std::move(onClose)) {
+    : QWidget(parent, parent ? Qt::Tool : Qt::Window), detach(std::move(onClose)) {
   setObjectName("kumoVstPluginEditor");
   setAttribute(Qt::WA_DeleteOnClose);
   setAttribute(Qt::WA_NativeWindow);

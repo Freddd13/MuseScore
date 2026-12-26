@@ -189,6 +189,7 @@ class TestPluginHost : public QObject {
       void sourceLocations178();
       void sourceRelink178();
       void cfxControllerReturn178();
+      void cfxEditor181();
       void panelsPlaybackRecovery176();
       void studioTiming180();
       void savedPianoChoice176();
@@ -1725,5 +1726,6 @@ class TestPluginHost : public QObject {
 #include "playback_176_tests.inc"
 #include "cfx_editing_177_tests.inc"
 #include "source_panel_178_tests.inc"
+#include "cfx_editor_181_tests.inc"
 QTEST_MAIN(TestPluginHost)
 #include "tst_pluginhost.moc"

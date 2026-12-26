@@ -276,6 +276,7 @@ public:
 class Panel final : public QDockWidget {
   QComboBox *parts, *catalog, *effectTarget, *sourceMode;
   QWidget *sourceModeBox;
+  QLabel *modeLabel;
   AudioCalibrationPanel* calibration=nullptr;
   QListWidget *chain;
   QStackedWidget *chainArea;
@@ -305,6 +306,12 @@ class Panel final : public QDockWidget {
   int locateSlot=0;
   QVariantMap locateExpected;
   bool sourceStatus=false;
+  struct EditorRequest {
+    QPointer<Score> owner;
+    int channel = -1;
+    int slot = 0;
+    QVariantMap plugin;
+  } pendingEditor;
   bool syncChannels() {
     QList<Channel *> next;
     QStringList labels;
@@ -641,6 +648,21 @@ class Panel final : public QDockWidget {
                         : commonSlot(slot)&&!scoreUsesOwnPiano(score)?tr("%1已采用，参加共用的钢琴一起更新；Ctrl+Z撤销。").arg(label)
                                           :tr("%1已载入预设 · Ctrl+Z撤销，保存乐谱后保留。").arg(label));
   }
+  void openSourceWindow() {
+    const int slot = selectedSlot();
+    auto channel = selected();
+    if (!backend() || !channel || !slot)
+      return;
+    if (pendingEditor.slot) {
+      pendingEditor = {};
+      refresh();
+    } else if (backend()->rack().preparingSource(slot)) {
+      pendingEditor = {score, channel->channel(), slot, unit(slot, -1).value("plugin").toMap()};
+      refresh();
+    } else {
+      editor(slot, -1);
+    }
+  }
   void editor(int slot, int effect) {
     if (!backend())
       return;
@@ -650,9 +672,14 @@ class Panel final : public QDockWidget {
       return;
     }
     QString error;
-    if (plugin->openEditor(this, &error))
-      state->setText(commonSlot(slot)&&!scoreUsesOwnPiano(score)?tr("已打开共用钢琴；修改的声音用于参加共用的乐谱。")
-                                    :tr("插件窗口已打开；修改的预设随乐谱保存。"));
+    if (plugin->openEditor(this, &error)) {
+      if (commonSlot(slot) && !scoreUsesOwnPiano(score))
+        state->setText(tr("已打开共用钢琴。调整会用于共用这架钢琴的乐谱。"));
+      else if (effect < 0 && backend()->rack().backgroundSource(slot))
+        state->setText(tr("调好音色后，先关闭 CFX 窗口，再保存乐谱。"));
+      else
+        state->setText(tr("已打开插件窗口。保存乐谱时会记住音色设置。"));
+    }
     else {
       if (plugin->parameters().isEmpty()) {
         state->setText(error);
@@ -690,8 +717,16 @@ class Panel final : public QDockWidget {
         .arg(isolated?tr("独立运行"):tr("直接运行"),currentUnit["plugin"].toMap()["name"].toString()));
     current->repaint();
     editUnit(id,-1,[isolated](QVariantMap& value) { value["isolated"]=isolated; });
-    auto next=backend()->rack().plugin(selectedSlot());
-    if (!next || unit(selectedSlot(),-1)["isolated"].toBool()!=isolated)
+    const int nextSlot = selectedSlot();
+    if (score != owner || !nextSlot || unit(nextSlot, -1)["isolated"].toBool() != isolated)
+      return;
+    if (backend()->rack().preparingSource(nextSlot)) {
+      if (reopen && isVisible() && !pendingEditor.slot)
+        openSourceWindow();
+      return;
+    }
+    auto next=backend()->rack().plugin(nextSlot);
+    if (!next)
       return;
     if (reopen) {
       QString error;
@@ -772,10 +807,16 @@ class Panel final : public QDockWidget {
     const auto patch = c && synti ? synti->getPatchInfo(c->synti(), c->bank(), c->program()) : nullptr;
     const auto source = unit(id, -1);
     const auto descriptor = source.value("plugin").toMap();
-    const bool externalSource = c && (shared || c->synti() == "KumoVST")
-        && descriptor.value("format").toString() != "SF2";
+    const bool externalSource = c && (commonSlot(id) || c->synti() == "KumoVST")
+        && !descriptor.isEmpty() && descriptor.value("format").toString() != "SF2";
     const bool loaded = id && engine && engine->rack().plugin(id);
-    const bool preparing = engine && engine->rack().preparingSources();
+    const bool preparing = id && engine && engine->rack().preparingSource(id);
+    if (pendingEditor.slot && (!c || pendingEditor.owner != score || pendingEditor.slot != id
+        || pendingEditor.channel != c->channel() || pendingEditor.plugin != descriptor))
+      pendingEditor = {};
+    const bool openNow = pendingEditor.slot && loaded && !preparing && isVisible();
+    if (!preparing)
+      pendingEditor = {};
     const bool automaticCfx = externalSource && engine && engine->rack().backgroundSource(id);
     const auto mode = automaticCfx || source.value("isolated").toBool() ? tr("独立运行") : tr("直接运行");
     const auto activeSource = automaticCfx && !loaded ? tr("内置 SF2（临时）")
@@ -784,7 +825,7 @@ class Panel final : public QDockWidget {
         : tr("当前音源：%1\n音色：%2");
     current->setText(c ? sourceSummary
                           .arg((shared?tr("共用钢琴 · "):QString()) + activeSource,
-                               shared || automaticCfx ? descriptor.value("name").toString()
+                               commonSlot(id) || automaticCfx ? descriptor.value("name").toString()
                                      :patch ? patch->name : externalSource ? tr("音源文件待重新定位") : tr("乐谱中的内置音色"))
                         : tr("打开乐谱后选择乐器。"));
     choose->setEnabled(c && !picked().isEmpty() &&
@@ -792,20 +833,24 @@ class Panel final : public QDockWidget {
     retrySource->setVisible((externalSource || sharedDesired) && !loaded && !preparing);
     retrySource->setEnabled(!seq || !seq->isPlaying());
     locateSource->setVisible(externalSource || (!descriptor.isEmpty() && !loaded));
-    locateSource->setEnabled((!seq || !seq->isPlaying()) && scanner.state()==QProcess::NotRunning);
+    locateSource->setEnabled(!preparing && (!seq || !seq->isPlaying()) && scanner.state()==QProcess::NotRunning);
     sourceModeBox->setVisible(externalSource);
     sourceMode->setEnabled(loaded && externalSource);
-    sourceMode->setToolTip(automaticCfx ? tr("选项随谱保存。CFX 从乐谱自动载入时使用独立进程。") : QString());
+    modeLabel->setText(automaticCfx ? tr("预设运行偏好") : tr("运行方式"));
+    sourceMode->setToolTip(automaticCfx ? tr("这里保留预设的选择。后台载入 CFX 时使用独立进程，当前状态见上方。")
+                                       : tr("直接运行延迟较低。独立运行让插件在单独的进程中工作。"));
     {
       QSignalBlocker blocked(sourceMode);
-      sourceMode->setCurrentIndex(unit(id,-1)["isolated"].toBool()?1:0);
+      sourceMode->setCurrentIndex(source["isolated"].toBool()?1:0);
     }
 
-    const bool external =
-        unit(id, -1)["plugin"].toMap()["format"].toString() != "SF2";
-    openSource->setEnabled(loaded && external);
-    loadPreset->setEnabled(loaded && external);
-    savePreset->setEnabled(loaded && external);
+    openSource->setEnabled((loaded || preparing) && externalSource);
+    openSource->setText(pendingEditor.slot ? tr("取消打开")
+        : preparing ? tr("载入后打开") : tr("打开音源"));
+    openSource->setToolTip(preparing ? tr("载入完成后打开这件乐器的窗口。播放中会等到停播后切换。")
+                                    : tr("打开音源窗口，或把已有窗口带回前面。"));
+    loadPreset->setEnabled(loaded && externalSource);
+    savePreset->setEnabled(loaded && externalSource);
     removeSource->setEnabled(id || sharedDesired);
     restoreSource->setEnabled(sharedDesired?!removedCommon.isEmpty():c && !id && removed.contains(c));
     const int row = chain->currentRow();
@@ -840,7 +885,9 @@ class Panel final : public QDockWidget {
     down->setEnabled(chain->currentRow() >= 0 &&
                      chain->currentRow() < chain->count() - 1);
     if (preparing) {
-      state->setText(tr("正在载入音源。可先使用内置 SF2；就绪后在停播时切换。"));
+      state->setText(pendingEditor.slot
+          ? tr("载入后会打开窗口。正在播放时会等到停播。")
+          : tr("正在载入音源，期间可用内置 SF2 播放。"));
       sourceStatus=true;
     } else if (engine && !engine->problems().isEmpty()) {
       state->setText(engine->problems().join('\n'));
@@ -851,6 +898,8 @@ class Panel final : public QDockWidget {
     lastPatch = displayedPatch;
     updating = false;
     refreshVstParameterWindows();
+    if (openNow)
+      editor(id, -1);
   }
   void refreshRetained() {
     QSignalBlocker blocked(retainSources); retainSources->setChecked(retainOpenSources());
@@ -932,16 +981,13 @@ public:
     sourceModeBox->setObjectName("kumoVstSourceModeBox");
     auto modeRow=new QHBoxLayout(sourceModeBox);
     modeRow->setContentsMargins(0,0,0,0);modeRow->setSpacing(6);
-    auto modeLabel=new QLabel(tr("运行方式"),sourceModeBox);
+    modeLabel=new QLabel(tr("运行方式"),sourceModeBox);
     sourceMode=new QComboBox(sourceModeBox);
     sourceMode->setObjectName("kumoVstSourceMode");
     sourceMode->setAccessibleName(tr("预设的音源运行方式"));
     sourceMode->addItem(tr("直接运行"),false);
     sourceMode->addItem(tr("独立运行"),true);
     sourceMode->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-    sourceMode->setToolTip(tr("直接运行适合低延迟弹奏。独立运行将音源窗口放在单独进程，"
-                              "可减少它对谱面操作的影响；44.1 kHz下额外延迟约11.6毫秒。"
-                              "切换保留音色和参数，Ctrl+Z撤销。"));
     modeLabel->setBuddy(sourceMode);
     modeRow->addWidget(modeLabel);modeRow->addWidget(sourceMode);
 
@@ -1207,8 +1253,20 @@ public:
       } else report(assignVstInstrument(score, selected(), picked(),isolate->isChecked()));
       refresh();
     });
-    connect(openSource, &QPushButton::clicked, this,
-            [this] { editor(selectedSlot(), -1); });
+    connect(openSource, &QPushButton::clicked, this, &Panel::openSourceWindow);
+    // Cancel even an A -> B -> A switch between two panel refreshes.
+    connect(documentUiState(), &DocumentUiState::scoreChanged, this, [this](Score*) {
+      if (pendingEditor.slot) {
+        pendingEditor = {};
+        lastPatch.clear();
+      }
+    });
+    connect(this, &QDockWidget::visibilityChanged, this, [this](bool shown) {
+      if (!shown && pendingEditor.slot) {
+        pendingEditor = {};
+        refresh();
+      }
+    });
     connect(removeSource, &QPushButton::clicked, this, [this] {
       auto c = selected();
       if (!c)
@@ -1469,8 +1527,13 @@ public:
         parts->setCurrentIndex(i);
     }
     refresh();
-    show();
+    if (isFloating() && isMinimized())
+      showNormal();
+    else
+      show();
     raise();
+    if (isFloating())
+      activateWindow();
   }
 };
 QPointer<Panel> panel;
@@ -1847,7 +1910,7 @@ void addVstPanelAction(QMenu *menu) {
     markPersonalAction(action);
     Workspace::addActionAndString(action, "kumo-vst");
     QObject::connect(action, &QAction::triggered, window, [action](bool shown) {
-      if (shown)
+      if (shown || (panel && panel->isFloating() && panel->isMinimized()))
         showVstPanel();
       else if (panel)
         panel->hide();

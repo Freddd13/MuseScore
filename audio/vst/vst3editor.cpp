@@ -8,7 +8,7 @@ namespace Ms {
 namespace VstHost {
 using namespace Steinberg;
 Vst3Editor::Vst3Editor(IPlugView *plugin, QWidget *parent)
-    : QWidget(parent, Qt::Tool), view(plugin, false) {
+    : QWidget(parent, parent ? Qt::Tool : Qt::Window), view(plugin, false) {
   setObjectName("kumoVstPluginEditor");
   setAttribute(Qt::WA_DeleteOnClose);
   setAttribute(Qt::WA_NativeWindow);
@@ -52,7 +52,6 @@ bool Vst3Editor::attach(QString *error) {
     return false;
   }
   attached = true;
-  show();
   return true;
 }
 void Vst3Editor::resizeEvent(QResizeEvent *event) {
