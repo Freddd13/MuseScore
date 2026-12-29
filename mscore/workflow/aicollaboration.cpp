@@ -1,4 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL version 2.
+#include <QLineEdit>
+#include <QGridLayout>
 #include "regionalcontrols.h"
 #include "arrangementaudition.h"
 #include "aicollaboration.h"
@@ -60,7 +62,8 @@ QString describe(const QVariantMap& pin)
              guard.isEmpty() ? QString() : QObject::tr("保留%1。").arg(guard.join("、")));
     auto base=pin.value("baseOption").toMap();
     if (!base.isEmpty()) prompt+=QObject::tr("沿用“%1”并提交相对原谱的完整新版。").arg(base["title"].toString());
-    return prompt+pin["task"].toString();
+    const auto extra=pin.value("instruction").toString().trimmed();
+    return prompt+pin["task"].toString()+(extra.isEmpty()?QString():QObject::tr("。补充要求：%1").arg(extra));
 }
 
 class Collaboration : public QWidget {
@@ -72,6 +75,7 @@ class Collaboration : public QWidget {
     QPushButton *pin, *unpin, *apply, *keep, *revise, *dismiss, *copy;
     QCheckBox *melody, *harmony, *pedal, *loop, *highlight;
     QComboBox *hand, *task;
+    QLineEdit* instruction;
     QWidget *controls, *compare;
     QHBoxLayout* switches;
     QVariantList choices;
@@ -154,9 +158,15 @@ class Collaboration : public QWidget {
             auto scope=state.value("scope").toMap();
             int track=scope.value("firstTrack").toInt();
             if (!sel.isRange() && sel.element()) track=qMax(0,sel.element()->track());
+            auto first=score->tick2measure(Fraction::fromTicks(scope["start"].toInt()));
+            auto last=score->tick2measure(Fraction::fromTicks(scope["end"].toInt()-1));
+            const bool whole=first && last && first->tick().ticks()==scope["start"].toInt()
+                && last->endTick().ticks()==scope["end"].toInt();
+            const QString bars=first==last ? tr("第 %1 小节").arg(scope["firstMeasure"].toInt())
+                : tr("第 %1–%2 小节").arg(scope["firstMeasure"].toInt()).arg(scope["lastMeasure"].toInt());
             clear(true);
             pinned={{"id",stamp()},{"title",state["title"]},{"selection",scope},{"voiceTrack",track},
-                {"time",tr("%1 至 %2").arg(barBeat(score,scope["start"].toInt(),scope["firstMeasure"].toInt(),false),
+                {"time",whole ? bars : tr("%1 至 %2").arg(barBeat(score,scope["start"].toInt(),scope["firstMeasure"].toInt(),false),
                                               barBeat(score,scope["end"].toInt(),scope["lastMeasure"].toInt(),true))}};
         }
         auto scope=pinned.value("selection").toMap();
@@ -169,12 +179,10 @@ class Collaboration : public QWidget {
             {"allowMelodyChanges",!melody->isChecked()},{"preserveHarmony",harmony->isChecked()},
             {"preservePedal",pedal->isChecked()}};
         const auto promptTask=task->currentText();
-        if (pinned.value("taskBrief").toMap()!=brief && !replace) {
-            clear(false);
-            pinned.remove("baseOption");
-            pinned.remove("chosen");
-            pinned.remove("readAt");
-        }
+        const bool changedTarget=pinned.value("target").toString()!=target;
+        // Previously returned takes retain their own brief until replaced.
+        pinned["instruction"]=instruction->text().trimmed();
+        brief["instruction"]=pinned["instruction"];
         pinned["scope"]=scope;
         pinned["target"]=target;
         pinned["taskBrief"]=brief;
@@ -182,8 +190,13 @@ class Collaboration : public QWidget {
         pinned["requestId"]=stamp();
         pinned["prompt"]=describe(pinned);
         score->QObject::setProperty(pinProperty,pinned);
-        feedback->clear();
-        refresh();
+        if (replace) {
+            feedback->clear();
+            refresh();
+        } else {
+            if (changedTarget) buildStrip();
+            feedback->setText(tr("约束已更新，下次读取生效。"));
+        }
     }
     void compareVersion(const QString& id) {
         if (!attach() || choices.isEmpty() || (!id.isEmpty() && option(id).isEmpty())) return;
@@ -213,6 +226,14 @@ class Collaboration : public QWidget {
             }
         }
         for (auto b : {apply,keep,revise}) b->setEnabled(!entry.isEmpty() && !entry["used"].toBool());
+        if (strip) {
+            if (auto use=strip->findChild<QToolButton*>("aiStripApply")) {
+                use->setVisible(apply->isEnabled());
+                strip->adjustSize();
+                lastBar=QRect();
+                position();
+            }
+        }
         if (!choices.isEmpty() && choices[0].toMap()["snapshotId"]!=observer.analysisContentRevision())
             description->setText(tr("乐谱有更新。再让 Codex 读取钉选段落即可按新谱调整。"));
         else if (entry.isEmpty() && pinOf(score).value("previousAudition").toBool() && comparingArrangement(score))
@@ -283,8 +304,8 @@ class Collaboration : public QWidget {
         if (!owner || pinned.isEmpty()) return;
         strip=new QFrame(owner);
         strip->setObjectName("aiPhraseStrip");
-        strip->setStyleSheet("#aiPhraseStrip{border-radius:5px;background:rgba(36,40,46,235);border-left:3px solid #77baf6;}"
-            "#aiPhraseStrip QToolButton{background:transparent;color:#e8e9ec;border:0;padding:3px 5px;}"
+        strip->setStyleSheet("#aiPhraseStrip{border-radius:4px;background:rgba(36,40,46,207);border-left:1px solid #77baf6;}"
+            "#aiPhraseStrip QToolButton{background:transparent;color:#e8e9ec;border:0;padding:1px 5px;min-height:19px;}"
             "#aiPhraseStrip QToolButton:hover,#aiPhraseStrip QToolButton:checked{background:#34516b;color:#fff;}");
         auto line=new QHBoxLayout(strip);
         line->setContentsMargins(5,1,3,1);line->setSpacing(3);
@@ -301,6 +322,12 @@ class Collaboration : public QWidget {
             detail->setText(tr("说明 ›"));
             connect(detail,&QToolButton::clicked,this,[]{showAiCollaboration(true);});
             line->addWidget(detail);
+            auto use=new QToolButton;
+            use->setObjectName("aiStripApply");
+            use->setText(tr("采用"));
+            use->setToolTip(tr("写入当前乐谱，可用 Ctrl+Z 撤销"));
+            connect(use,&QToolButton::clicked,apply,&QPushButton::click);
+            line->addWidget(use);
         }
         strip->adjustSize();
         if (strip->width()+14>owner->width()) {
@@ -313,6 +340,8 @@ class Collaboration : public QWidget {
         if (!isVisible()) return;
         auto pinned=pinOf(score);
         QString text=aiConnectionStatus();
+        connection->setToolTip(text);
+        if (text.startsWith(tr("Codex 已连接"))) text=tr("Codex 已连接");
         if (pinned.contains("readAt")) {
             auto scope=pinned["scope"].toMap();
             text+=tr("\n%1 已读取第 %2–%3 小节").arg(pinned["readAt"].toString())
@@ -322,17 +351,35 @@ class Collaboration : public QWidget {
     }
   public:
     explicit Collaboration(QWidget* parent) : QWidget(parent), observer(this) {
-        auto column=new QVBoxLayout(this);
-        column->setContentsMargins(10,10,10,12);
-        column->setSpacing(8);
+        auto frame=new QVBoxLayout(this);
+        frame->setContentsMargins(0,0,0,0);
+        frame->setSpacing(0);
+        auto scroll=new QScrollArea;
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidgetResizable(true);
+        frame->addWidget(scroll,1);
+        auto body=new QWidget;
+        scroll->setWidget(body);
+        auto column=new QVBoxLayout(body);
+        column->setContentsMargins(9,7,9,8);
+        column->setSpacing(4);
+        auto separator=[] {
+            auto bar=new QFrame;
+            bar->setFrameShape(QFrame::HLine);
+            bar->setFixedHeight(1);
+            bar->setStyleSheet("background:rgba(132,142,157,85);border:none;");
+            return bar;
+        };
         auto section=[&](const QString& title) {
             auto name=label(column);
             name->setText(title);
             auto font=name->font();font.setWeight(QFont::DemiBold);name->setFont(font);
             return name;
         };
-        section(tr("目标段落"));
         auto header=row(column);
+        auto caption=new QLabel(tr("目标与约束"));
+        auto captionFont=caption->font();captionFont.setWeight(QFont::DemiBold);caption->setFont(captionFont);
+        header->addWidget(caption);
         pin=button(header,tr("钉选这段给 AI"),"Pin",[this]{updatePin(true);});
         unpin=button(header,tr("取消钉选"),"Unpin",[this]{clear(true);});
         header->addStretch();
@@ -340,7 +387,7 @@ class Collaboration : public QWidget {
         controls=new QWidget;
         auto prefs=new QVBoxLayout(controls);
         prefs->setContentsMargins(0,0,0,0);
-        prefs->setSpacing(6);
+        prefs->setSpacing(4);
         column->addWidget(controls);
         hand=new QComboBox;
         hand->setObjectName("aiTarget");
@@ -353,8 +400,15 @@ class Collaboration : public QWidget {
         melody->setToolTip(tr("优先保护已标记的旋律音，未标记时保护上谱表声部 1 的音高和节奏。"));
         harmony=new QCheckBox(tr("保持和声框架"));
         pedal=new QCheckBox(tr("保留现有踏板"));
+        auto guards=new QGridLayout;
+        guards->setVerticalSpacing(4);
+        guards->setHorizontalSpacing(5);
+        prefs->addLayout(guards);
+        guards->addWidget(melody,0,0);
+        guards->addWidget(harmony,0,1);
+        guards->addWidget(pedal,1,0,1,2);
         for (auto c : {melody,harmony,pedal}) {
-            c->setChecked(true);prefs->addWidget(c);
+            c->setChecked(true);
             connect(c,&QCheckBox::toggled,this,[this]{updatePin(false);});
         }
         connect(hand,QOverload<int>::of(&QComboBox::activated),this,[this]{updatePin(false);});
@@ -362,9 +416,16 @@ class Collaboration : public QWidget {
         task->addItems({tr("给两版左手改写"),tr("分析这段和声与手感"),tr("润色这段乐句力度"),tr("基于当前方案继续修改")});
         task->setCurrentIndex(1);
         task->setObjectName("aiTask");
-        prefs->addSpacing(4);
-        prefs->addWidget(new QLabel(tr("发给 Codex")));
-        prefs->addWidget(task);
+        auto promptLine=row(prefs);
+        promptLine->addWidget(new QLabel(tr("发给 Codex")));
+        task->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        promptLine->addWidget(task,1);
+        instruction=new QLineEdit;
+        instruction->setObjectName("aiInstruction");
+        instruction->setPlaceholderText(tr("补充要求，例如：低音再轻一点、少用八度…"));
+        instruction->setClearButtonEnabled(true);
+        prefs->addWidget(instruction);
+        connect(instruction,&QLineEdit::textEdited,this,[this]{updatePin(false);});
         connect(task,QOverload<int>::of(&QComboBox::activated),this,[this](int i){
             if (i==0) hand->setCurrentIndex(1);
             updatePin(false);
@@ -373,10 +434,12 @@ class Collaboration : public QWidget {
             QApplication::clipboard()->setText(pinOf(score).value("prompt").toString());
             feedback->setText(tr("已复制。粘贴到 Codex，或让它直接读取钉选段落。"));
         });
+        column->addWidget(separator());
         status=section({});
         compare=new QWidget;
         auto options=new QVBoxLayout(compare);
         options->setContentsMargins(0,0,0,0);
+        options->setSpacing(5);
         column->addWidget(compare);
         switches=row(options);
         description=label(options);
@@ -409,11 +472,29 @@ class Collaboration : public QWidget {
             copy->click();
         });
         dismiss=button(again,tr("清除预览"),"Clear",[this]{clear(false);});
+        apply->setStyleSheet("QPushButton:enabled{background:#305b84;color:white;border:1px solid #508bc3;border-radius:4px;}"
+                             "QPushButton:hover:enabled{background:#386fa5;}");
+        for (auto button : {keep,revise})
+            button->setStyleSheet("QPushButton:enabled{border:1px solid rgba(126,139,159,130);border-radius:4px;}"
+                                  "QPushButton:hover:enabled{background:rgba(119,157,205,45);}");
+        dismiss->setStyleSheet("QPushButton{background:transparent;border:0;}"
+                               "QPushButton:hover{color:#eb7777;background:rgba(206,74,74,32);}");
         feedback=label(column);
-        column->addSpacing(3);
-        connection=label(column);
-        button(column,tr("AI 连接"),"Connect",[]{showAIConnection();});
         column->addStretch();
+        frame->addWidget(separator());
+        auto footer=new QHBoxLayout;
+        footer->setContentsMargins(9,6,9,6);
+        frame->addLayout(footer);
+        connection=new QLabel;
+        connection->setObjectName("aiConnectionFooter");
+        connection->setWordWrap(true);
+        connection->setTextFormat(Qt::PlainText);
+        connection->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        footer->addWidget(connection,1);
+        auto connectButton=new QPushButton(tr("AI 连接"));
+        connectButton->setObjectName("aiConnect");
+        connect(connectButton,&QPushButton::clicked,this,[]{showAIConnection();});
+        footer->addWidget(connectButton);
         connect(&timer,&QTimer::timeout,this,[this,stop]{
             if (!mscore) return;
             if (mscore->currentScore()!=score || (!score && (strip || pin->isEnabled()))) attach();
@@ -444,6 +525,8 @@ class Collaboration : public QWidget {
         controls->setVisible(!pinned.isEmpty());
         range->setText(!score?tr("先打开乐谱。"):pinned.isEmpty()?tr("选音符或小节后钉选。在别处试听时，这里仍保留原段落。"):
                           pinned["title"].toString()+"\n"+pinned["time"].toString());
+        if (instruction->text()!=pinned.value("instruction").toString())
+            instruction->setText(pinned.value("instruction").toString());
         current=pinned.value("chosen").toString();
         choices.clear();
         if (!pinned.isEmpty()) {
@@ -462,7 +545,7 @@ class Collaboration : public QWidget {
             delete item;
         }
         if (!choices.isEmpty()) { buttons(switches);switches->addStretch(); }
-        status->setText(pinned.isEmpty()?QString():choices.isEmpty()?tr("等待 Codex 返回写法。"):tr("收到 %1 版写法").arg(choices.size()));
+        status->setText(pinned.isEmpty()?QString():choices.isEmpty()?tr("等待 Codex 返回写法。"):tr("改写与对比 · %1 版").arg(choices.size()));
         buildStrip();
         selectionChanged();
         liveStatus();
@@ -479,12 +562,8 @@ void showAiCollaboration(bool visible,bool capture) {
     if (!mscore || !personalFeaturesEnabled()) return;
     if (!dock && visible) {
         dock=new QDockWidget(QObject::tr("AI 协作"),mscore);
-        auto scroll=new QScrollArea(dock);
-        scroll->setFrameShape(QFrame::NoFrame);
-        scroll->setWidgetResizable(true);
-        panel=new Collaboration(scroll);
-        scroll->setWidget(panel);
-        dock->setWidget(scroll);
+        panel=new Collaboration(dock);
+        dock->setWidget(panel);
         dock->setMinimumWidth(284);
         arrangeWorkflowDock(mscore,dock,"AiCollaboration","rightTools",Qt::RightDockWidgetArea);
         addEditorDockActions(dock);

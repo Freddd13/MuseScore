@@ -905,3 +905,7 @@ AI 协作	mscore/workflow/aicollaboration.cpp	void showAiCollaboration	478	钉�
 播放中原生读谱	mscore/workflow/arrangementcontext.cpp	ArrangementMaterial arrangementMaterial	125	按内容版本读取隔离的排版和演奏资料	mtest/mscore/pluginhost/ai_182_tests.inc
 同拍比较	mscore/workflow/playbackpreview.cpp	QVariantMap compareArrangement	325	方案共用时钟，处理起拍、遍次与循环	mtest/mscore/pluginhost/ai_182_tests.inc
 备选保存	mscore/workflow/arrangementoptions.cpp	QVariantMap arrangementOperation	1204	追改、采用、存入分段试写及撤销	mtest/mscore/pluginhost/ai_182_tests.inc
+工作区空格	mscore/workflow/studiobar.cpp	void StudioBar::setWorkspace	333	工作区目标与原曲焦点线	mtest/mscore/pluginhost/studio_178_tests.inc
+范围粘贴	libmscore/paste.cpp	bool Score::pasteStaff	80	覆盖动态与和弦并换算手调音	mtest/mscore/pluginhost/studio_copy_181_tests.inc
+AI 补充要求	mscore/workflow/aicollaboration.cpp	void updatePin	146	约束与已收到的方案独立	mtest/mscore/pluginhost/ai_182_tests.inc
+首次比较	mscore/workflow/playbackpreview.cpp	const bool join=	242	沿用演奏时钟及踏板	mtest/mscore/pluginhost/ai_182_tests.inc

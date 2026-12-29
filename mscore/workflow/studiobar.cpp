@@ -227,7 +227,13 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
 #ifdef SCRIPT_INTERFACE
         if (!action && QString(entry.first)!="kumo-vst") action = getAction(entry.first);
 #endif
-        if (action) item(top,entry.first,entry.second,entry.first,action);
+        if (action) {
+            auto entryButton = item(top,entry.first,entry.second,entry.first,action);
+            if (entry.first==QStringLiteral("arrangement-suggestions"))
+                entryButton->setToolTip(tr("编配建议 · 在本机分析指法、分手和声部连接"));
+            if (entry.first==QStringLiteral("kumo-ai-work"))
+                entryButton->setToolTip(tr("AI 协作 · 把选段交给 Codex，比较并修改多版写法"));
+        }
     }
     auto back = item(top,"classic",tr("经典布局"));
     connect(back,&QToolButton::clicked,studio,&QAction::trigger);
@@ -325,6 +331,10 @@ void StudioBar::hideEvent(QHideEvent* e) {
     QToolBar::hideEvent(e);
 }
 void StudioBar::setWorkspace(const QString& mode) {
+    if (workspace != mode) {
+        workspace = mode;
+        if (selected != 2) selectTarget(mode == "transcribe" ? 0 : 1);
+    }
     if (editor) editor->setVisible(mode=="arrange");
     if (video) video->setVisible(mode=="post");
     if (exportScore) exportScore->setVisible(mode=="post");
@@ -357,6 +367,8 @@ int StudioBar::surface(QObject* object) const {
             name == "kumoPanel/ReferencePlayer_MS3") return 0;
         if (name == "performanceEditor" || name == "performanceEditorDock" ||
             name.startsWith("kumoEditorArea/") || name == "palette-widget" ||
+            name == "Mixer" || name == "mixerContentScroll" || name == "piano" ||
+            name == "kumoEngravingTools" || name == "kumoEngravingDrag" ||
             name == "inspector" || name.contains("AiCollaboration") || name.contains("HarmonyAssistant")) return 1;
     }
     return -1;
@@ -381,11 +393,12 @@ void StudioBar::updateLines() {
             line = new QWidget(host);
             line->setAttribute(Qt::WA_TransparentForMouseEvents);
             line->setFocusPolicy(Qt::NoFocus);
+            line->setAttribute(Qt::WA_StyledBackground);
             line->setObjectName("studioPlaybackEdge");
             line->setStyleSheet(QString("QWidget#studioPlaybackEdge { background:%1; border:none; }").arg(color));
         }
         line->setGeometry(0,0,host->width(),2);
-        if (line->isHidden()) {line->raise();line->show();}
+        if (line->isHidden()) {line->show();line->raise();}
     };
     indicate(scoreLine,main->currentScoreView(),selected!=0,"#78B6EB");
     auto canvas = spectrumLine ? spectrumLine->parentWidget() : (selected!=1
@@ -429,9 +442,11 @@ bool StudioBar::eventFilter(QObject* watched, QEvent* event) {
         qobject_cast<QTextEdit*>(watched) || qobject_cast<QPlainTextEdit*>(watched)) return false;
     if (auto quick=qobject_cast<QQuickWindow*>(watched)) {
         // Reference Space+drag is resolved on release by QmlPlugin.
-        if (target==0) return false;
         for (auto i=quick->activeFocusItem();i;i=i->parentItem())
             if (i->inherits("QQuickTextInput") || i->inherits("QQuickTextEdit")) return false;
+        // Preserve Space+drag over the waveform. A playing score (or video)
+        // takes precedence; consume its stop before the QML press can arm.
+        if (target==0 && liveSource()<=0) return false;
     }
     if (auto action=getAction("play"))
         if (!action->shortcuts().isEmpty() && !action->shortcuts().contains(QKeySequence(Qt::Key_Space))) return false;

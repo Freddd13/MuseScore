@@ -23,7 +23,7 @@ struct Value {
             {
             return { n->veloType(), n->veloOffset(), NoteVelocity::referenceBase(n) };
             }
-      void apply(Note* n, Mode mode) const
+      void apply(Note* n, Mode mode, int previousBase = 0) const
             {
             if (!n)
                   return;
@@ -34,7 +34,7 @@ struct Value {
                   offset = 0;
                   }
             else if (mode == KeepSound && type == Note::ValueType::OFFSET_VAL && raw && base
-                     && base != NoteVelocity::referenceBase(n)) {
+                     && ((previousBase && previousBase != base) || base != NoteVelocity::referenceBase(n))) {
                   output = Note::ValueType::USER_VAL;
                   offset = NoteVelocity::effective(base, type, raw);
                   }
@@ -64,10 +64,10 @@ public:
             }
       Value read(const Note* n) const { return {n->veloType(), n->veloOffset(), bases.value(n)}; }
       bool needsConversion() const { return mode != KeepOffset && !bases.isEmpty(); }
-      void finish(Note* n) const
+      void finish(Note* n, int previousBase = 0) const
             {
             if (bases.contains(n))
-                  read(n).apply(n, mode);
+                  read(n).apply(n, mode, previousBase);
             }
       };
 } }

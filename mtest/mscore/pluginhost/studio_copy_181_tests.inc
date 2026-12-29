@@ -14,7 +14,12 @@ if (qEnvironmentVariableIsSet("KUMO_COPY_CHECK")) {
         if (!bar) fixture.write("<TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig><Dynamic><subtype>f</subtype><velocity>96</velocity></Dynamic>");
         if (bar==2) fixture.write("<Dynamic><subtype>mp</subtype><velocity>64</velocity></Dynamic>");
         if (bar<=2) {
-            for (int i=0;i<4;++i) fixture.write("<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>");
+            for (int i=0;i<4;++i) {
+                if (bar==1 && i==3) fixture.write("<Dynamic><subtype>f</subtype><velocity>96</velocity></Dynamic>");
+                if (bar==1 && i==2)
+                    fixture.write("<Dynamic><subtype>ff</subtype><velocity>112</velocity></Dynamic><Harmony><root>14</root></Harmony>");
+                fixture.write("<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>");
+            }
         } else fixture.write("<Rest><durationType>measure</durationType><duration>4/4</duration></Rest>");
         fixture.write("</voice></Measure>");
     }
@@ -57,6 +62,17 @@ if (qEnvironmentVariableIsSet("KUMO_COPY_CHECK")) {
     head(2)->setVeloType(Note::ValueType::USER_VAL);
     head(2)->setVeloOffset(73);
     QCOMPARE(level(1),92);
+    auto oldSigns=[&](){
+        int found=0;
+        for (auto item:at(6)->segment()->annotations())
+            if(item->isHarmony()||item->isDynamic()) ++found;
+        return found;
+    };
+    QCOMPARE(oldSigns(),2);
+    paste(copy(1,3,true).get(),5);
+    QCOMPARE(oldSigns(),0);
+    getAction("undo")->trigger();QCOMPARE(oldSigns(),2);
+    getAction("redo")->trigger();QCOMPARE(oldSigns(),0);
     auto clip=copy(1);
     paste(clip.get(),4);
     QCOMPARE(level(4),92); QCOMPARE(head(4)->veloOffset(),-5);
@@ -77,6 +93,10 @@ if (qEnvironmentVariableIsSet("KUMO_COPY_CHECK")) {
     s->select(head(7),SelectType::SINGLE,0);
     main->cmd(getAction("repeat-sel"));
     QCOMPARE(level(8),92);
+    // Range repeat replaced the mp. Undo it before checking the following
+    // unadjusted notes under the original mp in the exported score.
+    getAction("undo")->trigger();QCOMPARE(level(8),64);
+    paste(clip.get(),8);QCOMPARE(level(8),92);
     auto saved=out.filePath("velocity-copy.mscz");
     QVERIFY(main->saveAs(s,false,saved,"mscz"));
     auto reopened=main->readScore(saved);QVERIFY(reopened);

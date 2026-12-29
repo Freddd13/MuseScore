@@ -32,7 +32,7 @@ if (qEnvironmentVariableIsSet("KUMO_AI_CHECK")) {
     };
     auto m1=tide->firstMeasure(),m4=m1->nextMeasure()->nextMeasure()->nextMeasure();
     auto bass=toChord(tide->findCR(m1->tick(),4))->notes().front();
-    auto last=toChord(tide->findCR(m4->tick(),4))->notes().front();
+    auto endRange=m4->nextMeasure()->first(SegmentType::ChordRest);
     const int old=bass->pitch();
     const int pass=tide->lastMeasure()->endTick().ticks();
     const int index=tide->undoStack()->getCurIdx();
@@ -40,7 +40,8 @@ if (qEnvironmentVariableIsSet("KUMO_AI_CHECK")) {
     QTRY_VERIFY_WITH_TIMEOUT(sequence->isPlaying()&&sequence->getCurEventTick()>pass+60,4000);
     QSignalSpy stopped(sequence,SIGNAL(stopped()));
     tide->select(bass,SelectType::SINGLE,1);
-    tide->select(last,SelectType::RANGE,1);
+    tide->selection().setRange(m1->first(SegmentType::ChordRest),endRange,1,2);
+    tide->selection().updateSelectedElements();
     main->endCmd();
     auto pin=getAction("kumo-ai-pin");
     QVERIFY(pin&&pin->isEnabled());
@@ -51,7 +52,11 @@ if (qEnvironmentVariableIsSet("KUMO_AI_CHECK")) {
     task->setFocus();
     QTest::keyClick(task,Qt::Key_Home);
     QTRY_COMPARE(main->findChild<QComboBox*>("aiTarget")->currentData().toString(),QString("left"));
+    auto extra=main->findChild<QLineEdit*>("aiInstruction");
+    QVERIFY(extra);
+    QTest::keyClicks(extra,"legato");
     QTest::mouseClick(button("Copy"),Qt::LeftButton);
+    QVERIFY(QApplication::clipboard()->text().contains("legato"));
     tide->select(toChord(tide->findCR(m4->nextMeasure()->tick(),0))->notes().front(),SelectType::SINGLE,0);
     main->endCmd();
     QVERIFY(file("read.now"));
@@ -76,7 +81,18 @@ if (qEnvironmentVariableIsSet("KUMO_AI_CHECK")) {
     for(auto badge:main->currentScoreView()->findChildren<QToolButton*>())
         if(badge->objectName().startsWith("regionalScoreSwitch/") && badge->isVisible())
             QVERIFY(!badge->geometry().intersects(strip->geometry()));
+    auto foot=dock->findChild<QLabel*>("aiConnectionFooter");
+    QVERIFY(foot && !foot->visibleRegion().isEmpty());
+    auto quickUse=strip->findChild<QToolButton*>("aiStripApply");
+    QVERIFY(quickUse && quickUse->isVisible());
+    for (auto c:check) if(c->text()==QString::fromUtf8("保留主旋律")) {
+        c->click();
+        QCOMPARE(takes().size(),3);
+        QVERIFY(sequence->isPlaying() && takes()[1]->isChecked());
+        c->click();
+    }
     QVERIFY(screenshot("ai-phrase.png"));
+    QCOMPARE(stopped.count(),0);
     const int firstStops=stopped.count();
     for (int i : {2,0,1,2}) {
         const int before=sequence->getCurEventTick();

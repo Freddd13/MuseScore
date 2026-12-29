@@ -764,13 +764,17 @@ MuseScore {
    Desk.DeskButton {objectName:"referenceCancelAudioRead";visible:root.readingAudioCount>0;iconName:"stop";text:"取消读取";onClicked:root.cancelAudioReads()}
   }
    Column {Layout.fillWidth:true;visible:!root.compact;spacing:6
-    Common.SliderNumber {visible:root.transportTarget===2;width:Math.min(280,parent.width);value:root.jointVolume*100;caption:"总音量";onEdited:{root.jointVolume=newValue/100;if(root.audioProject)root.audioProject.volume=newValue/100}onEditingFinished:root.storeTrack()}
-    RowLayout {width:parent.width;visible:root.transportTarget===2
+    Flow {
+     id: jointMix
+     width:parent.width;spacing:8;visible:root.transportTarget===2
+     Common.SliderNumber {width:Math.min(280,parent.width);value:root.jointVolume*100;caption:"总音量";onEdited:{root.jointVolume=newValue/100;if(root.audioProject)root.audioProject.volume=newValue/100}onEditingFinished:root.storeTrack()}
+     RowLayout {width:parent.width>=584 ? Math.min(390,parent.width-288) : parent.width
      Desk.DeskComboBox {objectName:"referencePlaybackMode";enabled:!root.audioProject||!root.audioProject.playing;Layout.fillWidth:true;model:["开头对齐，各自播放","音频跟随乐谱","乐谱跟随选中音频"];currentIndex:root.playbackMode;onActivated:root.playbackMode=currentIndex}
      Label {text:root.tracks.filter(function(t){return t.participate!==false&&!t.mute}).length+" 条音轨";color:theme.muted}
     }
+    }
   Item {
-   id:waveHost;objectName:"referenceWaveform";clip:true;width:parent.width;height:Math.max(90,Math.min(440,root.height-(header.roomForStatus?300:theme.studio?338:420)));visible:!root.compact
+   id:waveHost;objectName:"referenceWaveform";clip:true;width:parent.width;height:Math.max(60,Math.min(440,panelScroll.availableHeight-parent.y-y-timeRail.height-18-waveTools.implicitHeight));visible:!root.compact
    Rectangle {anchors.fill:parent;color:theme.field;border.color:theme.line}
    Rectangle {x:(root.a-root.viewStart)/(root.viewEnd-root.viewStart||1)*parent.width;width:(root.b-root.a)/(root.viewEnd-root.viewStart||1)*parent.width;height:parent.height;color:theme.selected;opacity:root.onlyRange||root.playingAssociation?1:.3;visible:root.b>root.a&&root.media&&root.media.duration>0;clip:true}
    Canvas {
@@ -817,13 +821,13 @@ MuseScore {
    Label {anchors.centerIn:parent;visible:!root.usable||!root.media.path||root.media.duration<=0;text:root.selectedTrack>=0&&root.tracks[root.selectedTrack]&&root.tracks[root.selectedTrack].missing?"找不到音频，点音轨旁的“找回文件”。":"将音频拖到这里（WAV、MP3、FLAC、M4A 等）";color:theme.muted}
   }
 
-    ScrollBar {objectName:"referenceTimeScroll";width:parent.width;orientation:Qt.Horizontal;policy:ScrollBar.AlwaysOn;active:true
+    ScrollBar {id:timeRail;objectName:"referenceTimeScroll";width:parent.width;orientation:Qt.Horizontal;policy:ScrollBar.AlwaysOn;active:true
         size:root.usable&&root.media.duration>0?Math.min(1,(root.viewEnd-root.viewStart)/root.media.duration):1
         position:root.usable&&root.media.duration>0?root.viewStart/root.media.duration:0
         onPositionChanged:if(pressed&&root.usable){var span=root.viewEnd-root.viewStart;root.viewStart=Math.max(0,Math.min(root.media.duration-span,position*root.media.duration));root.viewEnd=root.viewStart+span;root.refreshWaveform()}
     }
     Flow {
-     id:waveTools
+     id:waveTools;objectName:"referenceWaveTools"
      width:parent.width
      spacing:5
      Rectangle {

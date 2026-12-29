@@ -23,6 +23,7 @@ class StudioBar final : public QToolBar {
     void clearLines();
     void applySurface(int);
     int surface(QObject*) const;
+    QString workspace;
     int selected = 1; // next play target, independent of other panels' live audio
     void selectTarget(int);
     bool eventFilter(QObject*, QEvent*) override;

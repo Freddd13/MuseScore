@@ -1342,8 +1342,22 @@ void Seq::process(unsigned framesPerPeriod, float* buffer)
             const int referenceStopFrame=referenceStopTick<0?-1:int(referenceOutputTime(PlaybackTiming::time(cs,referenceStopTick))*MScore::sampleRate);
             if(referenceStopFrame>=0)periodEndFrame=qMin(periodEndFrame,referenceStopFrame);
             int scoreEndUTick = cs->repeatList().tick2utick(cs->lastMeasure()->endTick().ticks());
-            while (*pPlayPos != pEventsEnd) {
-                  int playPosUTick = (*pPlayPos)->first;
+            // Compare a phrase without stopping a running score. Merge just
+            // its notes for this audio buffer. The underlying score still
+            // advances normally for controllers, the cursor and seeking.
+            const EventMap* overlay = inCountIn ? nullptr : liveArrangementNotes();
+            EventMap::const_iterator nextNote;
+            if (overlay) {
+                  nextNote = overlay->lower_bound(qMax(0,getCurEventTick()-1));
+                  while (nextNote!=overlay->cend() &&
+                         int(referenceOutputTime(PlaybackTiming::time(cs,nextNote->first))*MScore::sampleRate)<*pPlayFrame)
+                        ++nextNote;
+                  }
+            while (*pPlayPos != pEventsEnd || (overlay && nextNote!=overlay->cend())) {
+                  const bool alternative = overlay && nextNote!=overlay->cend()
+                        && (*pPlayPos==pEventsEnd || nextNote->first<(*pPlayPos)->first);
+                  const auto& nextEvent = alternative ? *nextNote : **pPlayPos;
+                  int playPosUTick = nextEvent.first;
                   int n; // current frame (relative to start of playback) that is being synthesized
 
                   if (inCountIn) {
@@ -1435,7 +1449,13 @@ void Seq::process(unsigned framesPerPeriod, float* buffer)
                                     }
                               }
                         }
-                  const NPlayEvent& event = (*pPlayPos)->second;
+                  const NPlayEvent& event = nextEvent.second;
+                  const bool noteEvent = event.type()==ME_NOTEON || event.type()==ME_NOTEOFF;
+                  if (overlay && alternative!=noteEvent) {
+                        if (alternative) ++nextNote;
+                        else { QMutexLocker lock(&mutex); ++(*pPlayPos); }
+                        continue;
+                        }
                   const bool admitted = _preRollTarget < 0 || playPosUTick >= _preRollTarget
                         || PlaybackTiming::belongsToStart(event, _preRollTarget);
                   if (admitted && admitArrangementEvent(event)) playEvent(event, framePos);
@@ -1465,9 +1485,8 @@ void Seq::process(unsigned framesPerPeriod, float* buffer)
                                     independentMetronomeEventVolume(event),
                                     true);
                         }
-                  mutex.lock();
-                  ++(*pPlayPos);
-                  mutex.unlock();
+                  if (alternative) ++nextNote;
+                  else { QMutexLocker lock(&mutex); ++(*pPlayPos); }
                   }
             if (framesRemain) {
                   if (cs->playMode() == PlayMode::SYNTHESIZER) {
@@ -1730,7 +1749,7 @@ void Seq::collectEvents(int utick)
 
 void Seq::ensureBufferAsync(int utick)
       {
-      if(activePlaybackPreviewEvents(cs))return;
+      if(!liveArrangementNotes() && activePlaybackPreviewEvents(cs))return;
       if (mutex.tryLock()) { // sync with possible collectEvents calls
 
             if (midiRenderFuture.isRunning() || !allowBackgroundRendering) {

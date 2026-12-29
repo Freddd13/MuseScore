@@ -82,11 +82,11 @@ bool Score::pasteStaff(XmlReader& e, Segment* dst, int dstStaff, Fraction scale,
       Q_ASSERT(dst->isChordRestType());
 
       PasteVelocity::ReadScope velocity;
-      // Normal range paste / R must not erase a destination p or mp that is
-      // still needed by following notes. Variant replacement owns its own filter.
-      const bool keepDynamics = PasteVelocity::enabled() && !filter;
-      using Sel = SelectionFilterType;
-      const SelectionFilter gapFilter(static_cast<Sel>(int(Sel::ALL) & ~int(Sel::CHORD_SYMBOL) & ~int(Sel::DYNAMIC)));
+      // The normal gap policy deliberately keeps free-standing chord symbols.
+      // A phrase replacement owns the covered voices, including their annotations.
+      const bool replacePhrase = PasteVelocity::enabled() && !filter;
+      const SelectionFilter replaceAll;
+      QHash<int, int> startVelocity;
       std::vector<Harmony*> pastedHarmony;
       QList<Chord*> graceNotes;
       Beam* startingBeam = nullptr;
@@ -118,6 +118,12 @@ bool Score::pasteStaff(XmlReader& e, Segment* dst, int dstStaff, Fraction scale,
             tickLen *= scale;
             int staffStart = e.intAttribute("staff", 0);
             staves = e.intAttribute("staves", 0);
+
+            if (replacePhrase && velocity.mode == PasteVelocity::KeepSound) {
+                  updateVelo();
+                  for (int i = dstStaff; i < qMin(dstStaff + staves, nstaves()); ++i)
+                        startVelocity.insert(i, staff(i)->velocities().val(dstTick));
+                  }
 
             Fraction oEndTick = dstTick + oTickLen;
             auto oSpanner = spannerMap().findContained(dstTick.ticks(), oEndTick.ticks());
@@ -165,7 +171,7 @@ bool Score::pasteStaff(XmlReader& e, Segment* dst, int dstStaff, Fraction scale,
                                     voiceOffset[voiceId] = e.readInt();
                                     }
                               e.readNext();
-                              if (!makeGap1(dstTick, dstStaffIdx, tickLen, voiceOffset, keepDynamics ? &gapFilter : filter)) {
+                              if (!makeGap1(dstTick, dstStaffIdx, tickLen, voiceOffset, replacePhrase ? &replaceAll : filter)) {
                                     qDebug("cannot make gap in staff %d at tick %d", dstStaffIdx, dstTick.ticks());
                                     done = true; // break main loop, cannot make gap
                                     break;
@@ -392,12 +398,6 @@ bool Score::pasteStaff(XmlReader& e, Segment* dst, int dstStaff, Fraction scale,
                               // setting track needs to be repeated, as it might have been overwritten by el->read()
                               // preserve *voice* from source, though
                               el->setTrack((e.track() / VOICES) * VOICES + el->voice());
-                              if (keepDynamics && el->isDynamic()) {
-                                    const auto previous = seg->annotations();
-                                    for (auto item : previous)
-                                          if (item->isDynamic() && item->track() == el->track())
-                                                undoRemoveElement(item);
-                                    }
                               undoAddElement(el);
                               }
                         else if (tag == "Clef") {
@@ -506,10 +506,10 @@ bool Score::pasteStaff(XmlReader& e, Segment* dst, int dstStaff, Fraction scale,
                               if (!elem || !elem->isChord())
                                     continue;
                               for (Note* note : toChord(elem)->notes())
-                                    velocity.finish(note);
+                                    velocity.finish(note, s->tick() == dstTick ? startVelocity.value(tr / VOICES) : 0);
                               for (auto grace : toChord(elem)->graceNotes())
                                     for (auto note : grace->notes())
-                                          velocity.finish(note);
+                                          velocity.finish(note, s->tick() == dstTick ? startVelocity.value(tr / VOICES) : 0);
                               }
                         }
                   }

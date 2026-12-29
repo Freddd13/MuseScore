@@ -7,6 +7,9 @@ namespace Ms {
 QVariantMap compareArrangement(Score*, Score* original, const QStringList& ids,
                                const QVector<Score*>& alternatives, int choice, QVariantMap range);
 bool comparingArrangement(Score*);
+// In an ordinary score pass the transport keeps its clock, controllers and UI
+// iterators. The audio callback takes only note events from this immutable map.
+const EventMap* liveArrangementNotes();
 void indexArrangementEvents(const EventMap&);
 bool admitArrangementEvent(const NPlayEvent&, bool display=false);
 }
