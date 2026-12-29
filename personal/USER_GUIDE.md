@@ -612,6 +612,14 @@ Ctrl+Z撤销，编辑菜单中的“重做”可恢复这一步。节点位置�
 
 打开“视图 → AI 连接”，选择当前窗口。初次点“配置 Codex”，从旧版迁移时点“更新连接”，然后点“检查连接和工具”。在 Codex 重新连接 MuseScore 后，问“当前谱名和选区是什么？请对照原生谱图看看左手。” 见[完整例子](docs/ROUND_177_GUIDE.md)。
 
+### 用 Codex 看钢琴谱哪里难读
+
+在 MuseScore 里选一行谱，按上面的方法连接 Codex。也可以直接在 Codex 里附上 PDF 或 MSCZ。试着说“用 `$piano-engraving` 看这行左手的八分音符。哪一格能收紧，哪一格要给右手留地方？先别改原谱。”
+
+完整知识库里有 [146 份逐谱提示](../../../mcp-musescore/docs/engraving/corpus/INDEX.md)和[两手一起调间距的前后图](../../../mcp-musescore/docs/engraving/SHARED_SPACING.md)。本机项目里的 `tmp/engraving/corpus/index.html` 可以边读边翻谱。离线包里的 `reading.html` 可以单独查文字，原谱图留在本机。
+
+这是钢琴净书知识库 1.1.0（[插件提交 e37953c](https://github.com/Freddd13/mcp-musescore/commit/e37953cbe6a3de3d7856b9cf8eaca6f69db0ef86)）。已经关联完整库的电脑，新开 Codex 会话即可使用。MuseScore 随包简版单独更新。[完整库的使用与安装](../../../mcp-musescore/docs/ENGRAVING_SKILL.md)
+
 ### 使用VST或回到SF2
 
 0.153在载入SF3音源时提前准备默认钢琴样本，首次起播直接使用。加载可以取消后重新尝试，完整操作见[SF3钢琴的首次播放](docs/SF3_START_153_GUIDE.md)。

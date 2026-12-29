@@ -4,6 +4,8 @@
 
 ## 谱面编辑与排版
 
+钢琴净书的谱例和读谱说明在[插件仓库](../../../../mcp-musescore/docs/engraving/README.md)。[技能检索](../../../../mcp-musescore/skills/piano-engraving/scripts/engraving_library.py)默认查正文，`--notes` 也查早期测量。用[目录脚本](../../../../mcp-musescore/tools/engraving/build_catalog.py)重建曲名索引与本机原页对照。回归测试见[检索和目录用例](../../../../mcp-musescore/tests/test_engraving_library.py)。
+
 | 功能/需求 | 主要源码 | 关联源码/数据 | 邻近测试 |
 | --- | --- | --- | --- |
 | 菜单、快捷键、工具栏 | `mscore/shortcut.*`、`musescore.cpp`、`scoreview.cpp` | `mscore/data/shortcuts*.xml`、`events.cpp`、`keyb.cpp` | 手动状态/焦点验证；部分 scripting |
