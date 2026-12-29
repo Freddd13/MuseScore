@@ -1,3 +1,4 @@
+#include "controllerdeck.h"
 #include "performanceeditor.h"
 #include "../workflow/pointergesture.h"
 #include "mscore/workflow/toolicons.h"
@@ -263,12 +264,15 @@ PerformanceEditor::PerformanceEditor(QWidget* parent) : QWidget(parent)
             add("−", tr("只缩小本区纵向视窗，不改变音符属性"), prefix + "Out", [this, notes] { zoomVertical(notes, 1 / 1.4); });
             add("+", tr("只放大本区纵向视窗，围绕当前选音／数值"), prefix + "In", [this, notes] { zoomVertical(notes, 1.4); });
             add(notes ? tr("音域") : tr("适"), notes ? tr("显示乐器音域") : tr("匹配值：放大到选中音的数值范围；没有选音时匹配当前视窗"), prefix + "Fit", [this, notes] { if (notes) centerPitch(false, true); else resetRange(true); });
-            add(notes ? tr("选音") : tr("全"), notes ? tr("保持行高，音高区居中选音") : tr("恢复完整数值范围"), prefix + "Reset", [this, notes] { if (notes) centerPitch(true); else resetRange(false); });
+            add(notes ? tr("居中选音") : tr("全"), notes ? tr("保持行高，音高区居中选音") : tr("恢复完整数值范围"), prefix + "Reset", [this, notes] { if (notes) centerPitch(true); else resetRange(false); });
             if (notes) { row->addStretch(); parent->addLayout(row); }
             };
       paneControls(noteLayout, true);
 #ifdef SCRIPT_INTERFACE
-      auto writeToggle=new QToolButton(noteArea);writeToggle->setObjectName("rollWriteToggle");writeToggle->setDefaultAction(rollWritingAction());writeToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);if(auto row=qobject_cast<QHBoxLayout*>(noteLayout->itemAt(0)->layout()))row->insertWidget(qMax(0,row->count()-1),writeToggle);
+      auto writeToggle = new QToolButton(noteArea);
+      writeToggle->setObjectName("rollWriteToggle");
+      writeToggle->setDefaultAction(rollWritingAction());
+      writeToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 #endif
       _noteCanvas = new PerformanceCanvas(this, PerformanceSurface::Notes); _noteCanvas->installEventFilter(this); noteLayout->addWidget(_noteCanvas, 1);
       _pitchScroll = new QScrollBar(Qt::Vertical, _noteCanvas); _pitchScroll->setRange(0, 12700);
@@ -277,15 +281,49 @@ PerformanceEditor::PerformanceEditor(QWidget* parent) : QWidget(parent)
       _rollWriting=new RollWritingBar(this,writeToggle,noteArea);noteLayout->insertWidget(1,_rollWriting);
       _midiTracks=new MidiTrackPane(this,noteArea,noteLayout);
       _timingEditor=new TimingEditor(this,noteArea);
-      if(auto row=qobject_cast<QHBoxLayout*>(noteLayout->itemAt(0)->layout()))row->insertWidget(qMax(0,row->count()-1),_timingEditor);
-      connect(writeToggle->defaultAction(),&QAction::toggled,this,[this](bool on){if(on)if(auto button=_timingEditor->findChild<QToolButton*>("performanceTimingToggle"))button->setChecked(false);});
+      auto rollTools = qobject_cast<QHBoxLayout*>(noteLayout->itemAt(0)->layout());
+      auto modeRow = qobject_cast<QHBoxLayout*>(_timingEditor->layout());
+      auto pick = new QToolButton(_timingEditor);
+      pick->setObjectName("rollSelectionMode");
+      pick->setCheckable(true);
+      pick->setText(tr("选择"));
+      pick->setToolTip(tr("点击选音，拖动框选。退出演奏调整和写谱。"));
+      auto timing = _timingEditor->findChild<QToolButton*>("performanceTimingToggle");
+      auto write = writeToggle->defaultAction();
+      modeRow->insertWidget(0, pick);
+      modeRow->insertWidget(2, writeToggle);
+      auto modes = new QLabel(tr("卷帘"), _timingEditor);
+      modes->setStyleSheet("QLabel { padding-left: 10px; padding-right: 2px; border-left: 1px solid rgba(145,150,158,105); }");
+      modeRow->insertWidget(0, modes);
+      rollTools->insertSpacing(qMax(0,rollTools->count()-2), 10);
+      rollTools->insertWidget(qMax(0,rollTools->count()-2), _timingEditor);
+      auto syncModes = [pick, timing, write] { pick->setChecked(!timing->isChecked() && !write->isChecked()); };
+      connect(pick, &QToolButton::clicked, this, [this,timing,write,syncModes] {
+            timing->setChecked(false);
+            write->setChecked(false);
+            finishWheel(); cancelGesture();
+            syncModes();
+            _noteCanvas->setFocus();
+            });
+      connect(timing, &QToolButton::toggled, this, syncModes);
+      connect(write, &QAction::toggled, this, [timing,syncModes](bool on) {
+            if (on) timing->setChecked(false);
+            syncModes();
+            });
+      syncModes();
 #endif
       _splitter->addWidget(noteArea);
       auto parameterArea = new QWidget(_splitter); parameterArea->setObjectName("performanceParametersArea"); auto areaLayout = new QVBoxLayout(parameterArea); areaLayout->setContentsMargins(0, 0, 0, 0); areaLayout->setSpacing(0);
       _ruler = new PerformanceCanvas(this, PerformanceSurface::Ruler); _ruler->installEventFilter(this); areaLayout->addWidget(_ruler);
       paneControls(areaLayout, false);
       _parameterHint = new QLabel(this); _parameterHint->setObjectName("performanceParameterHint"); _parameterHint->hide();
-      _canvas = new PerformanceCanvas(this, PerformanceSurface::Parameter); _canvas->installEventFilter(this); areaLayout->addWidget(_canvas, 1);
+      _canvas = new PerformanceCanvas(this, PerformanceSurface::Parameter); _canvas->installEventFilter(this);
+#ifdef SCRIPT_INTERFACE
+      _controllers = new ControllerDeck(this, parameterArea, rollTools);
+      areaLayout->addWidget(_controllers, 1);
+#else
+      areaLayout->addWidget(_canvas, 1);
+#endif
       _valueScroll = new QScrollBar(Qt::Vertical, _canvas); _valueScroll->setObjectName("performanceValueScroll");
       connect(_valueScroll, &QScrollBar::valueChanged, this, [this](int position) {
             if (rangeKind() == 3) return; pauseFollow(); const auto limit = PerformanceViewport::limits(rangeKind()); auto& range = _viewport.ranges[rangeKind()]; const double span = range.maximum - range.minimum;

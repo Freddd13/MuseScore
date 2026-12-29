@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "vstpanel.h"
 #include "vstparameters.h"
+#include "pianotouch.h"
 #include "vstpresets.h"
 #include "audiocalibration.h"
 #include "sharedpiano.h"
@@ -646,6 +647,10 @@ class Panel final : public QDockWidget {
       savePending = true;
       commitEdits();
     }
+#ifdef SCRIPT_INTERFACE
+    if (effect<0 && slot==selectedSlot() && selected())
+      PianoTouch::rememberPreset(score,selected()->channel(),path);
+#endif
     state->setText(save ? tr("%1预设已保存：%2").arg(label, QFileInfo(path).fileName())
                         : commonSlot(slot)&&!scoreUsesOwnPiano(score)?tr("%1已采用，参加共用的钢琴一起更新；Ctrl+Z撤销。").arg(label)
                                           :tr("%1已载入预设 · Ctrl+Z撤销，保存乐谱后保留。").arg(label));

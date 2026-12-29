@@ -165,6 +165,22 @@ struct Application {
 // Seq::start builds this immutable lookup before handing off to the driver.
 Application live;
 }
+void rememberPreset(Score* score, int channel, const QString& path)
+{
+    const auto source=identify(score,channel);
+    if(source.key.isEmpty()) return;
+    // Keep descriptive names local. No path or label becomes part of the
+    // response key, and a typed name has priority over an imported filename.
+    const QFileInfo file(path);
+    QString title=file.completeBaseName();
+    if(file.suffix().compare("ariax",Qt::CaseInsensitive)==0) {
+        auto dir=file.dir();
+        const auto perspective=dir.dirName();
+        if(dir.cdUp() && dir.dirName().contains(QRegularExpression("^[0-9]+[- ]")))
+            title=dir.dirName()+" · "+perspective+" · "+title;
+    }
+    QSettings().setValue(source.key+"/importedName",title);
+}
 void prepare(Score* score) {live.index(score,score);}
 int adapt(const Note* note,int pitch,int channel,int velocity) {
     return live.apply(note,pitch,channel,velocity);
@@ -238,13 +254,21 @@ class Window final:public QDialog {
     QProcess worker;
     QProgressBar* progress;
     QLabel *heading,*message;
+    QLineEdit* presetTitle;
     QPushButton *run,*cancel,*adapted;
     QCheckBox* enabled;
     Plot* chart;
     QComboBox* zone;
     bool canceled=false;
     QByteArray log;
+    QString labelForPreset() const {
+        if(source.key.isEmpty())return {};
+        QSettings settings;
+        return settings.value(source.key+"/alias",settings.value(source.key+"/importedName")).toString();
+    }
     void load() {
+        presetTitle->setText(labelForPreset());
+        presetTitle->setEnabled(!source.key.isEmpty());
         heading->setText(source.label);
         heading->setToolTip(source.label);
         auto saved=profile(source.key);
@@ -315,6 +339,21 @@ public:
         auto v=new QVBoxLayout(this);v->setContentsMargins(15,14,15,14);v->setSpacing(9);
         heading=new QLabel;heading->setWordWrap(true);heading->setTextFormat(Qt::PlainText);
         QFont f=heading->font();f.setBold(true);heading->setFont(f);v->addWidget(heading);
+        auto presetRow=new QHBoxLayout;v->addLayout(presetRow);
+        presetRow->addWidget(new QLabel(tr("预设名称")));
+        presetTitle=new QLineEdit; presetTitle->setObjectName("touchPresetName");
+        presetTitle->setPlaceholderText(tr("可填写音色名称，方便在本机辨认"));
+        presetTitle->setClearButtonEnabled(true);
+        presetTitle->setMaxLength(120);
+        presetTitle->setToolTip(tr("只给这条曲线命名，不修改插件。清空可恢复导入时的文件名。"));
+        presetRow->addWidget(presetTitle,1);
+        connect(presetTitle,&QLineEdit::editingFinished,this,[this] {
+            if(source.key.isEmpty()||!presetTitle->isModified())return;
+            const auto value=presetTitle->text().trimmed();
+            if(value.isEmpty())QSettings().remove(source.key+"/alias");
+            else QSettings().setValue(source.key+"/alias",value);
+            presetTitle->setText(labelForPreset());
+        });
         auto row=new QHBoxLayout;v->addLayout(row);
         run=new QPushButton(tr("测量当前钢琴响应"));run->setObjectName("touchMeasure");row->addWidget(run);
         cancel=new QPushButton(tr("取消"));cancel->setObjectName("touchCancel");cancel->hide();row->addWidget(cancel);row->addStretch();
@@ -356,6 +395,8 @@ public:
             if(!owner || owner!=mscore->currentScore()){closeWindow();return;}
             if(worker.state()!=QProcess::NotRunning||!isVisible())return;
             auto now=identify(owner,source.channel);
+            if(now.key==source.key && !presetTitle->hasFocus() && presetTitle->text()!=labelForPreset())
+                presetTitle->setText(labelForPreset());
             if(now.key!=source.key) {source=now;load();message->setText(tr("预设或效果链已变。可重新测量，其他钢琴的曲线会保留。"));}
         });
         watcher->start(1800);

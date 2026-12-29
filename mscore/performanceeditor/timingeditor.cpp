@@ -390,6 +390,57 @@ void TimingEditor::repaintNote(int index)
     for (int row : _byNote.values(index))
         _editor->_noteCanvas->update(rectangle(_rows[row]).adjusted(-3, -3, 3, 3).toAlignedRect());
 }
+// The roll handles and the offset lanes share the same events, duration
+// bounds, linked-note propagation and undo transaction.
+void TimingEditor::collectTargets(int i)
+{
+    _targets.clear();
+    _before.clear();
+    if (_editor->_selectedIndices.size() > 1 && _editor->_notes[_rows[i].noteIndex].selected) {
+        for (int n = 0; n < _rows.size(); ++n)
+            if (_editor->_notes[_rows[n].noteIndex].selected &&
+                _editor->_notes[_rows[n].noteIndex].enabled)
+                _targets.append(n);
+    } else
+        _targets.append(i);
+    for (int n : _targets)
+        _before.append({_rows[n].on, _rows[n].end});
+}
+
+void TimingEditor::shiftTargets(int delta)
+{
+    for (int n = 0; n < _targets.size(); ++n) {
+        const auto b = _before[n];
+        if (_handle == 1)
+            delta = qMin(delta, b.second - b.first - 1);
+        if (_handle == 2)
+            delta = qMax(delta, b.first + 1 - b.second);
+    }
+    for (int n = 0; n < _targets.size(); ++n) {
+        auto& row = _rows[_targets[n]];
+        row.on = _before[n].first + (_handle == 2 ? 0 : delta);
+        row.end = _before[n].second + (_handle == 1 ? 0 : delta);
+    }
+}
+
+bool TimingEditor::nudgeEvent(int noteIndex, int eventIndex, bool release, int ticks)
+{
+    if (!active() || _drag || !ticks || _score->readOnly() ||
+        (seq && (seq->isPlaying() || !seq->backgroundRenderingIdle())))
+        return false;
+    for (int i : _byNote.values(noteIndex)) {
+        if (_rows[i].index != eventIndex)
+            continue;
+        collectTargets(i);
+        _handle = release ? 2 : 1;
+        shiftTargets(ticks);
+        _drag = _moved = true;
+        finish(true);
+        return true;
+    }
+    return false;
+}
+
 void TimingEditor::finish(bool commit)
 {
     if (!_drag)
@@ -422,6 +473,7 @@ void TimingEditor::finish(bool commit)
             PerformanceTiming::change(_score, it.key(), it.value());
         _score->endCmd();
         _editor->_dirty = true;
+        _message->setText(tr("更新演奏时间…"));
         _editor->scheduleRefresh();
     } else
         for (int n = 0; n < _targets.size(); ++n) {
@@ -530,17 +582,7 @@ bool TimingEditor::handle(QEvent* event)
         const double left = qAbs(mouse->pos().x() - rect.left()),
                      right = qAbs(mouse->pos().x() - rect.right());
         _handle = qMin(left, right) <= 5 ? (left < right ? 1 : 2) : 0;
-        _targets.clear();
-        _before.clear();
-        if (_editor->_selectedIndices.size() > 1 && _editor->_notes[_rows[i].noteIndex].selected) {
-            for (int n = 0; n < _rows.size(); ++n)
-                if (_editor->_notes[_rows[n].noteIndex].selected &&
-                    _editor->_notes[_rows[n].noteIndex].enabled)
-                    _targets.append(n);
-        } else
-            _targets.append(i);
-        for (int n : _targets)
-            _before.append({_rows[n].on, _rows[n].end});
+        collectTargets(i);
         qApp->installEventFilter(this);
         _editor->_noteCanvas->setCursor(_handle ? Qt::SizeHorCursor : Qt::ClosedHandCursor);
         _editor->_noteCanvas->setFocus();
@@ -571,18 +613,7 @@ bool TimingEditor::handle(QEvent* event)
         // Snap movement, preserving the existing articulation/gate offset.
         // Crossing the press point must restore exactly the starting value.
         int delta = qRound(double(raw) / quantum) * quantum;
-        for (int n = 0; n < _targets.size(); ++n) {
-            const auto b = _before[n];
-            if (_handle == 1)
-                delta = qMin(delta, b.second - b.first - 1);
-            if (_handle == 2)
-                delta = qMax(delta, b.first + 1 - b.second);
-        }
-        for (int n = 0; n < _targets.size(); ++n) {
-            auto& row = _rows[_targets[n]];
-            row.on = _before[n].first + (_handle == 2 ? 0 : delta);
-            row.end = _before[n].second + (_handle == 1 ? 0 : delta);
-        }
+        shiftTargets(delta);
         const auto& row = _rows[_hit];
         _message->setText(tr("起音%1 · 松键%2 tick").arg(row.on).arg(row.end));
         _editor->_noteCanvas->update();
@@ -663,7 +694,7 @@ QVariantMap TimingEditor::state() const
                                 {"selected", note.selected},
                                 {"rect", rectangle(row)}});
     }
-    return {{"builds", _builds}, {"enabled", _toggle->isChecked()}, {"ready", _ready},
+    return {{"builds", _builds}, {"enabled", _toggle->isChecked()}, {"ready", active()},
             {"rows", rows},      {"total", _rows.size()},           {"message", _message->text()}};
 }
 } // namespace Ms

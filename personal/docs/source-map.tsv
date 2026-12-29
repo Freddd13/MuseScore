@@ -915,3 +915,8 @@ AI 补充要求	mscore/workflow/aicollaboration.cpp	void updatePin	146	约束与
 触键探测	mscore/workflow/instrumentprobe.cpp	bool writeInstrumentProbe	30	后台离线采样及亮度	mtest/mscore/pluginhost/touch_185_tests.inc
 触键适配	mscore/workflow/pianotouch.cpp	void prepare	168	预设曲线与锁定音筛选	mtest/mscore/pluginhost/touch_185_tests.inc
 触键导出	mscore/workflow/pianotouch.cpp	bool exportMidi	172	通用与适配力度导出	mtest/mscore/pluginhost/touch_185_tests.inc
+多通道	mscore/performanceeditor/controllerdeck.cpp	ControllerDeck::ControllerDeck	399	添加、切换与折叠通道	mtest/mscore/pluginhost/lanes_186_tests.inc
+通道保存	mscore/performanceeditor/editorstate.cpp	void PerformanceEditor::captureDocumentState	40	通道随谱保存	mtest/mscore/pluginhost/lanes_186_tests.inc
+起止偏移	mscore/performanceeditor/timingeditor.cpp	bool TimingEditor::nudgeEvent	426	主卷帘与偏移复用时值边界和撤销	mtest/mscore/pluginhost/lanes_186_tests.inc
+卷帘角色	mscore/workflow/phraseeditor.cpp	void drawRollMark	385	乐句选音与锁定	mtest/mscore/pluginhost/lanes_186_tests.inc
+触键预设	mscore/workflow/pianotouch.cpp	void rememberPreset	168	本机记忆触键响应预设文件名	mtest/mscore/pluginhost/touch_185_tests.inc

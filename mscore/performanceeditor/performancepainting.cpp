@@ -1,4 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL version 2, see LICENCE.GPL.
+#include "../workflow/phrasevelocity.h"
+#include "controllerdeck.h"
 #include "performanceeditor.h"
 #include "pianokeycolors.h"
 #include "performancelabels.h"
@@ -38,6 +40,7 @@ void PerformanceEditor::updateSurfaces()
             _continuousPlayhead->update();
             }
 #ifdef SCRIPT_INTERFACE
+      if (_controllers) _controllers->refresh();
       if(_spectrum)_spectrum->viewChanged();
       if(_midiTracks)_midiTracks->contextChanged();
       if(_timingEditor)_timingEditor->contextChanged();
@@ -441,6 +444,7 @@ void PerformanceEditor::paintForeground(QPainter& painter, PerformanceSurface su
             struct ValueLabel { int index; QPointF anchor; QRectF preferred; QString text; };
             QVector<ValueLabel> values;
 #ifdef SCRIPT_INTERFACE
+            const auto* phraseMarks=Phrase::visibleMarks(_score);
             const bool showNotes=!_spectrum||_spectrum->showRollNotes();
 #endif
             for (const auto& geometry : _noteGeometry) {
@@ -481,6 +485,13 @@ void PerformanceEditor::paintForeground(QPainter& painter, PerformanceSurface su
                   if (_playingNotes.contains(i)) { painter.setBrush(Qt::NoBrush); painter.setPen(QPen(c[PerformanceAppearance::Playhead], 2.5)); painter.drawRect(geometry.rect.adjusted(2, 2, -2, -2)); }
                   if (_pending.contains(note.note)) { painter.setBrush(Qt::NoBrush); painter.setPen(QPen(c[PerformanceAppearance::Preview], 1.5, Qt::DashLine)); painter.drawRect(geometry.rect.adjusted(-1, -1, 1, 1)); }
                   if (i == _hover) { painter.setBrush(Qt::NoBrush); painter.setPen(QPen(c[PerformanceAppearance::Text], 2)); painter.drawRect(geometry.rect.adjusted(-2, -2, 2, 2)); }
+#ifdef SCRIPT_INTERFACE
+                  if (phraseMarks && !timing) {
+                        auto mark=phraseMarks->constFind(note.note);
+                        if(mark!=phraseMarks->cend())
+                              Phrase::drawRollMark(painter,geometry.rect,mark.value(),valueInside||_viewport.rowHeight>=16);
+                        }
+#endif
                   if (
 #ifdef SCRIPT_INTERFACE
                       !timing &&

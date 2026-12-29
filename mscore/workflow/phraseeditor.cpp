@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "libmscore/note.h"
 #include "pianotouch.h"
 #include "phrasevelocity.h"
 #include "arrangementaudition.h"
@@ -149,9 +150,19 @@ public:
         changed();unsetCursor();update();
     }
 };
+class Editor;
+QPointer<Editor> visiblePage;
+void repaintRoll()
+{
+    if (mscore)
+        if (auto roll=mscore->findChild<QWidget*>("performanceNoteCanvas"))
+            if (roll->isVisible()) roll->update();
+}
 class Editor final:public QWidget {
     Plan plan;
     CompareGrid* grid;
+    RollMarks rollLabels;
+    QList<Element*> lastSelection;
     QPointer<Score> score;
     ScoreContentState revision;
     PluginAPI::ScoreObserver observer;
@@ -179,7 +190,12 @@ class Editor final:public QWidget {
         for(auto b:{original,proposal,apply,recover}) b->setEnabled(ok);
         for(auto s:sliders)s->setEnabled(ok);
         grid->setEnabled(ok);
-        if(ok)updatePhraseDeltas(score,plan.id,plan.deltas());
+        rollLabels.clear();
+        if(ok) {
+            updatePhraseDeltas(score,plan.id,plan.deltas());
+            for(const auto& a:plan.notes) rollLabels.insert(a.source,{a.role,a.fixed});
+        }
+        if (isVisible()) repaintRoll();
         if(!plan.notes.isEmpty()) {
             grid->setProperty("attackCount",plan.notes.size());
             grid->setProperty("firstCurrent",plan.notes.first().current);
@@ -224,6 +240,31 @@ class Editor final:public QWidget {
         detail->setText((restore?tr("已恢复 %1 个音。"):tr("已调整 %1 个音并记录角色与锁定。")).arg(count)+tr("  Ctrl+Z 撤销。"));
     }
 public:
+    const RollMarks* rollMarks(Score* s) const {
+        return s==score && isVisible() && valid() ? &rollLabels : nullptr;
+    }
+    void hideEvent(QHideEvent* e) override {
+        if (visiblePage==this) visiblePage.clear();
+        QWidget::hideEvent(e);
+        repaintRoll();
+    }
+    void showEvent(QShowEvent* e) override {
+        QWidget::showEvent(e);
+        visiblePage=this;
+        repaintRoll();
+    }
+    void syncSelection() {
+        if (!valid() || lastSelection==score->selection().elements()) return;
+        // The passage stays pinned while the user edits a smaller selection.
+        lastSelection=score->selection().elements();
+        int count=0;
+        for (auto& note:plan.notes) {
+            note.picked=note.source->selected();
+            if (note.picked) ++count;
+        }
+        refresh();
+        if (count) detail->setText(tr("乐句内已选 %1 个音，可指定角色、锁定或采用。").arg(count));
+    }
     void read(bool pin) {
         auto s=mscore->currentScore();
         if(!s) return;
@@ -237,6 +278,7 @@ public:
             detail->setText(tr("先在乐谱上选有起音的一句，再点「读取选区」。"));return;
         }
         endListen();plan=std::move(fresh);score=s;
+        lastSelection=s->selection().elements();
         revision=s->masterScore()->state();
         grid->rebuild();shape();
         detail->setText(tr("左灰为原力度，右蓝为建议。拖蓝点微调并锁定，右键框选后可改角色。"));
@@ -259,7 +301,7 @@ public:
         };
         button(top,tr("读取选区"),"Read",[this]{read(false);});
         button(top,tr("AI 钉选段"),"Pinned",[this]{read(true);});
-        summary=new QLabel;summary->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        summary=new QLabel;summary->setWordWrap(true);summary->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
         top->addWidget(summary,1);
         role=new QComboBox;role->setObjectName("phraseRole");role->addItem(tr("指定角色"));role->addItems(roles);
         connect(role,QOverload<int>::of(&QComboBox::activated),this,[this](int i){
@@ -277,7 +319,7 @@ public:
         auto area=new QScrollArea;area->setWidgetResizable(true);area->setFrameShape(QFrame::NoFrame);
         grid=new CompareGrid(plan);area->setWidget(grid);left->addWidget(area,1);
         area->setMinimumHeight(185);
-        detail=new QLabel;detail->setMinimumHeight(18);detail->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        detail=new QLabel;detail->setWordWrap(true);detail->setMinimumHeight(18);detail->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
         left->addWidget(detail);
         grid->status=[this](QString text){detail->setText(text);};
         grid->changed=[this]{refresh();};
@@ -321,6 +363,7 @@ public:
         settings->setRowStretch(8,1);refresh();
         connect(&timer,&QTimer::timeout,this,[this]{
             if(!isVisible())return;
+            syncSelection();
             if(score!=mscore->currentScore() || (!plan.notes.isEmpty()&&!valid())) {
                 endListen();plan={};score=mscore->currentScore();grid->rebuild();refresh();
                 detail->setText(tr("乐谱已切换或修改。请选择要处理的乐句。"));
@@ -335,6 +378,37 @@ public:
     }
 };
 }
+const RollMarks* visibleMarks(Score* s)
+{
+    return visiblePage ? visiblePage->rollMarks(s) : nullptr;
+}
+void drawRollMark(QPainter& painter, const QRectF& rect, const RollMark& tag, bool compact)
+{
+    if (rect.width()<5 || rect.height()<5) return;
+    painter.save();
+    const QColor ink=inks[tag.role];
+    const bool label=!compact && rect.height()>=10 && rect.width()>21;
+    const qreal y=rect.center().y();
+    const qreal right=rect.right()-1;
+    if (label) {
+        const int w=tag.fixed && rect.width()>30 ? 23 : 13;
+        const QRectF r(right-w,y-5,w,10);
+        painter.fillRect(r,QColor(24,28,33,233));
+        auto font=painter.font();font.setPixelSize(10);painter.setFont(font);
+        painter.setPen(ink);
+        painter.drawText(r.adjusted(0,0,13-w,0),Qt::AlignCenter,shortRoles[tag.role]);
+        if(w==23) {
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setBrush(Qt::NoBrush);
+            painter.drawArc(QRectF(right-7,y-4,4,6),0,180*16);
+            painter.fillRect(QRectF(right-8,y-1,6,4),ink);
+        }
+    } else {
+        painter.fillRect(QRectF(right-3,rect.top()+1,3,rect.height()-2),QColor("#242629"));
+        painter.fillRect(QRectF(right-3,rect.top()+1,2,rect.height()-2),ink);
+    }
+    painter.restore();
+}
 }
 void addPhraseAction(QMenu* menu) {
     auto action=new QAction(QObject::tr("乐句力度"),menu->parentWidget());
@@ -347,7 +421,17 @@ void addPhraseAction(QMenu* menu) {
             dock=new QDockWidget(QObject::tr("乐句力度"),mscore);
             dock->setObjectName("kumoPhraseDock");dock->setWidget(new Phrase::Editor);
             dock->setAllowedAreas(Qt::BottomDockWidgetArea|Qt::TopDockWidgetArea);
-            mscore->addDockWidget(Qt::BottomDockWidgetArea,dock);
+            auto roll=mscore->findChild<QDockWidget*>("performanceEditorDock");
+            // In the performance workspace both tools need the horizontal
+            // axis. Stack once, then leave any manual placement alone.
+            if (roll && roll->isVisible() && !roll->isFloating() &&
+                mscore->property("kumoWorkspaceView").toString()=="daw" &&
+                mscore->dockWidgetArea(roll)==Qt::BottomDockWidgetArea) {
+                const int height=roll->height();
+                const int phrase=qBound(280,height/3,340);
+                mscore->splitDockWidget(roll,dock,Qt::Vertical);
+                mscore->resizeDocks({roll,dock},{qMax(180,height-phrase),phrase},Qt::Vertical);
+            } else mscore->addDockWidget(Qt::BottomDockWidgetArea,dock);
             QObject::connect(dock,&QDockWidget::visibilityChanged,action,&QAction::setChecked);
         }
         if(!checked){dock->hide();return;}

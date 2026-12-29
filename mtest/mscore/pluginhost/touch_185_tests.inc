@@ -31,8 +31,12 @@ if(qEnvironmentVariableIsSet("KUMO_TOUCH_CHECK")) {
         saveVstEdits(source);
     }
 #endif
+    if(kind=="CFX")
+        PianoTouch::rememberPreset(source,channel->channel(),qEnvironmentVariable("KUMO_TOUCH_PRESET"));
     PianoTouch::open(main,channel->channel());
     auto panel=main->findChild<QDialog*>("pianoTouchPanel");QVERIFY(panel);
+    auto presetTitle=panel->findChild<QLineEdit*>("touchPresetName");QVERIFY(presetTitle);
+    if(kind=="CFX")QVERIFY(presetTitle->text().contains("00_Default"));
     auto run=panel->findChild<QPushButton*>("touchMeasure");
     auto cancel=panel->findChild<QPushButton*>("touchCancel");
     auto check=panel->findChild<QCheckBox*>("touchEnabled");

@@ -5,6 +5,8 @@
 #include <QVariantMap>
 #include <QVector>
 #include <array>
+class QPainter;
+class QRectF;
 class QMenu;
 namespace Ms {
 class Score;
@@ -12,6 +14,12 @@ class Note;
 void addPhraseAction(QMenu*);
 namespace Phrase {
 enum Role { Melody, Inner, Background, Bass };
+// The editing page owns the role map. The roll only reads it while the
+// page is visible, and does not change the score's voice or selection colors.
+struct RollMark { Role role; bool fixed; };
+using RollMarks = QHash<const Note*,RollMark>;
+const RollMarks* visibleMarks(Score*);
+void drawRollMark(QPainter&, const QRectF&, const RollMark&, bool compact);
 struct Tone {
     Note* source=nullptr;
     QString name, id;

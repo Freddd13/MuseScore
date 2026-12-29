@@ -36,6 +36,7 @@ class Segment;
 class System;
 class TempoText;
 class TextLine;
+class ControllerDeck;
 class PerformanceCanvas;
 class PerformancePlayhead;
 class SpectrumPane;
@@ -44,6 +45,8 @@ class MidiTrackPane;
 class TimingEditor;
 class PerformanceEditor : public QWidget, public MuseScoreView {
       Q_OBJECT
+      ControllerDeck* _controllers = nullptr;
+      friend class ControllerDeck;
       friend class PerformanceCanvas;
       friend class PerformancePlayhead;
       friend class PerformanceInputObserver;

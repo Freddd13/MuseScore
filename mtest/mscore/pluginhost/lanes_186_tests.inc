@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+if(qEnvironmentVariableIsSet("KUMO_LANES_CHECK")) {
+    auto folder=QDir(qEnvironmentVariable("HARMONY_TEST_ARTIFACTS"));
+    auto tide=main->readScore(qEnvironmentVariable("KUMO_PIANO_STUDY"));QVERIFY(tide);
+    tide->setExpandRepeats(true);
+    main->setCurrentScoreView(main->appendScore(tide));sequence->setScoreView(main->currentScoreView());
+    QTRY_VERIFY(!main->property("kumoRestoringWorkspace").toBool());
+    main->resize(1366,768);auto studio=main->findChild<QAction*>("kumo-workspace-studio");QVERIFY(studio);
+    if(!studio->isChecked())studio->trigger();
+    main->show();QTest::qWait(200);
+    tide->startCmd();
+    for(int offset : {0,1920,3840,5760,7680,9600,11520,13440}) {
+        auto pedal=new Pedal(tide);
+        pedal->setTrack(4);pedal->setTrack2(4);
+        pedal->setTick(Fraction::fromTicks(offset));
+        pedal->setTick2(Fraction::fromTicks(offset+1440));
+        tide->undoAddElement(pedal);
+    }
+    tide->endCmd();main->endCmd();
+    auto daw=main->findChild<QAction*>("kumo-workspace-daw");QVERIFY(daw);
+    daw->trigger();QTest::qWait(350);
+    auto editor=main->performanceEditor();QVERIFY(editor);
+    auto strip=[&](int i){return editor->findChild<QWidget*>("performanceLane"+QString::number(i));};
+    auto button=[&](QString name){return editor->findChild<QToolButton*>(name);};
+    auto toggle=[&](int i){return editor->findChild<QAction*>("showController"+QString::number(i));};
+    auto group=editor->findChild<QComboBox*>("performanceParameter");QVERIFY(group);
+    auto selectMode=button("rollSelectionMode");
+    auto timing=button("performanceTimingToggle");
+    auto write=button("rollWriteToggle");
+    QVERIFY(selectMode&&timing&&write);
+    auto shot=[&](QString name){QTest::qWait(130);main->grab().save(folder.filePath(name+".png"));};
+    shot("modes");
+    QVERIFY(selectMode->isChecked()&&selectMode->isVisible());
+    QTest::mouseClick(timing,Qt::LeftButton);
+    QTRY_VERIFY(timing->isChecked()&&!write->isChecked()&&!selectMode->isChecked());
+    QTest::mouseClick(write,Qt::LeftButton);
+    QTRY_VERIFY(write->isChecked()&&!timing->isChecked()&&!selectMode->isChecked());
+    QTest::mouseClick(selectMode,Qt::LeftButton);
+    QTRY_VERIFY(selectMode->isChecked()&&!timing->isChecked()&&!write->isChecked());
+    QTest::qWait(130);
+    for(int i:{2,1,3,4}){
+        QVERIFY(toggle(i)&&toggle(i)->isEnabled());toggle(i)->trigger();
+        QTRY_VERIFY(strip(i)->isVisible());
+    }
+    QTest::qWait(150);
+    shot("all");
+    for(int i:{2,1,3,4})qInfo()<<"lane"<<i<<strip(i)->geometry();
+    QTest::mouseClick(button("editController2"),Qt::LeftButton);
+    QTRY_COMPARE(group->currentIndex(),2);
+    QVERIFY(strip(0)->isVisible()&&!strip(2)->isVisible());
+    QTest::mouseClick(button("editController0"),Qt::LeftButton);
+    QTRY_COMPARE(group->currentIndex(),0);
+    QTest::mouseClick(button("foldController4"),Qt::LeftButton);
+    QTRY_COMPARE(strip(4)->height(),23);
+    QTest::mouseClick(button("foldController4"),Qt::LeftButton);
+    QTRY_VERIFY(strip(4)->height()>=48);
+    toggle(4)->trigger();QVERIFY(strip(4)->isHidden());toggle(4)->trigger();
+    QTest::mouseClick(button("editController3"),Qt::LeftButton);
+    auto timingWidget=editor->findChild<QWidget*>("performanceTimingEditor");QVERIFY(timingWidget);
+    auto ready=[&] {
+        QVariantMap result;
+        QMetaObject::invokeMethod(timingWidget,"state",Q_RETURN_ARG(QVariantMap,result));
+        return result.value("ready").toBool();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(ready(),7000);
+    auto lane=strip(3);
+    auto point=QPoint(PerformanceViewport::timelineStart,lane->height()/2);
+    QTest::mousePress(lane,Qt::RightButton,Qt::NoModifier,point-QPoint(5,10));
+    QTest::mouseRelease(lane,Qt::RightButton,Qt::NoModifier,point+QPoint(9,10));
+    QTest::qWait(140);
+    auto notes=tide->selection().noteList();qInfo()<<"selected"<<notes.size()<<point;
+    shot("selected");QVERIFY(notes.size()>1);
+    const int prior=tide->undoStack()->getCurIdx();
+    QTest::mousePress(lane,Qt::LeftButton,Qt::NoModifier,point);
+    QTest::mouseRelease(lane,Qt::LeftButton,Qt::NoModifier,point-QPoint(0,9));
+    QTRY_COMPARE(tide->undoStack()->getCurIdx(),prior+1);
+    int delta=PerformanceTiming::value(notes.front(),0).onset;
+    qInfo()<<"onset"<<delta;
+    QVERIFY(delta>0);
+    for(auto note:notes)QCOMPARE(PerformanceTiming::value(note,0).onset,delta);
+    QTRY_VERIFY(ready());
+    lane=strip(4);point.setY(lane->height()/2);
+    QTest::mousePress(lane,Qt::LeftButton,Qt::NoModifier,point);
+    QTest::mouseRelease(lane,Qt::LeftButton,Qt::NoModifier,point+QPoint(0,6));
+    QTRY_COMPARE(tide->undoStack()->getCurIdx(),prior+2);
+    QVERIFY(PerformanceTiming::value(notes.front(),0).release<0);
+    QTRY_VERIFY(ready());
+    shot("editing");
+    main->cmd(getAction("undo"));QTest::qWait(160);
+    QCOMPARE(PerformanceTiming::value(notes.front(),0).release,0);
+    QCOMPARE(PerformanceTiming::value(notes.front(),0).onset,delta);
+    QTest::mouseClick(selectMode,Qt::LeftButton);
+    shot("lanes");
+    main->resize(1920,1080);shot("wide");
+    QTest::mouseClick(button("foldController4"),Qt::LeftButton);
+    prepareDocumentUiSave(tide);
+    QFileInfo path(folder.filePath("lanes.mscz"));QVERIFY(tide->saveCompressedFile(path,false,false));
+    auto reloaded=main->readScore(path.absoluteFilePath());QVERIFY(reloaded);
+    main->setCurrentScoreView(main->appendScore(reloaded));sequence->setScoreView(main->currentScoreView());
+    QTest::qWait(240);if(!daw->isChecked())daw->trigger();
+    QTRY_VERIFY(strip(3)->isVisible()&&strip(4)->height()==23);
+    auto bass=toChord(reloaded->findCR(Fraction(0,1),4))->notes().front();
+    QCOMPARE(PerformanceTiming::value(bass,0).onset,delta);
+    // The same musical selection can be made in the roll and locked in
+    // the phrase page without changing the passage or the original notes.
+    for(int i:{2,1,3,4}) if(toggle(i)->isChecked())toggle(i)->trigger();
+    auto first=reloaded->firstMeasure();
+    reloaded->selection().setRange(first->first(SegmentType::ChordRest),
+        first->nextMeasure()->nextMeasure()->first(SegmentType::ChordRest),0,2);
+    reloaded->selection().updateSelectedElements();main->endCmd();
+    auto phrase=main->findChild<QAction*>("kumoPhraseAction");QVERIFY(phrase);
+    phrase->trigger();
+    auto lock=main->findChild<QPushButton*>("phraseLock");
+    auto roll=editor->findChild<QWidget*>("performanceNoteCanvas");
+    QTRY_VERIFY(roll&&roll->isVisible()&&lock&&lock->isVisible());
+    QTest::qWait(160);shot("roles");
+    QTest::mousePress(roll,Qt::LeftButton,Qt::NoModifier,{90,2});
+    QTest::mouseMove(roll,{130,roll->height()-3});
+    QTest::mouseRelease(roll,Qt::LeftButton,Qt::NoModifier,{130,roll->height()-3});
+    QTRY_VERIFY(lock->isEnabled());
+    QTest::mouseClick(lock,Qt::LeftButton);
+    QTRY_COMPARE(lock->text(),QString("解锁"));
+    shot("roll-roles");
+    phrase->trigger();
+    main->closeScore(reloaded);main->closeScore(tide);main->closeScore(score);
+    return;
+}

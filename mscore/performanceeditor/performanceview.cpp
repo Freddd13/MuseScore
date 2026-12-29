@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL version 2, see LICENCE.GPL.
+#include "controllerdeck.h"
 #include "performanceview.h"
 #include "performanceeditor.h"
 #ifdef SCRIPT_INTERFACE
@@ -103,6 +104,9 @@ PerformancePlayhead::PerformancePlayhead(PerformanceEditor* editor) : QWidget(ed
 void PerformancePlayhead::sync()
       {
       auto top = _editor->_ruler; auto bottom = _editor->_canvas;
+#ifdef SCRIPT_INTERFACE
+      if (_editor->_controllers) bottom = _editor->_controllers->viewport();
+#endif
       if (!top || !bottom || !top->isVisible() || !bottom->isVisible() || top->window()!=_editor->window()
           || bottom->window()!=_editor->window() || _editor->_noteCanvas->window()!=_editor->window()) { hide(); return; }
       QPoint a = top->mapTo(_editor, QPoint());
@@ -115,6 +119,9 @@ void PerformancePlayhead::sync()
 // Each clock supplies its own previous and current position in timeline pixels.
 void PerformanceEditor::invalidatePlayheadLine(double x)
       {
+#ifdef SCRIPT_INTERFACE
+      if (_controllers && _continuousPlayhead && !_continuousPlayhead->isVisible()) _controllers->refresh(qRound(x));
+#endif
       for (QWidget* surface : {static_cast<QWidget*>(_noteCanvas), _canvas,
                               static_cast<QWidget*>(_ruler), static_cast<QWidget*>(_continuousPlayhead)}) {
             if (surface && surface->isVisible())

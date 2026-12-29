@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
+#include "controllerdeck.h"
 #include "performanceeditor.h"
 #include "mscore/workflow/documentsettings.h"
 #include "mscore/scoreview.h"
@@ -52,6 +53,9 @@ void PerformanceEditor::captureDocumentState()
         {"scrollTick",_scroll->value()},{"following",_following},
         {"ranges",ranges(_viewport)},{"scoreRanges",ranges(_scoreViewport)},
         {"playTick",_playTick>=0&&seq&&seq->isPlaying()&&seq->score()==_score->masterScore()?_playTick:_score->playPos().ticks()}};
+#ifdef SCRIPT_INTERFACE
+    if (_controllers) value["channels"] = _controllers->state();
+#endif
     DocumentSettings(_score).setValue(editorStateKey(_score),value);
 }
 void PerformanceEditor::restoreDocumentState()
@@ -77,6 +81,9 @@ void PerformanceEditor::restoreDocumentState()
     const auto controls=value.value("controls").toMap();
     for(auto box:QList<QComboBox*>{_parameter,_axis,_scope,_voice,_tool})
         box->setCurrentIndex(qBound(0,controls.value(box->objectName(),0).toInt(),box->count()-1));
+#ifdef SCRIPT_INTERFACE
+    if (_controllers) _controllers->restore(value.value("channels").toMap());
+#endif
     for(const auto& item:QList<QPair<QString,QString>>{
         {"performanceKeyboardMode","keyboardMode"},{"performanceVelocityArrangement","velocityArrangement"},
         {"performanceComparisonView","comparisonView"}})

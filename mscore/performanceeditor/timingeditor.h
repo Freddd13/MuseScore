@@ -50,6 +50,8 @@ class TimingEditor final : public QWidget
     QRectF rectangle(const Row&) const;
     QVector<int> visibleRows() const;
     int hit(QPointF) const;
+    void collectTargets(int row);
+    void shiftTargets(int delta);
     void finish(bool commit);
     void restore(int scope);
     bool eventFilter(QObject*, QEvent*) override;
@@ -57,6 +59,7 @@ class TimingEditor final : public QWidget
   public:
     TimingEditor(PerformanceEditor*, QWidget* parent);
     void contextChanged();
+    bool nudgeEvent(int noteIndex, int eventIndex, bool release, int ticks);
     void completeGesture() { finish(true); }
     bool active() const;
     int noteAt(QPointF point) const

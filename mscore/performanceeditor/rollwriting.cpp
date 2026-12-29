@@ -57,7 +57,7 @@ QAction *rollWritingAction() {
   if (action)
     return action;
   action = new QAction(QObject::tr("卷帘写音"), qApp);
-  action->setIconText(QObject::tr("写音"));
+  action->setIconText(QObject::tr("写谱"));
   action->setObjectName("kumo-roll-writing");
   action->setCheckable(true);
   action->setIcon(personalToolIcon("kumo-roll-writing"));
