@@ -10,6 +10,7 @@
 //  the file LICENCE.GPL
 //=============================================================================
 
+#include "mscore/workflow/workspaceviews.h"
 #include "qmlplugin.h"
 #include "mscore/workflow/panelwindowcontrols.h"
 #include "mscore/workflow/paneldock.h"
@@ -74,7 +75,11 @@ void QmlPlugin::attachPanelDock(QDockWidget* dock)
             if (_keyWindow) _keyWindow->removeEventFilter(this);
             if (_panelSpacePressed) finishPanelSpace(false);
             _keyWindow=window;
-            if (window) window->installEventFilter(this);
+            if (window) {
+                  if (_panelDock && _panelDock->objectName().contains("HarmonyAssistant"))
+                        window->setProperty("studioSurface","score");
+                  window->installEventFilter(this);
+                  }
             };
       connect(this, &QQuickItem::windowChanged, this, watchKeys);
       watchKeys(window());
@@ -220,6 +225,9 @@ void QmlPlugin::finishPanelSpace(bool play)
       for(auto item=_spaceWindow?_spaceWindow->activeFocusItem():nullptr;item;item=item->parentItem())
             if(item->inherits("QQuickTextInput")||item->inherits("QQuickTextEdit")) {play=false;break;}
       _panelSpacePressed=false; _spaceWindow.clear(); qApp->removeEventFilter(this);
+      if (play && property("panelSpaceHandler").toString()=="toggleReferencePlayback" &&
+          property("spaceDown").toBool() && !property("spacePanned").toBool() && studioPlayKey())
+            play=false;
       const auto action=property(play?"panelSpaceReleaseHandler":"panelSpaceCancelHandler").toString().toUtf8();
       if(!action.isEmpty())QMetaObject::invokeMethod(this,action.constData(),Qt::DirectConnection);
       }

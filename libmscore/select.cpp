@@ -15,6 +15,7 @@
  Implementation of class Selection plus other selection related functions.
 */
 
+#include "pastevelocity.h"
 #include "global/log.h"
 
 #include "accidental.h"
@@ -830,6 +831,8 @@ QString Selection::mimeType() const
 
 QByteArray Selection::mimeData() const
       {
+      if (PasteVelocity::enabled() && score() && (_state == SelState::RANGE || _state == SelState::LIST))
+            score()->updateVelo();
       QByteArray a;
       switch (_state) {
             case SelState::LIST:
@@ -979,7 +982,6 @@ Enabling copying of more element types requires enabling pasting in Score::paste
                   case ElementType::ARPEGGIO:
                   case ElementType::ACCIDENTAL:
                   case ElementType::STEM:
-                  case ElementType::NOTE:
                   case ElementType::CLEF:
                   case ElementType::KEYSIG:
                   case ElementType::TIMESIG:
@@ -1048,6 +1050,13 @@ Enabling copying of more element types requires enabling pasting in Score::paste
                   case ElementType::BAGPIPE_EMBELLISHMENT:
                         continue;
 */
+                  case ElementType::NOTE: {
+                        const Chord* chord = toNote(e)->chord();
+                        if (!PasteVelocity::enabled() || !chord || chord->isGrace() || !chord->segment())
+                              continue;
+                        seg = chord->segment();
+                        break;
+                        }
                   case ElementType::ARTICULATION:
                         // ignore articulations not attached to chords/rest
                         if (e->parent()->isChord()) {
@@ -1161,7 +1170,17 @@ Enabling copying of more element types requires enabling pasting in Score::paste
                         }
                   }
             xml.tag("segDelta", numSegs);
-            iter->second.e->write(xml);
+            if (iter->second.e->isNote()) {
+                  const Note* note = toNote(iter->second.e);
+                  const NoteVal nv = note->noteVal();
+                  const auto val = PasteVelocity::Value::source(note);
+                  xml.tagE(QStringLiteral("SelectedNote ticks=\"%1\" pitch=\"%2\" tpc1=\"%3\" tpc2=\"%4\""
+                                        " type=\"%5\" raw=\"%6\" base=\"%7\"")
+                           .arg(note->chord()->ticks().ticks()).arg(nv.pitch).arg(nv.tpc1).arg(nv.tpc2)
+                           .arg(int(val.type)).arg(val.raw).arg(val.base));
+                  }
+            else
+                  iter->second.e->write(xml);
             }
 
       xml.etag();
@@ -1484,4 +1503,3 @@ void SelectionFilter::setFiltered(SelectionFilterType type, bool set)
             _filtered = _filtered & ~(int)type;
       }
 }
-

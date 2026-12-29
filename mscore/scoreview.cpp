@@ -10,6 +10,7 @@
 //  the file LICENCE.GPL
 //=============================================================================
 
+#include "libmscore/pastevelocity.h"
 #include "breaksdialog.h"
 #include "continuouspanel.h"
 #include "drumroll.h"
@@ -5378,9 +5379,13 @@ void ScoreView::cmdRepeatSelection()
                         }
                   if (c) {
                         _score->startCmd();
-                        for (Note* note : c->notes()) {
+                        _score->updateVelo();
+                        const auto mode = PasteVelocity::policy();
+                        const auto notes = c->notes();
+                        for (Note* note : notes) {
                               NoteVal nval = note->noteVal();
-                              _score->addPitch(nval, note != c->notes()[0]);
+                              const auto source = PasteVelocity::Value::source(note);
+                              source.apply(_score->addPitch(nval, note != notes.front()), mode);
                               }
                         _score->endCmd();
                         }

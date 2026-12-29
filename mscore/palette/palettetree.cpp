@@ -1217,7 +1217,7 @@ void PaletteCellIconEngine::paint(QPainter* painter, const QRect& r, QIcon::Mode
             paintCell(ink, cell, false, false);
             ink.restore();
             ink.setCompositionMode(QPainter::CompositionMode_SourceIn);
-            ink.fillRect(cell, QColor("#E6ECF5"));
+            ink.fillRect(cell, StudioTheme::color("text"));
             ink.end();
             paintBackground(p, r, mode == QIcon::Selected, state == QIcon::On);
             p.drawImage(r.topLeft(), glyph);

@@ -8684,7 +8684,7 @@ static void applyUiPalette(bool studio)
       if (studio) {
             QFile rules(":/themes/style_kumo_studio.css");
             if (rules.open(QFile::ReadOnly | QFile::Text))
-                  css += QString::fromUtf8(rules.readAll());
+                  css += StudioTheme::sheet(QString::fromUtf8(rules.readAll()));
             }
       qApp->setStyleSheet(QString("*, QSpinBox { font: %1pt \"%2\" } ")
                   .arg(QString::number(preferences.getDouble(PREF_UI_THEME_FONTSIZE)), preferences.getString(PREF_UI_THEME_FONTFAMILY)) + css);
@@ -8692,8 +8692,11 @@ static void applyUiPalette(bool studio)
 
 void setStudioTheme(bool studio)
       {
-      if (qApp->property("kumoStudioTheme").toBool()==studio)
+      const auto cool = qApp->property("kumoCoolGray").toBool();
+      if (qApp->property("kumoStudioTheme").toBool()==studio &&
+          (!studio || qApp->property("kumoAppliedCoolGray").toBool()==cool))
             return;
+      qApp->setProperty("kumoAppliedCoolGray", cool);
       qApp->setProperty("kumoStudioTheme",studio);
       // Reuse the icon engines. Their cached pixmaps include the old theme.
       QPixmapCache::clear();

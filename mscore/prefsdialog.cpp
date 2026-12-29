@@ -17,6 +17,8 @@
 //  Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 //=============================================================================
 
+#include "performanceeditor/velocitycopypreference.h"
+#include "workflow/featuregate.h"
 #include "musescore.h"
 #include "pathlistdialog.h"
 #include "preferences.h"
@@ -69,6 +71,15 @@ PreferenceDialog::PreferenceDialog(QWidget* parent)
       {
       setObjectName("PreferenceDialog");
       setupUi(this);
+      if (personalFeaturesEnabled()) {
+            auto box = PasteVelocity::createBox(groupBox_noteInput);
+            const int row = gridLayout_13->rowCount();
+            auto velocityLabel = new QLabel(tr("复制粘贴保留音符力度"), groupBox_noteInput);
+            velocityLabel->setBuddy(box);
+            gridLayout_13->addWidget(velocityLabel, row, 0);
+            gridLayout_13->addWidget(box, row, 1, 1, -1, Qt::AlignLeft);
+            connect(box, QOverload<int>::of(&QComboBox::activated), this, &PreferenceDialog::applyActivate);
+            }
       setWindowFlags(this->windowFlags() & ~Qt::WindowContextHelpButtonHint);
       setModal(true);
       shortcutsChanged = false;
@@ -671,6 +682,8 @@ void PreferenceDialog::updateRemote()
 
 void PreferenceDialog::updateValues(bool useDefaultValues, bool setup)
       {
+      if (auto box = findChild<QComboBox*>("copyVelocityPolicy"))
+            PasteVelocity::refresh(box, useDefaultValues);
       if (useDefaultValues)
             preferences.setReturnDefaultValuesMode(true);
 
@@ -1441,6 +1454,8 @@ void PreferenceDialog::apply()
       if(buttonBox->button(QDialogButtonBox::Apply)->isEnabled() == false)
             return;
 
+      if (auto box = findChild<QComboBox*>("copyVelocityPolicy"))
+            PasteVelocity::commit(box);
       bool uiStyleThemeChanged = false;
       bool audioModified = false;
 

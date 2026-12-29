@@ -122,8 +122,8 @@ void MIconEnginePrivate::loadDataForModeAndState(QSvgRenderer* renderer, QIcon::
                   f.open(QIODevice::ReadOnly);
                   QByteArray ba = f.readAll();
                   if (Ms::StudioTheme::active()) {
-                        const QByteArray color = mode == QIcon::Disabled ? "#545E6E"
-                              : state == QIcon::On ? "#A6D4FF" : "#E6ECF5";
+                        const QByteArray color = Ms::StudioTheme::color(mode == QIcon::Disabled ? "disabled"
+                              : state == QIcon::On ? "activeText" : "text").name().toLatin1();
                         ba.replace("#3b3f45", color).replace("#3B3F45", color).replace("rgb(59,63,69)", color);
                         }
                   else if (mode == QIcon::Disabled) {

@@ -85,9 +85,9 @@ class VideoPreview final : public QWidget
     {
         QPainter painter(this);
         const bool studio = StudioTheme::active();
-        painter.fillRect(rect(), studio ? QBrush(QColor("#14171C")) : palette().dark());
-        const QColor shadeA = studio ? QColor("#232730") : QColor(205,205,205);
-        const QColor shadeB = studio ? QColor("#2C313C") : QColor(235,235,235);
+        painter.fillRect(rect(), studio ? QBrush(StudioTheme::color("well")) : palette().dark());
+        const QColor shadeA = studio ? StudioTheme::color("checkerA") : QColor(205,205,205);
+        const QColor shadeB = studio ? StudioTheme::color("checkerB") : QColor(235,235,235);
         const auto area = frameRect();
         for (int y = area.top(); y <= area.bottom(); y += 12)
             for (int x = area.left(); x <= area.right(); x += 12)
@@ -116,7 +116,7 @@ class VideoPreview final : public QWidget
             painter.setPen(QColor("#465363"));
             painter.setBrush(QColor(20,24,30,230));
             painter.drawRoundedRect(label,6,6);
-            painter.setPen(QColor("#E6ECF5"));
+            painter.setPen(StudioTheme::color("text"));
             painter.drawText(label, Qt::AlignCenter|Qt::TextWordWrap, text);
         }
     }

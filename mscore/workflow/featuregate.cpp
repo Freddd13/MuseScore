@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "libmscore/pastevelocity.h"
 #include "featuregate.h"
 #include "mscore/preferences.h"
 #include <QAction>
@@ -124,6 +125,7 @@ void markPersonalAction(QAction *action) {
   }
 }
 void applyPersonalFeatureVisibility(QMainWindow *window) {
+  PasteVelocity::enabled() = personalFeaturesEnabled();
   if (!window || personalFeaturesEnabled())
     return;
   for (auto action : window->findChildren<QAction *>())

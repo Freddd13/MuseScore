@@ -10,6 +10,7 @@
 //  the file LICENCE.GPL
 //=============================================================================
 
+#include "pastevelocity.h"
 #include "articulation.h"
 #include "beam.h"
 #include "breath.h"
@@ -80,6 +81,12 @@ bool Score::pasteStaff(XmlReader& e, Segment* dst, int dstStaff, Fraction scale,
       {
       Q_ASSERT(dst->isChordRestType());
 
+      PasteVelocity::ReadScope velocity;
+      // Normal range paste / R must not erase a destination p or mp that is
+      // still needed by following notes. Variant replacement owns its own filter.
+      const bool keepDynamics = PasteVelocity::enabled() && !filter;
+      using Sel = SelectionFilterType;
+      const SelectionFilter gapFilter(static_cast<Sel>(int(Sel::ALL) & ~int(Sel::CHORD_SYMBOL) & ~int(Sel::DYNAMIC)));
       std::vector<Harmony*> pastedHarmony;
       QList<Chord*> graceNotes;
       Beam* startingBeam = nullptr;
@@ -158,7 +165,7 @@ bool Score::pasteStaff(XmlReader& e, Segment* dst, int dstStaff, Fraction scale,
                                     voiceOffset[voiceId] = e.readInt();
                                     }
                               e.readNext();
-                              if (!makeGap1(dstTick, dstStaffIdx, tickLen, voiceOffset, filter)) {
+                              if (!makeGap1(dstTick, dstStaffIdx, tickLen, voiceOffset, keepDynamics ? &gapFilter : filter)) {
                                     qDebug("cannot make gap in staff %d at tick %d", dstStaffIdx, dstTick.ticks());
                                     done = true; // break main loop, cannot make gap
                                     break;
@@ -385,7 +392,12 @@ bool Score::pasteStaff(XmlReader& e, Segment* dst, int dstStaff, Fraction scale,
                               // setting track needs to be repeated, as it might have been overwritten by el->read()
                               // preserve *voice* from source, though
                               el->setTrack((e.track() / VOICES) * VOICES + el->voice());
-
+                              if (keepDynamics && el->isDynamic()) {
+                                    const auto previous = seg->annotations();
+                                    for (auto item : previous)
+                                          if (item->isDynamic() && item->track() == el->track())
+                                                undoRemoveElement(item);
+                                    }
                               undoAddElement(el);
                               }
                         else if (tag == "Clef") {
@@ -482,6 +494,25 @@ bool Score::pasteStaff(XmlReader& e, Segment* dst, int dstStaff, Fraction scale,
             int endStaff = dstStaff + staves;
             if (endStaff > nstaves())
                   endStaff = nstaves();
+            // Pasted dynamics and hairpins must be in place before resolving the target.
+            if (!filter && velocity.needsConversion()) {
+                  updateVelo();
+                  for (auto s = tick2rightSegment(dstTick);
+                       s && s->tick() < dstTick + tickLen; s = s->next1(SegmentType::ChordRest)) {
+                        if (!s->isChordRestType())
+                              continue;
+                        for (int tr = dstStaff * VOICES; tr < endStaff * VOICES; ++tr) {
+                              Element* elem = s->element(tr);
+                              if (!elem || !elem->isChord())
+                                    continue;
+                              for (Note* note : toChord(elem)->notes())
+                                    velocity.finish(note);
+                              for (auto grace : toChord(elem)->graceNotes())
+                                    for (auto note : grace->notes())
+                                          velocity.finish(note);
+                              }
+                        }
+                  }
             //check and add truly invisible rests instead of gaps
             //TODO: look if this could be done different
             Measure* dstM = tick2measure(dstTick);
@@ -727,6 +758,14 @@ void Score::pasteChordRest(ChordRest* cr, const Fraction& t, const Interval& src
 void Score::pasteSymbols(XmlReader& e, ChordRest* dst)
       {
       e.setPasteMode(true); // ensure the reader is in paste mode
+      struct SelectedNote {
+            int track;
+            Fraction tick;
+            Fraction duration;
+            NoteVal note;
+            PasteVelocity::Value velocity;
+            };
+      std::vector<SelectedNote> selectedNotes;
       Segment* currSegm = dst->segment();
       Fraction destTick = Fraction(0,1);              // the tick and track to place the pasted element at
       int   destTrack   = 0;
@@ -760,6 +799,21 @@ void Score::pasteSymbols(XmlReader& e, ChordRest* dst)
                         }
                   else if (tag == "tickOffset")
                         destTick = startTick + Fraction::fromTicks(e.readInt());
+                  else if (tag == "SelectedNote") {
+                        const int len = e.intAttribute("ticks");
+                        NoteVal nv(e.intAttribute("pitch", -1));
+                        nv.tpc1 = e.intAttribute("tpc1", Tpc::TPC_INVALID);
+                        nv.tpc2 = e.intAttribute("tpc2", Tpc::TPC_INVALID);
+                        const auto type = e.intAttribute("type") == int(Note::ValueType::USER_VAL)
+                              ? Note::ValueType::USER_VAL : Note::ValueType::OFFSET_VAL;
+                        if (PasteVelocity::enabled() && destTrack >= 0 && destTrack < maxTrack
+                            && destTick >= startTick && destTick < lastMeasure()->endTick()
+                            && len > 0 && nv.pitch >= 0 && nv.pitch <= 127 && tpcIsValid(nv.tpc1) && tpcIsValid(nv.tpc2)
+                            && len <= (lastMeasure()->endTick() - destTick).ticks())
+                              selectedNotes.push_back({destTrack, destTick, Fraction::fromTicks(len), nv,
+                                   {type, e.intAttribute("raw"), qBound(1, e.intAttribute("base"), 127)}});
+                        e.skipCurrentElement();
+                        }
                   else if (tag == "segDelta")
                         segDelta = e.readInt();
                   else {
@@ -993,6 +1047,39 @@ void Score::pasteSymbols(XmlReader& e, ChordRest* dst)
                         }                 // if element
                   }                       // outer while readNextstartElement()
             }                             // inner while readNextstartElement()
+      // Insert the chosen pitches together, after the other symbols. Unselected
+      // time between onsets stays intact, including on another voice.
+      if (!selectedNotes.empty()) {
+            updateVelo();
+            const auto mode = PasteVelocity::policy();
+            Chord* group = nullptr;
+            for (const auto& entry : selectedNotes) {
+                  const auto tick = entry.tick;
+                  const int track = entry.track;
+                  if (!group || group->tick() != tick || group->track() != track) {
+                        auto measure = tick2measure(tick);
+                        if (!measure || measure->isMMRest())
+                              continue;
+                        auto before = findCR(tick, track);
+                        if (before && before->tick() < tick && before->tick() + before->actualTicks() > tick) {
+                              if (before->tuplet())
+                                    continue;
+                              changeCRlen(before, tick - before->tick());
+                              }
+                        auto segment = measure->undoGetSegment(SegmentType::ChordRest, tick);
+                        setNoteRest(segment, track, entry.note, entry.duration);
+                        auto first = tick2segment(tick, true, SegmentType::ChordRest);
+                        auto el = first ? first->element(track) : nullptr;
+                        group = el && el->isChord() ? toChord(el) : nullptr;
+                        }
+                  if (group) {
+                        auto n = group->findNote(entry.note.pitch);
+                        if (!n)
+                              n = addNote(group, entry.note);
+                        entry.velocity.apply(n, mode);
+                        }
+                  }
+            }
       }                                   // pasteSymbolList()
 
 static ChordRest* replaceWithRest(ChordRest* target)
@@ -1073,6 +1160,7 @@ void Score::cmdPaste(const QMimeData* ms, MuseScoreView* view, Fraction scale)
 
             QPointF dragOffset;
             Fraction duration(1, 4);
+            PasteVelocity::ReadScope velocity;
             std::unique_ptr<Element> el(Element::readMimeData(this, data, &dragOffset, &duration));
 
             if (!el)
@@ -1086,6 +1174,8 @@ void Score::cmdPaste(const QMimeData* ms, MuseScoreView* view, Fraction scale)
                   els.append(_selection.element());
             else
                   els.append(_selection.elements());
+            if (el->isNote() && velocity.needsConversion())
+                  updateVelo();
             Element* nel = 0;
             for (Element* target : els) {
                   el->setTrack(target->track());
@@ -1094,9 +1184,18 @@ void Score::cmdPaste(const QMimeData* ms, MuseScoreView* view, Fraction scale)
                   ddata.view        = view;
                   ddata.dropElement = el.get();
                   if (target->acceptDrop(ddata)) {
+                        const Fraction start = target->tick();
                         if (!el->isNote() || (target = prepareTarget(target, toNote(el.get()), duration))) {
                               ddata.dropElement = el->clone();
                               Element* dropped = target->drop(ddata);
+                              if (dropped && dropped->isNote() && el->isNote()) {
+                                    Note* head = toNote(dropped);
+                                    while (head->tieBack() && head->tieBack()->startNote()
+                                           && head->tieBack()->startNote()->tick() >= start
+                                           && head->tieBack()->startNote()->tick() < head->tick())
+                                          head = head->tieBack()->startNote();
+                                    velocity.read(toNote(el.get())).apply(head, velocity.mode);
+                                    }
                               if (dropped)
                                     nel = dropped;
                               }

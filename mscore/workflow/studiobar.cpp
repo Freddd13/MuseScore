@@ -1,4 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <QKeyEvent>
+#include <QQuickWindow>
+#include <QQuickItem>
+#include <QLineEdit>
+#include <QTextEdit>
+#include <QPlainTextEdit>
+#include <QAbstractSpinBox>
+#include "libmscore/select.h"
+#include "mscore/workflow/studiotheme.h"
+#include <QApplication>
 #include "studiobar.h"
 #include "mscore/scoreview.h"
 #include "mscore/scorevideo/scorevideopanel.h"
@@ -268,36 +278,43 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
     bottom->addWidget(more);
     rows->addWidget(transport);
     addWidget(strip);
-    setStyleSheet(R"(
-        QToolBar#kumoStudioBar {background:#1C2027; padding:0; border:0;}
-        #studioStrip {background:#1C2027;}
-        #studioTransport {background:#1C2027;}
-        #studioListening {background:#151920; border-radius:5px;}
+    const auto applyTone = [this] {
+        setStyleSheet(StudioTheme::sheet(R"(
+        QToolBar#kumoStudioBar {background:@background@; padding:0; border:0;}
+        #studioStrip {background:@background@;}
+        #studioTransport {background:@background@;}
+        #studioListening {background:@slot@; border-radius:5px;}
         #studioStrip #studioListening QToolButton {height:26px; padding:0 10px;}
-        #studioStrip #studioListening QToolButton:checked {background:#2B4460;color:#A6D4FF;}
-        #studioStrip QToolButton#studio-video:enabled {background:#253A50;color:#A6D4FF;}
-        #studioStrip QLabel, #studioStrip QToolButton {font:12px "Microsoft YaHei UI"; color:#E6ECF5;}
-        #studioStrip QLabel#studioTitle {font-weight:600; color:#97A3B6;}
-        #studioStrip QLabel#studioClock {font: bold 14px "Consolas"; color:#E6ECF5; padding:4px 7px; background:#14171C; border-radius:4px;}
+        #studioStrip #studioListening QToolButton:checked {background:@lift@;color:#A6D4FF;}
+        #studioStrip QToolButton#studio-video:enabled {background:@activeBg@;color:#A6D4FF;}
+        #studioStrip QLabel, #studioStrip QToolButton {font:12px "Microsoft YaHei UI"; color:@text@;}
+        #studioStrip QLabel#studioTitle {font-weight:600; color:@secondary@;}
+        #studioStrip QLabel#studioClock {font: bold 14px "Consolas"; color:@text@; padding:4px 7px; background:@well@; border-radius:4px;}
         #studioStrip QToolButton {border:none; border-radius:4px; padding:0 9px; height:28px; background:transparent;}
         #studioStrip QToolButton[station="true"] {border-radius:0; height:35px; padding:0 12px; border-bottom:2px solid transparent;}
-        #studioStrip QToolButton:enabled:hover {background:#2D3440; color:#ffffff;}
-        #studioStrip QToolButton:checked {background:#253A50; color:#A6D4FF;}
-        #studioStrip QToolButton[station="true"]:checked {background:#253A50;color:#A6D4FF;border-bottom-color:#4EA1F3;}
-        #studioStrip #studioListening QToolButton#studio-listen-0:checked {background:#1B3B34;color:#89E8C8;}
-        #studioStrip QToolButton#studio-play {background:#253A50;}
+        #studioStrip QToolButton:enabled:hover {background:@hover@; color:#ffffff;}
+        #studioStrip QToolButton:checked {background:@activeBg@; color:#A6D4FF;}
+        #studioStrip QToolButton[station="true"]:checked {background:@activeBg@;color:#A6D4FF;border-bottom-color:#4EA1F3;}
+        #studioStrip #studioListening QToolButton#studio-listen-0:checked {background:@audioBg@;color:#89E8C8;}
+        #studioStrip QToolButton#studio-play {background:@activeBg@;}
         #studioStrip QToolButton#studio-play:checked {background:#104c7a;}
-        #studioStrip QToolButton:disabled {color:#545E6E;}
+        #studioStrip QToolButton:disabled {color:@disabled@;}
         #studioStrip QToolButton::menu-indicator {image:none;}
-    )");
+    )"));
+        };
+        applyTone();
+        connect(qApp,&QApplication::paletteChanged,this,applyTone);
     connect(&timer,&QTimer::timeout,this,&StudioBar::refresh);
 }
 void StudioBar::showEvent(QShowEvent* e) {
     QToolBar::showEvent(e);
+    qApp->installEventFilter(this);
     refresh();
     timer.start();
 }
 void StudioBar::hideEvent(QHideEvent* e) {
+    qApp->removeEventFilter(this);
+    clearLines();
     timer.stop();
     QToolBar::hideEvent(e);
 }
@@ -306,44 +323,131 @@ void StudioBar::setWorkspace(const QString& mode) {
     if (video) video->setVisible(mode=="post");
     if (exportScore) exportScore->setVisible(mode=="post");
     compare->setVisible(mode=="daw" || mode=="transcribe");
-    selectTarget(mode=="transcribe" ? 0 : 1);
     refresh();
 }
 void StudioBar::selectTarget(int target) {
     selected = target;
-    // The source buttons deliberately keep focus on the score. A new click
-    // belongs to the score even when Qt sends no second focus-in event.
-    if (auto view = main->currentScoreView()) {
-        if (selected == 1) view->removeEventFilter(this);
-        else view->installEventFilter(this);
-    }
+    updateLines();
 }
-bool StudioBar::eventFilter(QObject* watched, QEvent* event) {
-    // Restoring the docks can focus the score briefly, even in a full-screen
-    // spectrum. Only a user action on the score changes the keyboard target.
-    const auto reason = event->type() == QEvent::FocusIn
-        ? static_cast<QFocusEvent*>(event)->reason() : Qt::OtherFocusReason;
-    if (isVisible() && selected != 1 && watched == main->currentScoreView()
-        && (event->type() == QEvent::MouseButtonPress || reason == Qt::TabFocusReason
-            || reason == Qt::BacktabFocusReason)) {
-        selectTarget(1);
-        refresh();
+
+void StudioBar::applySurface(int source) {
+    // Joint comparison stays armed while a new starting beat is selected.
+    if (source < 0 || selected == 2 || selected == source) return;
+    selectTarget(source);
+    refresh();
+}
+
+int StudioBar::surface(QObject* object) const {
+    if (auto quick = qobject_cast<QQuickWindow*>(object)) {
+        const auto role = quick->property("studioSurface").toString();
+        return role == "audio" ? 0 : role == "score" ? 1 : -1;
     }
-    return QToolBar::eventFilter(watched, event);
+    auto widget = qobject_cast<QWidget*>(object);
+    for (auto w = widget; w && w != main; w = w->parentWidget()) {
+        if (w == this) return -1;
+        if (qobject_cast<ScoreView*>(w)) return 1;
+        const auto name = w->objectName();
+        if (name == "transcriptionSpectrumPane" || name == "studioSources" ||
+            name == "kumoPanel/ReferencePlayer_MS3") return 0;
+        if (name == "performanceEditor" || name == "performanceEditorDock" ||
+            name.startsWith("kumoEditorArea/") || name == "palette-widget" ||
+            name == "inspector" || name.contains("HarmonyAssistant")) return 1;
+    }
+    return -1;
+}
+
+void StudioBar::clearLines() {
+    if (scoreLine) scoreLine->hide();
+    if (spectrumLine) spectrumLine->hide();
+#ifdef SCRIPT_INTERFACE
+    if (auto root=player()) root->setProperty("studioAudioFocus",false);
+#endif
+}
+void StudioBar::updateLines() {
+    if (!isVisible()) return;
+    auto indicate=[](QPointer<QWidget>& line, QWidget* host, bool enabled, const char* color) {
+        if (line && line->parentWidget()!=host) { delete line.data(); }
+        if (!host || !enabled || !host->isVisible()) {
+            if (line) line->hide();
+            return;
+        }
+        if (!line) {
+            line = new QWidget(host);
+            line->setAttribute(Qt::WA_TransparentForMouseEvents);
+            line->setFocusPolicy(Qt::NoFocus);
+            line->setObjectName("studioPlaybackEdge");
+            line->setStyleSheet(QString("QWidget#studioPlaybackEdge { background:%1; border:none; }").arg(color));
+        }
+        line->setGeometry(0,0,host->width(),2);
+        if (line->isHidden()) {line->raise();line->show();}
+    };
+    indicate(scoreLine,main->currentScoreView(),selected!=0,"#78B6EB");
+    auto canvas = spectrumLine ? spectrumLine->parentWidget() : (selected!=1
+        ? main->findChild<QWidget*>("transcriptionSpectrumCanvas") : nullptr);
+    indicate(spectrumLine,canvas,selected!=1,"#73D6B9");
+#ifdef SCRIPT_INTERFACE
+    if (auto root=player()) {
+        if (root->property("studioAudioFocus").toBool()!=(selected!=1))
+            root->setProperty("studioAudioFocus",selected!=1);
+    }
+#endif
+}
+
+bool StudioBar::eventFilter(QObject* watched, QEvent* event) {
+    if (watched==this || !isVisible() || !main) return false;
+    const auto kind = event->type();
+    if (kind!=QEvent::MouseButtonPress && kind!=QEvent::KeyPress &&
+        kind!=QEvent::ShortcutOverride && kind!=QEvent::FocusIn)
+        return false;
+    if (kind==QEvent::FocusIn) {
+        auto reason=static_cast<QFocusEvent*>(event)->reason();
+        if (reason!=Qt::TabFocusReason && reason!=Qt::BacktabFocusReason) return false;
+    }
+    const int target=surface(watched);
+    if (target<0 || QApplication::activeModalWidget() || QApplication::activePopupWidget()) return false;
+    if (kind==QEvent::MouseButtonPress || kind==QEvent::FocusIn) {
+        applySurface(target);
+        return false;
+    }
+    auto key=static_cast<QKeyEvent*>(event);
+    if (key->key()!=Qt::Key_Space) {
+        if (kind==QEvent::KeyPress && key->key()<Qt::Key_Shift && !key->isAutoRepeat())
+            applySurface(target);
+        return false;
+    }
+    if (key->modifiers()!=Qt::NoModifier) return false;
+    if (auto view=qobject_cast<ScoreView*>(watched)) {
+        if (view->textEditMode()) return false;
+    }
+    if (qobject_cast<QLineEdit*>(watched) || qobject_cast<QAbstractSpinBox*>(watched) ||
+        qobject_cast<QTextEdit*>(watched) || qobject_cast<QPlainTextEdit*>(watched)) return false;
+    if (auto quick=qobject_cast<QQuickWindow*>(watched)) {
+        // Reference Space+drag is resolved on release by QmlPlugin.
+        if (target==0) return false;
+        for (auto i=quick->activeFocusItem();i;i=i->parentItem())
+            if (i->inherits("QQuickTextInput") || i->inherits("QQuickTextEdit")) return false;
+    }
+    if (auto action=getAction("play"))
+        if (!action->shortcuts().isEmpty() && !action->shortcuts().contains(QKeySequence(Qt::Key_Space))) return false;
+    event->accept();
+    if (kind==QEvent::KeyPress && !key->isAutoRepeat()) toggle();
+    return true;
 }
 void StudioBar::refresh() {
     auto score = main->currentScore();
     auto active = liveSource();
     // Polling a preview must never change what the next Space press does.
     const int display = active < 0 ? selected : active;
+    updateLines();
     const int interval=active>=0 ? 64 : 240;
     if (timer.interval()!=interval) timer.setInterval(interval);
     if (play->isChecked()!=(active>=0)) play->setChecked(active>=0);
-    const QString label = active>=0 ? tr("停止当前播放（空格）") : tr("播放所选材料（空格）");
+    const QString label = active>=0 ? tr("空格：停止当前播放") :
+        selected==0 ? tr("空格：播放原曲") : selected==2 ? tr("空格：一起播放") : tr("空格：播放乐谱");
     if (play->toolTip()!=label) { play->setToolTip(label); play->setAccessibleName(label); }
     play->setEnabled(score || active>=0);
     for (auto button:sources) {
-        button->setChecked(button->objectName().endsWith(QString::number(display)));
+        button->setChecked(button->objectName().endsWith(QString::number(selected)));
         button->setEnabled(score);
     }
     const auto name=score ? score->masterScore()->fileInfo()->completeBaseName() : QString();
@@ -417,11 +521,9 @@ void StudioBar::choose(int target, bool restart) {
 }
 bool StudioBar::playKey(bool scoreCommand) {
     const auto live=liveSource();
-    // A joint take stops as a unit. For a separate recording, leave the
-    // decision to pause it to the existing "stop audio on score" preference.
-    if (scoreCommand && (live == 1 || live == VideoPreviewSource ||
-                         (selected == 1 && (live < 0 || live == 0))))
-        return false;
+    // The actual notation QAction performs native play/stop. A second
+    // invocation here would recursively trigger the same QAction.
+    if (scoreCommand && (live==1 || (live<0 && selected==1))) return false;
     toggle();
     if (scoreCommand) getAction("play")->setChecked(seq && seq->isPlaying());
     return true;
@@ -442,27 +544,32 @@ void StudioBar::toggle() {
             if (source && source->isEnabled() && source->parentWidget()->isVisible()) {source->click();refresh();return;}
         }
         root->setProperty("transportTarget",selected);
-        QMetaObject::invokeMethod(root,"toggleReferencePlayback");
+        if (selected==2 && main->currentScore()) {
+            auto& selection=main->currentScore()->selection();
+            int tick = selection.isRange() ? selection.tickStart().ticks() :
+                selection.element() ? selection.element()->tick().ticks() :
+                main->currentScore()->playPos().ticks();
+            QMetaObject::invokeMethod(root,"startJointAt",Q_ARG(QVariant,tick));
+        } else QMetaObject::invokeMethod(root,"toggleReferencePlayback");
         showHint(root);
     }
     refresh();
 }
 void StudioBar::stopSession() {
 #ifdef SCRIPT_INTERFACE
-    if (auto midi=activeMidiPreview()) { midi->stopPreview(); refresh(); return; }
+    if (auto midi=activeMidiPreview()) midi->stopPreview();
 #endif
     if (auto audio=project()) {
         if (audio->property("playing").toBool()) {
             if (scoreVideoOwnsPlayback(audio)) {
                 if (auto panel = main->findChild<ScoreVideoPanel*>()) panel->stopPlayback();
                 else QMetaObject::invokeMethod(audio,"stop");
-                refresh();
-                return;
-            }
+            } else {
             const bool joint=audio->property("joint").toBool();
             if (auto root=player()) QMetaObject::invokeMethod(root,"stopJoint");
             else QMetaObject::invokeMethod(audio,"stop");
             if (joint) { refresh(); return; }
+            }
         }
     }
     if (seq && seq->isPlaying()) getAction("play")->trigger();

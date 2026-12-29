@@ -28,7 +28,7 @@ if (qEnvironmentVariableIsSet("KUMO_STUDIO_OPEN")) {
     QVERIFY(root&&audio);
     QTRY_VERIFY_WITH_TIMEOUT(root->property("audioReady").toBool(),10000);
     auto dock=main->findChild<QDockWidget*>("kumoPanel/ReferencePlayer_MS3");
-    QVERIFY(dock&&dock->isHidden());
+    QVERIFY(!dock); // An audio session alone must not create a hidden dock.
     auto sources=pane->findChild<QTreeWidget*>("studioSources"); QVERIFY(sources);
     auto toggle=pane->findChild<QToolButton*>("studioSourceToggle"); QVERIFY(toggle&&toggle->isVisible());
     if (!sources->isVisible()) QTest::mouseClick(toggle,Qt::LeftButton);

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <QTabBar>
 #include "workspaceviews.h"
 #include <QSettings>
 #include "mscore/preferences.h"
@@ -42,6 +43,7 @@ class WorkspaceViews : public QObject {
   QAction *scoreComparison;
   QAction *studioAction;
   QMenu *paperMenu = nullptr;
+  QMenu *toneMenu = nullptr;
   bool groupInputBar = false;
   StudioBar *bar = nullptr;
   bool studio = false;
@@ -59,6 +61,7 @@ class WorkspaceViews : public QObject {
   void syncWorkspaceActions() {
     setStudioTheme(studio);
     studioAction->setChecked(studio);
+    toneMenu->menuAction()->setVisible(studio);
     paperMenu->menuAction()->setVisible(studio);
     for (auto action : choices->actions()) {
       const auto mode = action->data().toString();
@@ -204,6 +207,19 @@ class WorkspaceViews : public QObject {
       settings.setValue(scoreViewKey(),QVariantMap{{"zoom",zoom.level},{"zoomIndex",int(zoom.index)},
           {"x",view->xoffset()},{"y",view->yoffset()}});
     }
+    // saveState also contains obsolete placeholders. Record which real
+    // docks belonged to this workspace and the live bottom tab extents.
+    QVariantMap visibleDocks, bottomExtents;
+    for (auto dock : window->findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
+      if (dock->objectName().isEmpty()) continue;
+      visibleDocks.insert(dock->objectName(), !dock->isHidden());
+      if (dock->isFloating() || dock->isHidden() || dock->visibleRegion().isEmpty()
+          || window->dockWidgetArea(dock) != Qt::BottomDockWidgetArea) continue;
+      bottomExtents.insert(dock->objectName(), dock->height());
+    }
+    settings.setValue(key(current+"/dockVisibility"),visibleDocks);
+    settings.setValue(key(current+"/bottomHeights"),bottomExtents);
+    settings.setValue(key(current+"/windowHeight"),window->height());
     QVariantMap sideWidths;
     for (auto dock : window->findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
       const auto area = window->dockWidgetArea(dock);
@@ -236,33 +252,30 @@ class WorkspaceViews : public QObject {
       }
     settings.setValue(key("current"), current);
   }
-  void restoreEditorExtent(const QString &mode) {
-    if (!window || current != mode)
-      return;
-    auto dock = window->findChild<QDockWidget *>("performanceEditorDock");
-    if (!dock || dock->isHidden() || dock->isFloating())
-      return;
-    const auto extent = DocumentSettings().value(key(mode + "/editorExtent")).toMap();
-    const auto area = window->dockWidgetArea(dock);
-    const bool side = area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea;
-    const int savedWindow = extent.value(side ? "windowWidth" : "windowHeight").toInt();
-    const int savedSize = extent.value(side ? "width" : "height").toInt();
-    if (savedWindow <= 0 || savedSize <= 0)
-      return;
-    const int available = side ? window->width() : window->height();
-    const int wanted = qBound(1, qRound(double(savedSize) * available / savedWindow), available);
-    const auto orientation = side ? Qt::Horizontal : Qt::Vertical;
-    window->resizeDocks({dock}, {wanted}, orientation);
-    if (window->QWidget::layout())
-      window->QWidget::layout()->activate();
-    if (!window->tabifiedDockWidgets(dock).isEmpty()) {
-      // resizeDocks sizes the whole tab group. Measure its tab-bar overhead
-      // rather than subtracting a fixed pixel size from the editor on return.
-      const int actual = side ? dock->width() : dock->height();
-      const int groupSize = qBound(1, wanted + (wanted - actual), available);
-      if (actual > 0 && actual != wanted)
-        window->resizeDocks({dock}, {groupSize}, orientation);
+  void restoreBottom(const QString& mode) {
+    DocumentSettings settings;
+    const auto heights = settings.value(key(mode+"/bottomHeights")).toMap();
+    const auto savedHeight = settings.value(key(mode+"/windowHeight")).toInt();
+    if (savedHeight<=0 || heights.isEmpty()) return;
+    QList<QDockWidget*> docks;
+    QList<int> sizes;
+    for (auto dock : window->findChildren<QDockWidget*>(QString(),Qt::FindDirectChildrenOnly)) {
+      if (!heights.contains(dock->objectName()) || dock->isFloating() || dock->isHidden()
+          || window->dockWidgetArea(dock)!=Qt::BottomDockWidgetArea) continue;
+      const int wanted = qRound(heights.value(dock->objectName()).toInt()*double(window->height())/savedHeight);
+      if (wanted<=0 || dock->height()==wanted) continue;
+      // Qt sizes a tab group including its tab strip. A matching saveState
+      // has already restored it exactly, so only adjust changed groups.
+      int extra=0;
+      if (!window->tabifiedDockWidgets(dock).isEmpty())
+        for (auto tabs:window->findChildren<QTabBar*>(QString(),Qt::FindDirectChildrenOnly))
+          if (tabs->isVisible() && qAbs(tabs->x()-dock->x())<4
+              && (qAbs(tabs->y()-dock->geometry().bottom())<5 ||
+                  qAbs(tabs->geometry().bottom()-dock->y())<5)) {extra=tabs->height();break;}
+      docks.append(dock);
+      sizes.append(wanted+extra);
     }
+    if (!docks.isEmpty()) window->resizeDocks(docks,sizes,Qt::Vertical);
   }
   void updateButtons() {
     auto action = choices->checkedAction();
@@ -381,6 +394,23 @@ public:
     Workspace::addActionAndString(scoreComparison, "kumo-workspace-score");
     connect(scoreComparison, &QAction::triggered, this,
             [this](bool shown) { showScore(shown, true); });
+    toneMenu = menu->addMenu(tr("主题色调"));
+    toneMenu->menuAction()->setVisible(false);
+    auto tones = new QActionGroup(toneMenu);
+    const bool cool = QSettings().value("kumo/studio/coolGray",false).toBool();
+    qApp->setProperty("kumoCoolGray",cool);
+    for (bool useCool : {false,true}) {
+      auto action = toneMenu->addAction(useCool ? tr("深邃冷灰") : tr("中性炭灰"));
+      action->setObjectName(useCool ? "studio-tone-cool" : "studio-tone-charcoal");
+      action->setCheckable(true);
+      action->setChecked(cool == useCool);
+      tones->addAction(action);
+      connect(action, &QAction::triggered, this, [this,useCool] {
+        QSettings().setValue("kumo/studio/coolGray",useCool);
+        qApp->setProperty("kumoCoolGray",useCool);
+        setStudioTheme(studio);
+      });
+    }
     paperMenu = menu->addMenu(tr("谱纸显示颜色"));
     paperMenu->menuAction()->setVisible(false);
     auto colors = new QActionGroup(paperMenu);
@@ -549,7 +579,7 @@ public:
         openEngravingTools(window);
       return;
     }
-    if (rememberCurrent)
+    if (rememberCurrent && !restoring)
       save();
     if (classicStartup.isEmpty() && !studio && current=="arrange")
       classicStartup=window->saveState(1);
@@ -565,10 +595,11 @@ public:
     current = mode;
     window->setProperty("kumoWorkspaceView", mode);
     window->setProperty("kumoEditorLayout", studio ? "studio/"+mode : mode);
-    const auto activeTools=DocumentSettings().value(key(mode+"/toolStates")).toMap();
+    const bool fullEditor = studio && editorWorkspace();
+    const auto activeTools=fullEditor ? QVariantMap{} : DocumentSettings().value(key(mode+"/toolStates")).toMap();
     for(auto it=activeTools.cbegin();it!=activeTools.cend();++it)
       if(auto action=toolAction(it.key()))if(action->isCheckable()&&action->isChecked()!=it.value().toBool())action->trigger();
-    for(const auto& name:DocumentSettings().value(key(mode+"/tools")).toStringList()) {
+    if (!fullEditor) for(const auto& name:DocumentSettings().value(key(mode+"/tools")).toStringList()) {
       if(name=="performance-editor") {if(!window->performanceEditor())window->showPerformanceEditor(true);continue;}
       auto action=toolAction(name);
       if(activeTools.contains(name)&&action&&action->isChecked()==activeTools.value(name).toBool())continue;
@@ -597,9 +628,26 @@ public:
 #endif
       window->showPerformanceEditor(true);
     }
-    if (!initialState.isEmpty())
+    if (!initialState.isEmpty()) {
       window->restoreState(initialState, 1);
-    else if (editorWorkspace()) {
+      const auto docks=DocumentSettings().value(key(mode+"/dockVisibility")).toMap();
+      if (!fullEditor && !docks.isEmpty())
+        for (auto dock : window->findChildren<QDockWidget*>(QString(),Qt::FindDirectChildrenOnly)) {
+          if (dock->objectName().isEmpty()) continue;
+          const bool shown=docks.value(dock->objectName(),false).toBool();
+          if (shown == dock->isHidden()) dock->setVisible(shown);
+        }
+    }
+    if (fullEditor) {
+      for (auto dock:window->findChildren<QDockWidget*>(QString(),Qt::FindDirectChildrenOnly))
+        if (dock->objectName()!="performanceEditorDock" &&
+            !dock->objectName().startsWith("kumoEditorArea/")) dock->hide();
+      if(auto dock=window->findChild<QDockWidget*>("performanceEditorDock")) {
+        if (dock->isFloating()) dock->setFloating(false);
+        dock->show();
+        dock->raise();
+      }
+    } else if (initialState.isEmpty() && editorWorkspace()) {
       for (auto dock : window->findChildren<QDockWidget *>()) {
         const bool summary =
             dock->property("kumoPanelGroup").toString() == "harmonySummary" ||
@@ -622,7 +670,7 @@ public:
     if (auto tools = window->findChild<QDockWidget*>("kumoEngravingTools"))
       tools->setVisible(mode == "engrave" && (state.isEmpty() || !tools->isHidden()));
     if (auto video = window->findChild<QDockWidget *>("kumoPanel/score-video"))
-      video->setVisible(DocumentSettings().value(key(mode + "/videoVisible"), mode == "post").toBool());
+      video->setVisible(!fullEditor && DocumentSettings().value(key(mode + "/videoVisible"), mode == "post").toBool());
     if (state.isEmpty() && mode == "engrave")
       if (auto dock = window->findChild<QDockWidget *>("performanceEditorDock"))
         dock->hide();
@@ -639,17 +687,21 @@ public:
     showScore(visible, state.isEmpty());
     if (window->QWidget::layout())
       window->QWidget::layout()->activate();
-    restoreSideWidths(mode);
-    // Restore internal heights after the main window has restored dock sizes.
+    if (!fullEditor) {
+      restoreSideWidths(mode);
+      restoreBottom(mode);
+    }
+    // Inner splitters and the score transform settle once, with no deferred
+    // outer dock resizes that could race the next workspace.
+
     const QPointer<ScoreView> targetView = window->currentScoreView();
     QTimer::singleShot(0, this, [this, mode, serial, targetView] {
       if (window && current == mode && restoreSerial == serial) {
         if (auto editor = window->findChild<PerformanceEditor*>())
           settleEditorAreaLayout(editor);
-        restoreEditorExtent(mode);
-        restoreSideWidths(mode);
         const auto panels=DocumentSettings().value(key(mode+"/panels")).toMap();
         for(auto dock:window->findChildren<QDockWidget*>())
+          if ((!studio || !editorWorkspace() || dock->objectName().startsWith("kumoEditorArea/")) && panels.contains(dock->objectName()))
           if(auto controls=dock->findChild<QObject*>("kumoPanelWindowControls",Qt::FindDirectChildrenOnly))
             static_cast<PanelWindowControls*>(controls)->restoreDocumentState(panels.value(dock->objectName()).toMap());
         const auto scoreView=DocumentSettings().value(scoreViewKey()).toMap();

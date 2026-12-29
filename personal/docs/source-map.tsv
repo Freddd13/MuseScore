@@ -897,3 +897,7 @@ panel-space	mscore/plugin/qmlplugin.cpp	void QmlPlugin::finishPanelSpace	212	临
 panel-focus	mscore/musescore.cpp	void MuseScore::onFocusWindowChanged	2692	窗口动作与 Qt Quick 焦点	mtest/mscore/pluginhost/playback_176_tests.inc#panelsPlaybackRecovery176
 cfx-realtime	audio/vst/proxy.cpp	void setRealtimeBlockSize	235	设备声音块与异步输出	mtest/mscore/pluginhost/playback_176_tests.inc#cfxCallbackBlocks176
 score-piano	mscore/workflow/sharedpiano.cpp	bool scoreUsesOwnPiano	117	本谱、保存与共用音色	mtest/mscore/pluginhost/playback_176_tests.inc#savedPianoChoice176
+主窗空格	mscore/workflow/studiobar.cpp	bool StudioBar::eventFilter	396	最后操作区域与先停后播	mtest/mscore/pluginhost/studio_178_tests.inc
+独立音频会话	mscore/workflow/referencepanel.cpp	static void prepareReferenceSession	97	未打开面板时加载录音	mtest/mscore/pluginhost/studio_open_178_tests.inc
+编曲快照	mscore/workflow/workspaceviews.cpp	void restoreBottom	255	编曲底部与侧栏尺寸	mtest/mscore/pluginhost/studio_178_tests.inc
+复制力度	libmscore/pastevelocity.h	struct Value	18	手调音和普通音的复制策略	mtest/mscore/pluginhost/studio_copy_181_tests.inc

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include <QPointer>
 #include <QToolBar>
 #include <QTimer>
 class QActionGroup;
@@ -16,6 +17,12 @@ class StudioBar final : public QToolBar {
     QToolButton* editor = nullptr;
     QList<QToolButton*> sources;
     QTimer timer;
+    QPointer<QWidget> scoreLine;
+    QPointer<QWidget> spectrumLine;
+    void updateLines();
+    void clearLines();
+    void applySurface(int);
+    int surface(QObject*) const;
     int selected = 1; // next play target, independent of other panels' live audio
     void selectTarget(int);
     bool eventFilter(QObject*, QEvent*) override;

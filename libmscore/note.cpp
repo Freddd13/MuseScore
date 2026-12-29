@@ -15,6 +15,7 @@
  Implementation of classes Note and ShadowNote.
 */
 
+#include "pastevelocity.h"
 #include <QPointF>
 #include <QtMath>
 #include <QVector2D>
@@ -1404,6 +1405,9 @@ void Note::draw(QPainter* painter, const QColor& screenColor) const
 void Note::write(XmlWriter& xml) const
       {
       xml.stag(this);
+      if (xml.clipboardmode() && PasteVelocity::enabled() && (veloType() == ValueType::USER_VAL || veloOffset())
+          && track() >= 0 && chord() && chord()->parent() && chord()->part())
+            xml.tag("copyVelocityBase", NoteVelocity::referenceBase(this));
       VelocityBackup::write(this,xml);
       PerformanceTiming::write(this,xml);
       Element::writeProperties(xml);
@@ -1455,7 +1459,9 @@ void Note::read(XmlReader& e)
       setTpc2(Tpc::TPC_INVALID);
 
       while (e.readNextStartElement()) {
-            if (readProperties(e))
+            if (e.name() == "copyVelocityBase")
+                  PasteVelocity::ReadScope::remember(this, e.readInt());
+            else if (readProperties(e))
                   ;
             else
                   e.unknown();

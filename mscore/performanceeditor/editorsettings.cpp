@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
+#include "velocitycopypreference.h"
 #include "editorsettings.h"
 #include "libmscore/dynamic.h"
 #include "libmscore/measure.h"
@@ -65,7 +66,18 @@ void showPerformanceSettings(Score* score, QWidget* parent, std::function<void()
     wheel->addItem("Ctrl+Shift", int(Qt::ControlModifier|Qt::ShiftModifier));
     wheel->addItem(QObject::tr("关闭"), 0);
     wheel->setCurrentIndex(qMax(0,wheel->findData(DocumentSettings().value("performanceEditor/nearestWheelModifiers", int(Qt::AltModifier|Qt::ShiftModifier)))));
-    keys->addWidget(wheel); keys->addStretch();
+    keys->addWidget(wheel);
+    auto copyBox = PasteVelocity::createBox(input);
+    auto copyLabel = new QLabel(QObject::tr("复制粘贴保留音符力度"), input);
+    copyLabel->setBuddy(copyBox);
+    keys->addWidget(copyLabel);
+    keys->addWidget(copyBox,0,Qt::AlignLeft);
+    auto copyHint = new QLabel(copyBox->toolTip(),input);
+    copyHint->setWordWrap(true);
+    keys->addWidget(copyHint);
+    QObject::connect(copyBox, QOverload<int>::of(&QComboBox::currentIndexChanged), copyHint,
+                     [copyHint,copyBox] { copyHint->setText(copyBox->toolTip()); });
+    keys->addStretch();
     auto inputScroll=new QScrollArea(tabs);inputScroll->setWidgetResizable(true);inputScroll->setFrameShape(QFrame::NoFrame);inputScroll->setWidget(input);
     tabs->addTab(inputScroll, QObject::tr("鼠标与按键"));
 
@@ -151,6 +163,7 @@ void showPerformanceSettings(Score* score, QWidget* parent, std::function<void()
         }
         DocumentSettings settings; settings.setValue("performanceEditor/updateExistingDynamics",includeExisting->isChecked());settings.setValue("performanceEditor/nearestWheelModifiers",wheel->currentData());
         settings.setValue("performanceEditor/peekKey",key->keySequence().toString());
+        PasteVelocity::commit(copyBox);
         settings.setValue("performanceEditor/peekReleaseMs",releaseMs->value());
         if(saved && editor)saved(); dialog->accept();
     });

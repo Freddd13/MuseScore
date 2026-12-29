@@ -17,6 +17,8 @@
 //  Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 //=============================================================================
 
+#include <QQuickWindow>
+#include <QQuickItem>
 #include "palettewidget.h"
 #include "mscore/workflow/studiotheme.h"
 #include <QQmlEngine>
@@ -115,6 +117,8 @@ PaletteWidget::PaletteWidget(PaletteWorkspace* w, QQmlEngine* e, QWidget* parent
       ctx->setContextProperty("mscore", qmlInterface);
 
       setSource(QUrl(qmlSourcePrefix() + "qml/palettes/PalettesWidget.qml"));
+      if (rootObject() && rootObject()->window())
+            rootObject()->window()->setProperty("studioSurface","score");
       connect(rootObject(), SIGNAL(minimumContentHeightChanged()), this, SLOT(updateMinimumHeight()));
       updateMinimumHeight();
       setObjectName("palette-widget");
@@ -150,7 +154,7 @@ void PaletteWidget::setupStyle()
       const bool studio = StudioTheme::active();
       rootContext()->setContextProperty("studioPalette", studio ? StudioTheme::colors() : QVariantMap());
       if (studio)
-            qmlInterface->setPaletteBackground(QColor("#262B34"));
+            qmlInterface->setPaletteBackground(StudioTheme::color("symbolField"));
       else if (preferences.getBool(PREF_UI_CANVAS_FG_USECOLOR) && preferences.getBool(PREF_UI_CANVAS_FG_USECOLOR_IN_PALETTES))
             qmlInterface->setPaletteBackground(preferences.getColor(PREF_UI_CANVAS_FG_COLOR));
       else

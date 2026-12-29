@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
+#include "libmscore/pastevelocity.h"
 #include "arrangement.h"
 #include "arrangementcontext.h"
 #include "engravingcandidate.h"
@@ -455,6 +456,7 @@ bool mutate(Score *score, const Option &option, QString *problem) {
     QMap<QString, QPair<int, int>> sourceVelocity, sourceCurrentVelocity;
     QMap<QString,NoteEventList> sourceEvents;QSet<QString> sourceManual;
     QMap<QString,QPair<Note*,QVariantMap>> timingHeads;
+    QMap<QString,PasteVelocity::Value> copiedValues;
     QMap<QString,QPair<Note*,QString>> copyHeads;
     QMap<QString, QMap<Pid, QVariant>> sourceProperties, chordProperties;
     QMap<QString, Note *> newHeads, newTails;
@@ -726,6 +728,8 @@ bool mutate(Score *score, const Option &option, QString *problem) {
                         originalVelocity.first >= 0
                             ? originalVelocity
                             : QPair<int, int>{int(origin->veloType()), origin->veloOffset()};
+                    if (p.contains("copySourceId"))
+                        copiedValues[sourceId] = PasteVelocity::Value::source(origin);
                     sourceCurrentVelocity[sourceId] = {int(origin->veloType()), origin->veloOffset()};
                     sourceEvents[sourceId]=origin->playEvents();if(origin->chord()->playEventType()==PlayEventType::User)sourceManual.insert(sourceId);
                     for (auto pid : {Pid::COLOR, Pid::VISIBLE, Pid::SMALL, Pid::TUNING, Pid::HEAD_GROUP,
@@ -1029,6 +1033,13 @@ bool mutate(Score *score, const Option &option, QString *problem) {
         }
     }
     for(auto i=newHeads.cbegin();i!=newHeads.cend();++i)if(sourceManual.contains(i.key())){i.value()->setPlayEvents(sourceEvents.value(i.key()));i.value()->chord()->setPlayEventType(PlayEventType::User);}
+    if (!copyHeads.isEmpty()) {
+        score->updateVelo();
+        const auto mode = PasteVelocity::policy();
+        for (const auto& copy : copyHeads)
+            if (copiedValues.contains(copy.second))
+                copiedValues[copy.second].apply(copy.first, mode);
+    }
     for(auto copied:copyHeads){auto note=copied.first;const auto id=copied.second;for(const auto &prototype:noteMarks[id]){auto mark=prototype->clone();mark->setParent(note);mark->setTrack(note->track());score->undoAddElement(mark);}for(const auto &prototype:chordMarks[id]){auto mark=prototype->clone();mark->setParent(note->chord());mark->setTrack(note->track());score->undoAddElement(mark);}if(sourceManual.contains(id)){note->setPlayEvents(sourceEvents.value(id));note->chord()->setPlayEventType(PlayEventType::User);}}
     for(auto value:timingHeads){auto note=value.first;const auto timing=value.second;int remaining=timing["duration"].toInt();bool first=true;
         while(note){const int span=qMax(1,note->chord()->actualTicks().ticks());auto next=note->tieFor()?note->tieFor()->endNote():nullptr;const int length=next?qMin(span,remaining):remaining;NoteEventList events;events.clear();events.append(NoteEvent(0,first?(timing["offset"].toInt()>=0?int(std::ceil(double(timing["offset"].toInt())*1000/span)):int(std::floor(double(timing["offset"].toInt())*1000/span))):0,int(std::ceil(double(qMax(0,length))*1000/span))));note->setPlayEvents(events);note->chord()->setPlayEventType(PlayEventType::User);remaining=qMax(0,remaining-length);note=next;first=false;}

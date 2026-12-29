@@ -546,6 +546,8 @@ MuseScore {
   var added=0;for(var i=0;i<drop.urls.length;++i){var url=String(drop.urls[i]),suffix=Project.path(url).split(".").pop().toLowerCase();if(root.audioExtensions.indexOf(suffix)>=0){root.addingAudio=true;root.openAudio(url);added++;}}
   if(added){drop.acceptProposedAction();root.status="已添加 "+added+" 条音轨";}
  }}
+ property bool studioAudioFocus: false
+ Rectangle { anchors.top:parent.top; width:parent.width; height:2; color:"#73D6B9"; z:200; visible:root.studioAudioFocus }
  property string panelSpaceHandler:"toggleReferencePlayback"
  property string panelSpacePressHandler:"beginReferenceSpace"
  property string panelSpaceReleaseHandler:"endReferenceSpace"

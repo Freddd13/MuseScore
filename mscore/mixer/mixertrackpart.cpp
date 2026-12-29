@@ -168,8 +168,8 @@ void MixerTrackPart::applyStyle()
       volumeSlider->update();
       if (studio)
             style = QString("#controlWidget {background:%1; border:1px solid %2; border-radius:4px;}")
-                        .arg(_selected ? "#253A50" : "#1C2027", _selected ? "#447BB5" : "#2F3642");
-      setStyleSheet(style);
+                        .arg(_selected ? "@activeBg@" : "@background@", _selected ? "#447BB5" : "@separator@");
+      setStyleSheet(studio ? StudioTheme::sheet(style) : style);
       }
 
 //---------------------------------------------------------

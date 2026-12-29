@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include "mscore/workflow/studiotheme.h"
+#include <QApplication>
 #include <QHeaderView>
 #include <QTreeWidget>
 #include <QVariant>
@@ -18,8 +20,8 @@ class StudioSources final : public QTreeWidget {
         row->setData(column,Action,QByteArray(key));
         row->setData(column,Qt::UserRole+2,on);
         row->setToolTip(column,(on ? tr("取消") : QString()) + name + " · " + row->text(0));
-        row->setForeground(column,on ? QColor(column==1?"#E05A5A":"#E2B354") : QColor("#97A3B6"));
-        row->setBackground(column,on ? QColor(column==1?"#3D2327":"#3A3120") : QColor("#242933"));
+        row->setForeground(column,on ? QColor(column==1?"#E05A5A":"#E2B354") : StudioTheme::color("secondary"));
+        row->setBackground(column,on ? QColor(column==1?"#3D2327":"#3A3120") : StudioTheme::color("field"));
     }
     static QString clock(double ms) {
         const int seconds=qMax(0,int(ms/1000.));
@@ -45,12 +47,16 @@ public:
         setSelectionMode(QAbstractItemView::NoSelection);
         setTextElideMode(Qt::ElideMiddle);
         setExpandsOnDoubleClick(false);
-        setStyleSheet(R"(
-            QTreeWidget {background:#1C2027; color:#E6ECF5; border:0;}
+        const auto applyTone = [this] {
+        setStyleSheet(StudioTheme::sheet(R"(
+            QTreeWidget {background:@background@; color:@text@; border:0;}
             QTreeWidget::item {height:30px; padding:0 3px;}
             QTreeWidget::item:hover {color:white; border-bottom:1px solid #4EA1F3;}
-            QHeaderView::section {background:#242933;color:#97A3B6; border:0; padding:5px 3px;}
-        )");
+            QHeaderView::section {background:@field@;color:@secondary@; border:0; padding:5px 3px;}
+        )"));
+        };
+        applyTone();
+        connect(qApp,&QApplication::paletteChanged,this,applyTone);
         connect(this,&QTreeWidget::itemClicked,this,[this](QTreeWidgetItem* row,int col){
             const QString track=(row->parent()?row->parent():row)->data(0,Identity).toString();
             const QString clip=row->parent()?row->data(0,Identity).toString():QString();
@@ -72,8 +78,8 @@ public:
             row->setData(0,Identity,id);
             row->setText(0,track.value("name").toString());
             row->setToolTip(0,tr("%1 · 整条录音，%2").arg(row->text(0),clock(track.value("duration").toDouble())));
-            row->setForeground(0,active?QColor("#89E8C8"):QColor("#E6ECF5"));
-            row->setBackground(0,active?QColor("#1B3B34"):QColor("#242933"));
+            row->setForeground(0,active?QColor("#89E8C8"):StudioTheme::color("text"));
+            row->setBackground(0,active?StudioTheme::color("audioBg"):StudioTheme::color("field"));
             flag(row,1,"mute",tr("静音"),track.value("mute").toBool());
             flag(row,2,"solo",tr("联合播放时独听"),track.value("solo").toBool());
             const auto links=track.value("associations").toList();
@@ -89,8 +95,8 @@ public:
                 if(link.value("stale").toBool()) name=tr("待核对 · ")+name;
                 const bool selected=active&&!segment.isEmpty()&&link.value("id")==segment;
                 child->setText(0,name);
-                child->setForeground(0,selected?QColor("#A6D4FF"):QColor("#97A3B6"));
-                child->setBackground(0,selected?QColor("#253A50"):QColor("#1C2027"));
+                child->setForeground(0,selected?QColor("#A6D4FF"):StudioTheme::color("secondary"));
+                child->setBackground(0,selected?StudioTheme::color("activeBg"):StudioTheme::color("background"));
                 child->setToolTip(0,tr("%1 · %2 – %3").arg(name,clock(link.value("from").toDouble()),clock(link.value("until").toDouble())));
             }
             while(row->childCount()>links.size()) delete row->takeChild(row->childCount()-1);

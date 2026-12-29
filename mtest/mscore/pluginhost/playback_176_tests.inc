@@ -59,6 +59,7 @@ void TestPluginHost::panelsPlaybackRecovery176()
     auto palette=main->getPaletteWidget();QVERIFY(palette);
     main->resizeDocks({palette},{260},Qt::Horizontal);
     auto paletteView=const_cast<QQuickView*>(palette->view());QVERIFY(paletteView);
+    #include "studio_copy_181_tests.inc"
     #include "studio_open_178_tests.inc"
     main->showPerformanceEditor(true);
     // Open from the real action while the score is in a state where edit

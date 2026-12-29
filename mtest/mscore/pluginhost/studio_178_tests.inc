@@ -33,6 +33,13 @@ if (qEnvironmentVariableIsSet("KUMO_STUDIO_TEST")) {
         QTest::qWait(30);
         return true;
     };
+    auto cool=main->findChild<QAction*>("studio-tone-cool");
+    auto charcoal=main->findChild<QAction*>("studio-tone-charcoal");
+    QVERIFY(cool&&charcoal);
+    cool->trigger();
+    QVERIFY(cool->isChecked());
+    charcoal->trigger();
+    QVERIFY(charcoal->isChecked());
     QVERIFY(captured("arrange"));
     if (qEnvironmentVariableIsSet("KUMO_SCORE_SPACE")) {
         // Leave the original audio selected for long enough to cross a Studio
@@ -60,6 +67,11 @@ if (qEnvironmentVariableIsSet("KUMO_STUDIO_TEST")) {
             QTRY_VERIFY(view->hasFocus() && keep->selected());
             QSignalSpy shortcut(playScore, &QAction::triggered);
             QTest::qWait(300);
+            if (project->property("playing").toBool()) {
+                QTest::keyClick(view, Qt::Key_Space);
+                QTRY_VERIFY(!project->property("playing").toBool());
+                QVERIFY(!sequence->isPlaying());
+            }
             QTest::keyClick(view, Qt::Key_Space);
             QTest::qWait(260);
             qInfo() << "Score Space" << sequence->isPlaying() << "audio" << project->property("playing")
@@ -84,6 +96,53 @@ if (qEnvironmentVariableIsSet("KUMO_STUDIO_TEST")) {
             backToScore();
             if (QTest::currentTestFailed()) return;
         }
+        QVERIFY(click("listen-2"));
+        QTest::mouseClick(view,Qt::LeftButton,Qt::NoModifier,view->toPhysical(keep->canvasPos()).toPoint());
+        QTRY_VERIFY(nav->findChild<QToolButton*>("studio-listen-2")->isChecked());
+        QTest::keyClick(view,Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(sequence->isPlaying()&&project->property("joint").toBool(),6000);
+        QTest::keyClick(view,Qt::Key_Space);
+        QTRY_VERIFY(!sequence->isPlaying()&&!project->property("playing").toBool());
+        sequence->synchronizeStoppedGui();
+        QVERIFY(click("listen-1"));
+        dock->show();dock->raise();
+        QTRY_VERIFY(quick->isVisible());
+        QTest::mouseClick(quick,Qt::LeftButton,Qt::NoModifier,QPoint(3,4));
+        QTRY_VERIFY(nav->findChild<QToolButton*>("studio-listen-0")->isChecked());
+        QTest::keyClick(quick,Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(project->property("playing").toBool(),5000);
+        QTest::keyClick(quick,Qt::Key_Space);
+        QTRY_VERIFY(!project->property("playing").toBool());
+        QTest::qWait(150);
+        auto rect=dock->geometry();auto side=palette->width();
+        QVERIFY(click("transcribe"));QTRY_VERIFY(dock->isHidden()&&palette->isHidden());
+        QVERIFY(click("daw"));QTRY_VERIFY(dock->isHidden()&&palette->isHidden());
+        QVERIFY(click("arrange"));QTRY_VERIFY(dock->isVisible()&&palette->isVisible());
+        QTest::qWait(280);
+        qInfo()<<"Frozen arrange"<<rect<<dock->geometry()<<side<<palette->width();
+        QVERIFY(qAbs(rect.height()-dock->height())<5&&qAbs(side-palette->width())<5);
+        dock->hide();
+        auto originalView=view;
+        auto other=main->readScore(QString(TESTROOT)+"/mtest/mscore/scoreobserver/piano.mscx");QVERIFY(other);
+        main->setCurrentScoreView(main->appendScore(other));
+        view=main->currentScoreView();QVERIFY(view&&view!=originalView);
+        sequence->setScoreView(view);
+        QTest::qWait(300);
+        if (!enable->isChecked()) enable->trigger(); // New documents restore their own layout.
+        QTRY_VERIFY(nav->isVisible());
+        QVERIFY(click("listen-0"));
+        QTest::mouseClick(view,Qt::LeftButton,Qt::NoModifier,QPoint(72,62));
+        QTRY_VERIFY(nav->findChild<QToolButton*>("studio-listen-1")->isChecked());
+        QTest::keyClick(view,Qt::Key_Space);
+        QTRY_VERIFY(sequence->isPlaying());
+        QTest::keyClick(view,Qt::Key_Space);
+        QTRY_VERIFY(!sequence->isPlaying());
+        sequence->synchronizeStoppedGui();
+        main->setCurrentScoreView(main->scores().indexOf(tide));
+        view=main->currentScoreView();
+        QTRY_VERIFY(view==originalView&&view->isVisible()&&nav->isVisible());
+        sequence->setScoreView(view);
+        QTRY_VERIFY_WITH_TIMEOUT(root->property("audioReady").toBool(),10000);
         // The video renderer shares the reference output device. Its audio
         // must not arm "original" for a subsequent score shortcut.
         QVERIFY(click("post"));

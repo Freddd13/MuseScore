@@ -1,4 +1,5 @@
 // GPL-2.0-or-later. Native dock lifecycle; the media module is loaded on demand.
+#include <QQmlComponent>
 #include "referencepanel.h"
 #include "paneldock.h"
 #include "featuregate.h"
@@ -26,6 +27,7 @@
 namespace Ms {namespace {
 QPointer<QDockWidget> referenceDock;
 QPointer<QmlPlugin> referenceRoot;
+QPointer<QmlPluginEngine> referenceEngine;
 const QString referenceTag = QStringLiteral("kumo.reference");
 
 bool panelOwnsScore(Score* score)
@@ -90,13 +92,40 @@ void ReferenceScoreSave::accept()
         QMetaObject::invokeMethod(referenceRoot, "rememberSavedReference", Qt::DirectConnection);
 }
 
-static void createReferencePanel(bool visible){
- if(!mscore || !personalFeaturesEnabled())return;
- auto engine=new QmlPluginEngine;auto view=new QQuickView(engine,nullptr);engine->setParent(view);
+// Keep the transport document alive without a window. Only the explicit
+// panel action attaches the existing item to a native Quick surface.
+static void prepareReferenceSession(){
+ if(referenceRoot || !mscore || !personalFeaturesEnabled())return;
+ auto engine=new QmlPluginEngine;
+ engine->setParent(mscore);
  const auto file=builtinPanelPath("ReferencePlayer");
- view->setResizeMode(QQuickView::SizeRootObjectToView);view->setSource(QUrl::fromLocalFile(file));
- auto root=qobject_cast<QmlPlugin*>(view->rootObject());if(!root){mscore->showMessage(QObject::tr("原曲参考界面读取失败，请检查安装目录中的 ReferencePlayer。"),8000);delete view;return;}
- auto dock=new QDockWidget(QObject::tr("原曲参考"),mscore);referenceDock=dock;referenceRoot=root;
+ QQmlComponent component(engine,QUrl::fromLocalFile(file));
+ auto root=qobject_cast<QmlPlugin*>(component.create());
+ if(!root){
+  mscore->showMessage(QObject::tr("原曲参考读取失败。")+component.errorString(),8000);
+  engine->deleteLater();return;
+ }
+ referenceEngine=engine;
+ referenceRoot=root;
+ root->setParent(engine);
+ root->setFilePath(QFileInfo(file).absolutePath());
+ QObject::connect(mscore->getPluginEngine(),&QmlPluginEngine::endCmd,root,&QmlPlugin::endCmd);
+ QObject::connect(qApp,&QCoreApplication::aboutToQuit,root,[root]{root->disposePanelForReload();});
+ root->runPlugin();
+}
+
+static void createReferencePanel(bool visible){
+ prepareReferenceSession();
+ if (!referenceRoot || !referenceEngine || !visible) return;
+ auto engine=referenceEngine.data();
+ auto root=referenceRoot.data();
+ auto view=new QQuickView(engine,nullptr);
+ engine->setParent(view);
+ root->setParent(nullptr);
+ view->setResizeMode(QQuickView::SizeRootObjectToView);
+ view->setContent(QUrl::fromLocalFile(builtinPanelPath("ReferencePlayer")),nullptr,root);
+ view->setProperty("studioSurface","audio");
+ auto dock=new QDockWidget(QObject::tr("原曲参考"),mscore);referenceDock=dock;
  auto container=QWidget::createWindowContainer(view);
  container->setMinimumSize(0,0);container->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
  dock->setWidget(container);dock->setMinimumSize(270,96);
@@ -114,9 +143,7 @@ static void createReferencePanel(bool visible){
  });
  const bool restored=arrangeWorkflowDock(mscore,dock,"ReferencePlayer_MS3","bottomTools",Qt::BottomDockWidgetArea);
  QObject::connect(root,&QObject::destroyed,dock,&QObject::deleteLater);
- root->attachPanelDock(dock);root->setFilePath(QFileInfo(file).absolutePath());
- QObject::connect(mscore->getPluginEngine(),&QmlPluginEngine::endCmd,root,&QmlPlugin::endCmd);
- QObject::connect(qApp,&QCoreApplication::aboutToQuit,root,[root]{root->disposePanelForReload();});
+ root->attachPanelDock(dock);
  auto action=getAction("reference-player");
  QObject::connect(dock,&QDockWidget::visibilityChanged,action,[action](bool shown){QSignalBlocker block(action);action->setChecked(shown);});
  QObject::connect(dock,&QObject::destroyed,action,[action]{QSignalBlocker block(action);action->setChecked(false);});
@@ -126,10 +153,9 @@ static void createReferencePanel(bool visible){
   dock->raise();
   if(!restored)mscore->resizeDocks({dock},{350},Qt::Vertical);
  }
- root->runPlugin();
 }
 QObject* referenceTransport(bool prepare){
- if(!referenceRoot && prepare)createReferencePanel(false);
+ if(!referenceRoot && prepare)prepareReferenceSession();
  return referenceRoot.data();
 }
 void showReferencePanel(bool visible){
