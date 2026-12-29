@@ -13,6 +13,8 @@
 #ifndef __EXPORTMIDI_H__
 #define __EXPORTMIDI_H__
 
+#include <functional>
+#include "audio/midi/event.h"
 #include "audio/midi/midifile.h"
 #include "midigatefile.h"
 
@@ -58,6 +60,8 @@ class ExportMidi {
       QVector<MidiGateNote> gateReport;
       bool write(QIODevice*, bool, bool, const SynthesizerState&, const MidiExportOptions&);
 
+      bool writeAdapted(QIODevice*, bool, bool, const SynthesizerState&, const MidiExportOptions&,
+                        const std::function<void(EventMap&)>&);
       ExportMidi(Score* s) { cs = s; }
       bool write(const QString& name, bool midiExpandRepeats, bool exportRPNs);
       bool write(QIODevice* device, bool midiExpandRepeats, bool exportRPNs);
@@ -67,4 +71,3 @@ class ExportMidi {
 
 } // namespace Ms
 #endif
-

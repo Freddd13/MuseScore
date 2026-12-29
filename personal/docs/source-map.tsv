@@ -912,3 +912,6 @@ AI 补充要求	mscore/workflow/aicollaboration.cpp	void updatePin	146	约束与
 乐句角色	mscore/workflow/phrasevelocity.cpp	void infer	26	跨谱表旋律与背景分配	mtest/mscore/pluginhost/phrase_184_tests.inc
 乐句调整	mscore/workflow/phraseeditor.cpp	class CompareGrid	21	框选、锁定与实时对比	mtest/mscore/pluginhost/phrase_184_tests.inc
 乐句试听	mscore/workflow/playbackpreview.cpp	int phraseVelocityDelta	363	逐音试听差值	mtest/mscore/pluginhost/phrase_184_tests.inc
+触键探测	mscore/workflow/instrumentprobe.cpp	bool writeInstrumentProbe	30	后台离线采样及亮度	mtest/mscore/pluginhost/touch_185_tests.inc
+触键适配	mscore/workflow/pianotouch.cpp	void prepare	168	预设曲线与锁定音筛选	mtest/mscore/pluginhost/touch_185_tests.inc
+触键导出	mscore/workflow/pianotouch.cpp	bool exportMidi	172	通用与适配力度导出	mtest/mscore/pluginhost/touch_185_tests.inc

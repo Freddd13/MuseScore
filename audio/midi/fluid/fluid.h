@@ -398,6 +398,7 @@ class Fluid : public Synthesizer {
       virtual bool loadSoundFonts(const QStringList& s);
       virtual bool addSoundFont(const QString& s);
       virtual bool removeSoundFont(const QString& s);
+      QStringList activeBankPaths() const;
       QStringList soundFonts() const;
       std::vector<SoundFontInfo> soundFontsInfo() const override;
 

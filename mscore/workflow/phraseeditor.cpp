@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "pianotouch.h"
 #include "phrasevelocity.h"
 #include "arrangementaudition.h"
 #include "arrangementcontext.h"
@@ -316,6 +317,7 @@ public:
             for(int i=0;i<6;++i)sliders[i]->setValue(values[i]);
             shape();
         });
+        button(row,tr("钢琴响应…"),"Touch",[this]{PianoTouch::open(this);});
         settings->setRowStretch(8,1);refresh();
         connect(&timer,&QTimer::timeout,this,[this]{
             if(!isVisible())return;

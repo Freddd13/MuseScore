@@ -12,6 +12,8 @@ namespace Ms {
 class Score;
 class Channel;
 bool writeAudioPeak(Score*,const QString&);
+QString prepareAudioProbe(Score*, const QVariantMap&, const QString& program,
+                          std::unique_ptr<QTemporaryDir>&, QProcess&);
 class AudioCalibrationPanel final : public QWidget {
     Q_OBJECT
     QPointer<Score> owner;

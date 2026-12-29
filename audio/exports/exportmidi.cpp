@@ -259,6 +259,10 @@ bool ExportMidi::write(QIODevice* device, bool midiExpandRepeats, bool exportRPN
       { return write(device, midiExpandRepeats, exportRPNs, synthState, MidiExportOptions()); }
 
 bool ExportMidi::write(QIODevice* device, bool midiExpandRepeats, bool exportRPNs, const SynthesizerState& synthState, const MidiExportOptions& options)
+      { return writeAdapted(device,midiExpandRepeats,exportRPNs,synthState,options,{}); }
+
+bool ExportMidi::writeAdapted(QIODevice* device,bool midiExpandRepeats,bool exportRPNs,const SynthesizerState& synthState,
+                              const MidiExportOptions& options,const std::function<void(EventMap&)>& adapt)
       {
       RepeatExpansionScope repeatPolicy(cs->masterScore(),midiExpandRepeats);
       QVector<MidiGateSource> sources;
@@ -329,6 +333,7 @@ bool ExportMidi::write(QIODevice* device, bool midiExpandRepeats, bool exportRPN
             }
       else cs->renderMidi(&events, false, midiExpandRepeats, synthState);
 
+      if (adapt) adapt(events);
       const int preRoll = PlaybackTiming::exportOffset(events);
       pauseMap.calculate(cs);
       writeHeader(tempoTrack);

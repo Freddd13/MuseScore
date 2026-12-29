@@ -7,5 +7,5 @@ namespace Ms {
 class Score;
 struct InstrumentProbeEvent { int at; NPlayEvent event; };
 QVector<InstrumentProbeEvent> instrumentProbeEvents(int channel);
-bool writeInstrumentProbe(Score*, const QString& output, int channel, double targetDb);
+bool writeInstrumentProbe(Score*, const QString& output, int channel, double targetDb, bool touch=false);
 }

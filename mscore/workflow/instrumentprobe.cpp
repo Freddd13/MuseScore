@@ -27,7 +27,7 @@ QVector<InstrumentProbeEvent> instrumentProbeEvents(int channel)
     }
     return result;
 }
-bool writeInstrumentProbe(Score* score,const QString& output,int channelId,double targetDb)
+bool writeInstrumentProbe(Score* score,const QString& output,int channelId,double targetDb,bool touch)
 {
     QVariantMap result;
     const auto master=score?score->masterScore():nullptr;
@@ -50,6 +50,63 @@ bool writeInstrumentProbe(Score* score,const QString& output,int channelId,doubl
     const unsigned engine=synth->index(channel->synti());
     for(auto event:channel->initList())if(event.type()!=ME_INVALID) {
         event.setChannel(channelId);synth->play(event,engine);
+    }
+    if(touch) {
+        // Start each new register at soft velocity, after damping the previous
+        // release. Use a short RMS window and a normalized first difference
+        // as a relative brightness measure, not the peak used by the mixer.
+        const int pitches[]={24,33,43,52,60,67,76,88,100};
+        const int steps[]={8,16,26,36,46,56,68,80,92,104,116,127};
+        const int latency=qMax(0,synth->processingLatency());
+        std::array<float,1024> audio{};
+        int processed=0,progress=0;
+        auto render=[&](int frames, auto sample) {
+            for(int offset=0;offset<frames;) {
+                int n=qMin(512,frames-offset);
+                audio.fill(0);
+                synth->setPlaybackContext(processed,2.*processed/rate,120,true);
+                synth->process(n,audio.data());
+                for(int i=0;i<n;++i) sample(audio[2*i],audio[2*i+1]);
+                processed+=n;offset+=n;
+            }
+        };
+        const auto skip=[](float,float){};
+        auto send=[&](int key,int velocity) {synth->play(NPlayEvent(ME_NOTEON,channelId,key,velocity),engine);};
+        synth->play(NPlayEvent(ME_CONTROLLER,channelId,CTRL_SUSTAIN,0),engine);
+        render(rate/2,skip);
+        QVariantList rows;
+        int audible=0;
+        for(int key:pitches) {
+            QVariantList samples;
+            render(rate,skip);
+            for(int velocity:steps) {
+                double energy=0,edge=0,peak=0;
+                double lastL=0,lastR=0;
+                const int length=rate/3;
+                send(key,velocity);
+                render(latency,skip);
+                render(length,[&](double l,double r){
+                    energy+=l*l+r*r;
+                    edge+=(l-lastL)*(l-lastL)+(r-lastR)*(r-lastR);
+                    lastL=l;lastR=r;peak=qMax(peak,qMax(std::abs(l),std::abs(r)));
+                });
+                send(key,0);
+                if(!std::isfinite(energy)||!std::isfinite(edge)) {
+                    result["error"]=QObject::tr("音源输出异常。请检查音源与效果后重试。");return write();
+                }
+                const double db=10.*std::log10(qMax(1.e-12,energy/(2*length)));
+                if(db>-90)++audible;
+                samples.append(QVariantMap{{"velocity",velocity},{"dB",db},{"peak",peak},
+                    {"brightness",qMin(1.,std::sqrt(edge/qMax(1.e-14,energy))*.5)}});
+                render(rate/3,skip);
+                synth->allSoundsOff(channelId);
+                fprintf(stderr,"KUMO_TOUCH=%d\n",++progress);fflush(stderr);
+            }
+            rows.append(QVariantMap{{"pitch",key},{"points",samples}});
+        }
+        if(audible<36)result["error"]=QObject::tr("有效采样太少。请确认当前音源可发声，混音器音量大于零。");
+        else {result["rows"]=rows;result["samples"]=progress;result["rate"]=rate;}
+        return write();
     }
     const auto events=instrumentProbeEvents(channelId);
     const int endFrame=rate*10+qMax(0,synth->processingLatency());

@@ -676,6 +676,14 @@ void Fluid::updatePatchList()
 //   soundFonts
 //---------------------------------------------------------
 
+QStringList Fluid::activeBankPaths() const
+      {
+      QStringList result;
+      for (auto font : sfonts)
+            result.append(QFileInfo(font->get_name()).absoluteFilePath());
+      return result;
+      }
+
 QStringList Fluid::soundFonts() const
       {
       QStringList sf;

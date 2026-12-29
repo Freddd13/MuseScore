@@ -25,6 +25,8 @@ set(PERFORMANCEEDITOR_SRC
       ${CMAKE_CURRENT_LIST_DIR}/../workflow/featuregate.h
       ${CMAKE_CURRENT_LIST_DIR}/../workflow/workspaceviews.cpp
       ${CMAKE_CURRENT_LIST_DIR}/../workflow/workspaceviews.h
+      ${CMAKE_CURRENT_LIST_DIR}/../workflow/pianotouch.cpp
+      ${CMAKE_CURRENT_LIST_DIR}/../workflow/pianotouch.h
       ${CMAKE_CURRENT_LIST_DIR}/../workflow/phrasevelocity.cpp
       ${CMAKE_CURRENT_LIST_DIR}/../workflow/phrasevelocity.h
       ${CMAKE_CURRENT_LIST_DIR}/../workflow/phraseeditor.cpp

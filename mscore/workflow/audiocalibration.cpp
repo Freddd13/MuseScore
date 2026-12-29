@@ -1,4 +1,7 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
+#include "audio/midi/fluid/fluid.h"
+#include "pianotouch.h"
+#include "temporaryscore.h"
 #include "audiocalibration.h"
 #include "../referenceaudio/referencecache.h"
 #include "instrumentprobe.h"
@@ -58,7 +61,7 @@ bool writeAudioPeak(Score* score,const QString& path)
 {
     if(!personalFeaturesEnabled())return false;
     const auto probe=QJsonDocument::fromJson(score->metaTag("kumo.calibration.probe").toUtf8()).toVariant().toMap();
-    if(!probe.isEmpty())return writeInstrumentProbe(score,path,probe.value("channel").toInt(),probe.value("targetDb",-6).toDouble());
+    if(!probe.isEmpty())return writeInstrumentProbe(score,path,probe.value("channel").toInt(),probe.value("targetDb",-6).toDouble(),probe.value("touch").toBool());
     PeakSink sink;QElapsedTimer timer;timer.start();
     const bool ok=mscore->saveAudio(score,&sink,[&](float fraction) {
         if(timer.elapsed()>250){fprintf(stderr,"KUMO_GAIN_PROGRESS=%.4f\n",qBound(0.,double(fraction),1.));fflush(stderr);timer.restart();}
@@ -80,6 +83,11 @@ AudioCalibrationPanel::AudioCalibrationPanel(QWidget* parent,const QString& prog
     toggle=new QToolButton(this);toggle->setObjectName("audioCalibrationToggle");toggle->setText(tr("音量校准"));
     toggle->setCheckable(true);toggle->setArrowType(Qt::RightArrow);toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     layout->addWidget(toggle,0,Qt::AlignLeft);
+    auto touch=new QPushButton(tr("测量当前钢琴响应"),this);
+    touch->setObjectName("instrumentTouch");
+    touch->setToolTip(tr("测量不同音区的轻重变化，给已采用的乐句做触键补偿。"));
+    layout->addWidget(touch,0,Qt::AlignLeft);
+    connect(touch,&QPushButton::clicked,this,[this]{PianoTouch::open(this,instrumentId);});
     contents=new QWidget(this);auto body=new QVBoxLayout(contents);body->setContentsMargins(8,0,0,0);body->setSpacing(6);
     body->setAlignment(Qt::AlignTop);
     scope=new QComboBox(contents);scope->setObjectName("audioCalibrationScope");
@@ -252,33 +260,54 @@ void AudioCalibrationPanel::previewChanged(bool on)
     }
     updateResult();
 }
-void AudioCalibrationPanel::start()
+QString prepareAudioProbe(Score* owner,const QVariantMap& probe,const QString& renderer,
+                          std::unique_ptr<QTemporaryDir>& files,QProcess& process)
 {
-    if(!owner||!synti||process.state()!=QProcess::NotRunning)return;
-    preview->setChecked(false);
-    if(hasPendingCfxEdits(owner)){message->setText(tr("请先关闭 CFX 音色窗口，待读取当前音色后再测量。"));return;}
-    captureScoreMix(owner);saveVstEdits(owner);
     const QString cache = KumoAudio::referenceCacheDirectory();
     QDir().mkpath(cache+"/calibration");files.reset(new QTemporaryDir(cache+"/calibration/measure-XXXXXX"));
-    if(!files->isValid()){message->setText(tr("无法建立测量目录：%1").arg(cache));return;}
+    if(!files->isValid())return QObject::tr("无法建立测量目录 %1").arg(cache);
     const auto snapshot=files->filePath("score.mscz");
-    std::unique_ptr<MasterScore> copy(owner->masterScore()->clone());
-    if(instrumentMode())copy->setMetaTag("kumo.calibration.probe",QString::fromUtf8(QJsonDocument::fromVariant(QVariantMap{{"channel",instrumentId},{"targetDb",target->value()}}).toJson(QJsonDocument::Compact)));
+    TemporaryScore copy(owner->masterScore()->clone());
+    if(!copy)return QObject::tr("无法准备当前乐谱。");
+    // Only this private worker copy needs the resolved, local bank paths.
+    // Normal documents keep the portable bank names.
+    if(auto fluid=dynamic_cast<FluidS::Fluid*>(synti->synthesizer("Fluid"))) {
+        auto state=copy->synthesizerState();
+        const auto paths=fluid->activeBankPaths();
+        for(auto& g:state)if(g.name()=="Fluid") {
+            int index=0;
+            for(auto& item:g)if(item.id==0 && index<paths.size())item.data=paths[index++];
+        }
+        copy->setSynthesizerState(state);
+    }
+    if(!probe.isEmpty())copy->setMetaTag("kumo.calibration.probe",QString::fromUtf8(QJsonDocument::fromVariant(probe).toJson(QJsonDocument::Compact)));
     QFileInfo snapshotInfo(snapshot);
-    if(!copy->saveCompressedFile(snapshotInfo,false)){message->setText(tr("无法准备测量用的乐谱副本。"));return;}
+    if(!copy->saveCompressedFile(snapshotInfo,false))return QObject::tr("无法准备测量用的乐谱副本。");
     const auto profile=files->filePath("settings");QDir().mkpath(profile);
     const auto settingsPath=profile+"/"+QCoreApplication::organizationName()+"/"+QCoreApplication::applicationName()+".ini";
     QDir().mkpath(QFileInfo(settingsPath).absolutePath());
     QSettings settings(settingsPath,QSettings::IniFormat);QSettings current;
     for(const auto& key:current.allKeys())settings.setValue(key,current.value(key));settings.sync();
-    jobOwner=owner;jobInstrumentId=instrumentMode()?instrumentId:-1;revision=owner->state();measuredGain=synti->gain();fingerprint=soundIdentity(owner,!instrumentMode());cancelled=false;output.clear();
-    result.remove("peak");result.remove("peakDb");
     auto environment=QProcessEnvironment::systemEnvironment();environment.insert("QT_QPA_PLATFORM","offscreen");environment.insert("KUMO_MCP_AUTOSTART","0");environment.insert("TEMP",files->path());environment.insert("TMP",files->path());process.setProcessEnvironment(environment);
 #ifdef Q_OS_WIN
     process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args){args->flags|=CREATE_NO_WINDOW|BELOW_NORMAL_PRIORITY_CLASS;});
 #endif
     process.setProgram(renderer);
     process.setArguments({"-s","-m","-c",profile,"-o",files->filePath("result.gain-peak.json"),snapshot});
+    return {};
+}
+void AudioCalibrationPanel::start()
+{
+    if(!owner||!synti||process.state()!=QProcess::NotRunning)return;
+    preview->setChecked(false);
+    if(hasPendingCfxEdits(owner)){message->setText(tr("请先关闭 CFX 音色窗口，待读取当前音色后再测量。"));return;}
+    captureScoreMix(owner);saveVstEdits(owner);
+    QVariantMap probe;
+    if(instrumentMode())probe={{"channel",instrumentId},{"targetDb",target->value()}};
+    const auto error=prepareAudioProbe(owner,probe,renderer,files,process);
+    if(!error.isEmpty()){message->setText(error);return;}
+    jobOwner=owner;jobInstrumentId=instrumentMode()?instrumentId:-1;revision=owner->state();measuredGain=synti->gain();fingerprint=soundIdentity(owner,!instrumentMode());cancelled=false;output.clear();
+    result.remove("peak");result.remove("peakDb");
     message->setText(instrumentMode()?tr("正在后台测量当前乐器的强奏输出，并比较混音器音量…"):tr("正在后台测量全曲，包括反复、踏板和效果尾音…"));progress->setValue(0);process.start();updateResult();
 }
 void AudioCalibrationPanel::complete(int code)

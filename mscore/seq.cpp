@@ -17,6 +17,7 @@
 //  Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 //=============================================================================
 
+#include "workflow/pianotouch.h"
 #include <cmath>
 
 #include "click.h"
@@ -473,7 +474,9 @@ void Seq::start()
             }
 
       mscore->moveControlCursor();
-
+#ifdef SCRIPT_INTERFACE
+      PianoTouch::prepare(cs);
+#endif
       allowBackgroundRendering = true;
       if (_workflowRestoredNotes) {
             playlistChanged = true;
@@ -787,9 +790,14 @@ void Seq::playEvent(const NPlayEvent& event, unsigned framePos)
                               return;
                         }
                   const int shift=event.velo()>0 ? phraseVelocityDelta(event) : 0;
-                  if (shift) {
+                  int loudness=event.velo()>0?qBound(1,event.velo()+shift,127):0;
+#ifdef SCRIPT_INTERFACE
+                  if(loudness) loudness=PianoTouch::adapt(event.noteEventOwner()?event.noteEventOwner():event.note(),
+                                                        event.pitch(),event.channel(),loudness);
+#endif
+                  if (loudness!=event.velo()) {
                         NPlayEvent adjusted(event);
-                        adjusted.setVelo(qBound(1,event.velo()+shift,127));
+                        adjusted.setVelo(loudness);
                         putEvent(adjusted,framePos);
                         }
                   else putEvent(event, framePos);
