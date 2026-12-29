@@ -1,4 +1,5 @@
 // GPL-2.0-or-later. Native ownership with one shared view per tool.
+#include "phrasevelocity.h"
 #include "builtinpanels.h"
 #include "systemlocks.h"
 #include "mscore/performanceeditor/rollwriting.h"
@@ -153,6 +154,7 @@ void addBuiltinPanelActions(QMenu* menu){
  });
  addAIConnectionAction(menu);
  addSuggestionPanelAction(menu);
+ addPhraseAction(menu);
  auto harmony=getAction("harmony-assistant");harmony->setCheckable(true);markPersonalAction(harmony);menu->addAction(harmony);
  auto expression=getAction("performance-expression");markPersonalAction(expression);menu->addAction(expression);
 }

@@ -909,3 +909,6 @@ AI 协作	mscore/workflow/aicollaboration.cpp	void showAiCollaboration	478	钉�
 范围粘贴	libmscore/paste.cpp	bool Score::pasteStaff	80	覆盖动态与和弦并换算手调音	mtest/mscore/pluginhost/studio_copy_181_tests.inc
 AI 补充要求	mscore/workflow/aicollaboration.cpp	void updatePin	146	约束与已收到的方案独立	mtest/mscore/pluginhost/ai_182_tests.inc
 首次比较	mscore/workflow/playbackpreview.cpp	const bool join=	242	沿用演奏时钟及踏板	mtest/mscore/pluginhost/ai_182_tests.inc
+乐句角色	mscore/workflow/phrasevelocity.cpp	void infer	26	跨谱表旋律与背景分配	mtest/mscore/pluginhost/phrase_184_tests.inc
+乐句调整	mscore/workflow/phraseeditor.cpp	class CompareGrid	21	框选、锁定与实时对比	mtest/mscore/pluginhost/phrase_184_tests.inc
+乐句试听	mscore/workflow/playbackpreview.cpp	int phraseVelocityDelta	363	逐音试听差值	mtest/mscore/pluginhost/phrase_184_tests.inc

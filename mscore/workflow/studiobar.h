@@ -12,6 +12,7 @@ class StudioBar final : public QToolBar {
     MuseScore* main;
     QLabel *clock, *title, *pass;
     QToolButton *play, *compare;
+    QToolButton* phrase = nullptr;
     QToolButton* video = nullptr;
     QToolButton* exportScore = nullptr;
     QToolButton* editor = nullptr;

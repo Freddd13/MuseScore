@@ -85,7 +85,10 @@ QIcon glyph(const QString& name) {
         p.setRenderHint(QPainter::Antialiasing);
         const QColor ink = state == QIcon::On || name == "logo" ? QColor("#4EA1F3") : QColor("#becddd");
         p.setPen(QPen(ink,name=="logo"?2.3:1.65,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
-        if (name=="arrange") {
+        if (name=="performance-expression") {
+            for(int i=0;i<4;++i) p.drawLine(4+5*i,20,4+5*i,16-(i==3?3:i*3));
+            QPainterPath arc;arc.moveTo(3,11);arc.cubicTo(8,9,12,0,21,7);p.drawPath(arc);
+        } else if (name=="arrange") {
             p.drawPolyline(QPolygonF{QVector<QPointF>{{6,17},{6,6},{19,3},{19,14}}});
             p.setBrush(ink);
             p.drawEllipse(QPointF(4,18),2.5,1.9);
@@ -280,6 +283,8 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
         exportScore = item(bottom, "export", tr("导出 PDF / MIDI / 音频"), {}, output);
     if (auto action=main->findChild<QAction*>("performance-editor"))
         editor = item(bottom,"editor",tr("演奏编辑"),"daw",action);
+    if(auto action=main->findChild<QAction*>("kumoPhraseAction"))
+        phrase=item(bottom,"phrase",tr("乐句力度"),"performance-expression",action);
     compare = item(bottom,"comparison",tr("显示乐谱对照"),{},comparison);
     auto more = new QToolButton;
     more->setObjectName("studio-menu");
@@ -336,6 +341,7 @@ void StudioBar::setWorkspace(const QString& mode) {
         if (selected != 2) selectTarget(mode == "transcribe" ? 0 : 1);
     }
     if (editor) editor->setVisible(mode=="arrange");
+    if (phrase) phrase->setVisible(mode=="arrange" || mode=="daw");
     if (video) video->setVisible(mode=="post");
     if (exportScore) exportScore->setVisible(mode=="post");
     compare->setVisible(mode=="daw" || mode=="transcribe");
@@ -365,7 +371,7 @@ int StudioBar::surface(QObject* object) const {
         const auto name = w->objectName();
         if (name == "transcriptionSpectrumPane" || name == "studioSources" ||
             name == "kumoPanel/ReferencePlayer_MS3") return 0;
-        if (name == "performanceEditor" || name == "performanceEditorDock" ||
+        if (name == "kumoPhraseDock" || name == "performanceEditor" || name == "performanceEditorDock" ||
             name.startsWith("kumoEditorArea/") || name == "palette-widget" ||
             name == "Mixer" || name == "mixerContentScroll" || name == "piano" ||
             name == "kumoEngravingTools" || name == "kumoEngravingDrag" ||

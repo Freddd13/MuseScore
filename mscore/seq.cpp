@@ -786,7 +786,13 @@ void Seq::playEvent(const NPlayEvent& event, unsigned framePos)
                         else
                               return;
                         }
-                  putEvent(event, framePos);
+                  const int shift=event.velo()>0 ? phraseVelocityDelta(event) : 0;
+                  if (shift) {
+                        NPlayEvent adjusted(event);
+                        adjusted.setVelo(qBound(1,event.velo()+shift,127));
+                        putEvent(adjusted,framePos);
+                        }
+                  else putEvent(event, framePos);
                   if (event.pitch() >= 0 && event.pitch() < 128 && event.channel() >= 0 && event.channel() < 256) {
                         auto& bits = _keyboardPitches[event.pitch() * 4 + event.channel() / 64];
                         const quint64 mask = quint64(1) << (event.channel() % 64);

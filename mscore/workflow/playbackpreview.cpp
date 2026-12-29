@@ -42,10 +42,12 @@ namespace {
 // the selected version, and each release belongs to the take which played it.
 struct VoiceGate {
     int take = 0;
+    std::atomic<int> delta{0};
     std::atomic<bool> played{false};
 };
 struct Audition {
     QVector<PlaybackPreviewMaterial> versions;
+    QHash<const Note*,int> deltas;
     std::atomic<int> selected{0};
     std::atomic<bool> enabled{false};
     std::atomic<const EventMap*> overlay{nullptr};
@@ -222,6 +224,7 @@ void preparePlaybackPreview(Score* score,const QString& key,PlaybackPreviewMater
             s.restart={};
       }
       audition.versions.clear();
+      audition.deltas.clear();
       audition.tags.clear();
       audition.byEvent.clear();
       s.score=score;s.state=score->masterScore()->state();s.key=key;s.original=std::move(original);s.proposed=std::move(proposed);s.position=resume;s.hasPosition=hadPosition;
@@ -331,8 +334,11 @@ void indexArrangementEvents(const EventMap& events) {
     auto original=s.activeEvents.cbegin();
     for (const auto& pair:events) {
         const auto& e=pair.second;
-        if (e.type()==ME_NOTEON || e.type()==ME_NOTEOFF)
-            audition.byEvent[&e].take=audition.tags.value(&original->second,0);
+        if (e.type()==ME_NOTEON || e.type()==ME_NOTEOFF) {
+            auto& gate=audition.byEvent[&e];
+            gate.take=audition.tags.value(&original->second,0);
+            if (gate.take) gate.delta.store(audition.deltas.value(e.noteEventOwner()?e.noteEventOwner():e.note()));
+        }
         ++original;
     }
     audition.enabled.store(true);
@@ -352,11 +358,27 @@ bool admitArrangementEvent(const NPlayEvent& e,bool display) {
     gate.played.store(accept);
     return accept;
 }
+// A slider changes future attacks only. Never replace the event table or
+// dereference an editor or score from the audio callback.
+int phraseVelocityDelta(const NPlayEvent& event) {
+    if (!audition.enabled.load()) return 0;
+    auto it=audition.byEvent.find(&event);
+    return it==audition.byEvent.end() ? 0 : it->second.delta.load(std::memory_order_relaxed);
+}
+void updatePhraseDeltas(Score* score, const QString& id, const QHash<const Note*,int>& deltas) {
+    if (!playbackPreviewPrepared(score,"compare/"+id)) return;
+    audition.deltas=deltas;
+    for (auto& pair:audition.byEvent) {
+        auto e=pair.first;
+        if (pair.second.take)
+            pair.second.delta.store(deltas.value(e->noteEventOwner()?e->noteEventOwner():e->note()),std::memory_order_relaxed);
+    }
+}
 bool comparingArrangement(Score* score) {
     return session().active && session().score==score && !audition.versions.isEmpty();
 }
 QVariantMap compareArrangement(Score* score,Score* original,const QStringList& ids,
-                               const QVector<Score*>& alternatives,int choice,QVariantMap range) {
+                               const QVector<Score*>& alternatives,int choice,QVariantMap range,const QHash<const Note*,int>* velocityDeltas) {
     const QString key="compare/"+ids.join('/');
     auto& s=session();
     const bool ready=playbackPreviewPrepared(score,key);
@@ -372,9 +394,11 @@ QVariantMap compareArrangement(Score* score,Score* original,const QStringList& i
     if (!ready) {
         auto base=renderPlaybackPreview(score,original);
         QVector<PlaybackPreviewMaterial> rendered;
-        for (auto version:alternatives) rendered.append(renderPlaybackPreview(score,version));
+        if (velocityDeltas) rendered.append(base);
+        else for (auto version:alternatives) rendered.append(renderPlaybackPreview(score,version));
         preparePlaybackPreview(score,key,std::move(base),{});
         audition.versions=std::move(rendered);
+        if (velocityDeltas) audition.deltas=*velocityDeltas;
     }
     // Read the playhead after preparing the materials, including repeated passes.
     if (seq && seq->isPlaying() && seq->score()==score->masterScore()) {
