@@ -43,6 +43,8 @@ QString ScoreObserver::analysisScoreId() const
 
 QString ScoreObserver::analysisContentRevision() const
       {
+      if (_score && _score->property("kumoReadSnapshot").isValid())
+            return _score->property("kumoReadSnapshot").toString();
       auto value = identity(_score);
       if (!value) return QString();
       const auto state = _score->masterScore()->state();

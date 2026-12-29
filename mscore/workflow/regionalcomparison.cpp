@@ -1,4 +1,6 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL version 2.
+#include "libmscore/ledgerline.h"
+#include "libmscore/accidental.h"
 #include "regionalcomparison.h"
 #include "libmscore/chord.h"
 #include "libmscore/beam.h"
@@ -46,6 +48,29 @@ double tickX(Score* score,int tick){
 class DifferenceLayer final:public QWidget {
       ScoreView* _view;QPointer<Score> _source,_other;ScoreContentState _state;
       struct Item{Element* element;int tick,track;};QVector<Item> _items;QVector<QPair<int,int>> _current;QMap<int,QVector<int>> _itemTicks,_currentTicks;
+      // Only the AI overlay needs per-note membership. Ordinary A/B drawings
+      // keep their original whole-chord treatment.
+      QHash<const Note*,QColor> _individual;
+      bool _pinned=false;
+      void matchPitches(Element* old, Element* proposed) {
+            QList<Note*> removed,added;
+            if (old && old->isChord()) for (auto n:toChord(old)->notes()) removed.append(n);
+            if (proposed && proposed->isChord()) for (auto n:toChord(proposed)->notes()) {
+                  auto match=std::find_if(removed.begin(),removed.end(),[n](Note* other){return other->pitch()==n->pitch();});
+                  if (match!=removed.end()) removed.erase(match);
+                  else added.append(n);
+            }
+            if (old && proposed && old->isChord() && proposed->isChord() &&
+                toChord(old)->actualTicks()!=toChord(proposed)->actualTicks()) {
+                  for (auto n:toChord(old)->notes()) _individual.insert(n,QColor("#2871ba"));
+                  for (auto n:toChord(proposed)->notes()) _individual.insert(n,QColor("#146bc1"));
+            }
+            const int changed=qMin(removed.size(),added.size());
+            for (int i=0;i<removed.size();++i)
+                  _individual.insert(removed[i],i<changed ? QColor("#2871ba") : QColor("#cb4854"));
+            for (int i=0;i<added.size();++i)
+                  _individual.insert(added[i],i<changed ? QColor("#146bc1") : QColor("#c27a13"));
+      }
       QHash<quint64,QPointF> _paintOffsets;QTransform _matrix;
       QPointF shift(int tick,int track){
             const quint64 key=(quint64(quint32(tick))<<32)|quint32(track);const auto known=_paintOffsets.constFind(key);if(known!=_paintOffsets.cend())return known.value();
@@ -83,6 +108,52 @@ class DifferenceLayer final:public QWidget {
                   for(auto i=_currentTicks.lowerBound(from);i!=_currentTicks.end()&&i.key()<until;++i)current+=i.value();
                   }
             QPainter p(this);p.setRenderHint(QPainter::Antialiasing);p.setWorldTransform(_view->matrix());
+            if (_pinned) {
+                  for (int index:current) {
+                        auto pair=_current[index];
+                        auto seg=_source->tick2segment(Fraction::fromTicks(pair.first),false,SegmentType::ChordRest);
+                        auto chord=seg ? seg->element(pair.second) : nullptr;
+                        if (!chord || !chord->isChord()) continue;
+                        for (auto n:toChord(chord)->notes()) {
+                              auto color=_individual.value(n);
+                              if (!color.isValid()) continue;
+                              p.setPen(QPen(color,1.4,Qt::DashLine));
+                              p.setBrush(Qt::NoBrush);
+                              p.drawEllipse(n->bbox().translated(n->canvasPos()).adjusted(-2,-2,2,2));
+                        }
+                  }
+                  QSet<Chord*> guides;
+                  for (int index:items) {
+                        const auto& item=_items[index];
+                        if (!item.element->isNote()) continue;
+                        auto n=toNote(item.element);
+                        const auto color=_individual.value(n);
+                        if (!color.isValid()) continue;
+                        const auto point=n->canvasPos()+shift(item.tick,item.track);
+                        // Keep the candidate's spelling and ledger lines with its
+                        // head. Omit duplicated stems and beams on unchanged attacks.
+                        auto chord=n->chord();
+                        auto mark=[&](Element* el) {
+                              DrawState appearance(el,color);
+                              p.save();
+                              p.setPen(color);
+                              p.translate(el->canvasPos()+shift(item.tick,item.track));
+                              el->draw(&p);
+                              p.restore();
+                        };
+                        if (!guides.contains(chord)) {
+                              guides.insert(chord);
+                              for (auto line=chord->ledgerLines();line;line=line->next()) mark(line);
+                        }
+                        if (n->accidental() && n->accidental()->visible()) mark(n->accidental());
+                        p.save();p.translate(point);
+                        p.setPen(Qt::NoPen);
+                        auto background=color;background.setAlpha(42);p.setBrush(background);
+                        p.drawEllipse(n->bbox().adjusted(-2.5,-2.5,2.5,2.5));
+                        DrawState draw(n,color);p.setPen(color);n->draw(&p,color);p.restore();
+                  }
+                  return;
+            }
             const auto accent=QApplication::palette().color(QPalette::Active,QPalette::Highlight);p.setPen(QPen(accent,0));p.setBrush(Qt::NoBrush);
             for(int index:current){const auto& item=_current[index];auto segment=_source->tick2segment(Fraction::fromTicks(item.first),false,SegmentType::ChordRest);auto e=segment&&segment->tick().ticks()==item.first?segment->element(item.second):nullptr;if(!e)continue;const auto box=e->canvasBoundingRect();if(!_view->matrix().mapRect(box).intersects(rect()))continue;p.drawRoundedRect(box.adjusted(-1,-1,1,1),1,1);}
             p.setOpacity(.4);
@@ -92,10 +163,13 @@ public:
       explicit DifferenceLayer(ScoreView* view):QWidget(view),_view(view){setObjectName("regionalDifferenceLayer");setAttribute(Qt::WA_TransparentForMouseEvents);setAttribute(Qt::WA_NoSystemBackground);view->installEventFilter(this);hide();}
       void display(Score* other,const QVariantList& changes){
             _source=_view->score();_other=other;_items.clear();_current.clear();_itemTicks.clear();_currentTicks.clear();if(!other||!_source){hide();return;}_state=_source->masterScore()->state();QSet<Element*> seen;
+            _pinned=property("comparisonOwner")=="pinned";
+            _individual.clear();
             for(auto value:changes){const auto row=value.toMap();const int tick=row.value("tick").toInt(),track=row.value("track").toInt();
                   auto target=_source->tick2measure(Fraction::fromTicks(tick));auto origin=other->tick2measure(Fraction::fromTicks(tick));if(!target||!origin||!target->system()||!origin->system())continue;
                   auto a=_source->tick2segment(Fraction::fromTicks(tick),false,SegmentType::ChordRest),b=other->tick2segment(Fraction::fromTicks(tick),false,SegmentType::ChordRest);
                   auto current=a&&a->tick().ticks()==tick?a->element(track):nullptr,alternative=b&&b->tick().ticks()==tick?b->element(track):nullptr;
+                  if (_pinned) matchPitches(current,alternative);
                   if(current)_current.append({tick,track});
                   if(!alternative)continue;
                   QList<Element*> elements;alternative->scanElements(&elements,[](void* list,Element* element){static_cast<QList<Element*>*>(list)->append(element);},false);

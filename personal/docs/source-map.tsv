@@ -901,3 +901,7 @@ score-piano	mscore/workflow/sharedpiano.cpp	bool scoreUsesOwnPiano	117	本谱、
 独立音频会话	mscore/workflow/referencepanel.cpp	static void prepareReferenceSession	97	未打开面板时加载录音	mtest/mscore/pluginhost/studio_open_178_tests.inc
 编曲快照	mscore/workflow/workspaceviews.cpp	void restoreBottom	255	编曲底部与侧栏尺寸	mtest/mscore/pluginhost/studio_178_tests.inc
 复制力度	libmscore/pastevelocity.h	struct Value	18	手调音和普通音的复制策略	mtest/mscore/pluginhost/studio_copy_181_tests.inc
+AI 协作	mscore/workflow/aicollaboration.cpp	void showAiCollaboration	478	钉选、保护条件、传给 Codex 与谱上切换	mtest/mscore/pluginhost/ai_182_tests.inc
+播放中原生读谱	mscore/workflow/arrangementcontext.cpp	ArrangementMaterial arrangementMaterial	125	按内容版本读取隔离的排版和演奏资料	mtest/mscore/pluginhost/ai_182_tests.inc
+同拍比较	mscore/workflow/playbackpreview.cpp	QVariantMap compareArrangement	325	方案共用时钟，处理起拍、遍次与循环	mtest/mscore/pluginhost/ai_182_tests.inc
+备选保存	mscore/workflow/arrangementoptions.cpp	QVariantMap arrangementOperation	1204	追改、采用、存入分段试写及撤销	mtest/mscore/pluginhost/ai_182_tests.inc

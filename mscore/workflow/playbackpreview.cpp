@@ -1,4 +1,8 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL version 2.
+#include "arrangementaudition.h"
+#include <atomic>
+#include <unordered_map>
+#include <array>
 #include "playbackpreview.h"
 #include "workflowcontext.h"
 #include "referencebus.h"
@@ -34,6 +38,38 @@
 #include <memory>
 namespace Ms {
 namespace {
+// Built while the sequencer is stopped. On the audio thread each attack samples
+// the selected version, and each release belongs to the take which played it.
+struct VoiceGate {
+    int take = 0;
+    std::atomic<bool> played{false};
+};
+struct Audition {
+    QVector<PlaybackPreviewMaterial> versions;
+    std::atomic<int> selected{0};
+    std::atomic<bool> enabled{false};
+    std::array<uchar,256*128> held{};
+    QHash<const NPlayEvent*,int> tags;
+    std::unordered_map<const NPlayEvent*, VoiceGate> byEvent;
+
+    void addNotes(EventMap& stream, int resume) {
+        tags.clear();
+        if (versions.isEmpty()) return;
+        for (int i=0; i<versions.size(); ++i) {
+            auto add=[&](const EventMap& source) {
+                for (const auto& value:source) {
+                    const auto type=value.second.type();
+                    if (type!=ME_NOTEON && type!=ME_NOTEOFF) continue;
+                    auto pos=stream.insert(value);
+                    tags.insert(&pos->second,i+1);
+                }
+            };
+            add(restoredPlaybackEvents(versions[i].events,resume));
+            add(versions[i].events);
+        }
+    }
+};
+Audition audition;
 struct Session {
       QPointer<Score> score;
       ScoreContentState state;
@@ -65,7 +101,7 @@ QHash<QString,const Note*> sourceNotes(Score* score){
       return result;
 }
 void release(){
-      auto& s=session();s.active=false;setReferenceClock({});setReferenceEndTick(-1);
+      auto& s=session();s.active=false;audition.enabled.store(false);setReferenceClock({});setReferenceEndTick(-1);
       if(seq)seq->invalidatePlaybackEvents();
       s.repeatPolicy.reset();
       if(auto action=getAction("loop")){if(!s.loopTouched){s.restoringLoop=true;action->setChecked(s.oldLoop);s.restoringLoop=false;}}
@@ -180,9 +216,16 @@ EventMap resumePlaybackPreview(const EventMap& events,int tick){
 }
 void preparePlaybackPreview(Score* score,const QString& key,PlaybackPreviewMaterial original,PlaybackPreviewMaterial proposed){
       auto& s=session();const bool hadPosition=current(score)&&s.hasPosition;const int resume=hadPosition?(s.active&&seq&&seq->isPlaying()?seq->getCurEventTick():s.position):-1;stopPlaybackPreview();if(s.connections)delete s.connections;
+      if (!audition.versions.isEmpty() && s.restartOwner==s.score) {
+            s.restartOwner.clear();
+            s.restart={};
+      }
+      audition.versions.clear();
+      audition.tags.clear();
+      audition.byEvent.clear();
       s.score=score;s.state=score->masterScore()->state();s.key=key;s.original=std::move(original);s.proposed=std::move(proposed);s.position=resume;s.hasPosition=hadPosition;
       auto context=new QObject(qApp);s.connections=context;
-      QObject::connect(score,&QObject::destroyed,context,[]{stopPlaybackPreview(true);auto& s=session();s.score.clear();s.original={};s.proposed={};});
+      QObject::connect(score,&QObject::destroyed,context,[]{stopPlaybackPreview(true);auto& s=session();s.score.clear();s.original={};s.proposed={};audition.versions.clear();audition.byEvent.clear();audition.tags.clear();});
       if(seq){
             QObject::connect(seq,&Seq::started,context,[]{if(session().active)publish(true);});
             QObject::connect(seq,&Seq::heartBeat,context,[](int,int tick,int){auto& s=session();if(!s.active)return;if(!current(s.score)||seq->score()!=s.score->masterScore()||!mscore->currentScore()||mscore->currentScore()!=s.score){stopPlaybackPreview(true);return;}s.position=seq->getCurEventTick();});
@@ -215,6 +258,10 @@ QVariantMap startPlaybackPreview(Score* score,bool proposed,const QVariantMap& r
       if(auto seg=score->tick2segment(Fraction::fromTicks(tick),false,SegmentType::ChordRest))for(int track=0;track<score->ntracks();++track){auto e=seg->element(track);if(!e||!e->isChord())continue;for(auto n:toChord(e)->notes()){QSet<Note*> visited;while(n->tieBack()&&n->tieBack()->startNote()&&!visited.contains(n)){visited.insert(n);n=n->tieBack()->startNote();context=qMin(context,n->chord()->tick().ticks());}}}
       for(auto item:score->spannerMap().map())if(item.second->isPedal()&&item.second->tick().ticks()<tick&&item.second->tick2().ticks()>tick)context=qMin(context,item.second->tick().ticks());
       const int begin=range.value("loopRestart").toBool()||range.value("exactStart").toBool()?from:qMax(0,from-(tick-context));
+      if (range.contains("resumeUtick")) {
+            resume=range.value("resumeUtick").toInt();
+            s.hasPosition=true;
+      }
       const auto& material=proposed?s.proposed:s.original;
       const int firstEvent=PlaybackTiming::startTick(material.events,0,score);
       if(!s.hasPosition||resume<begin||resume>=until) {
@@ -222,9 +269,10 @@ QVariantMap startPlaybackPreview(Score* score,bool proposed,const QVariantMap& r
             }
       if(range.contains("fromEventTick")&&begin==0)resume=qBound(firstEvent,range.value("fromEventTick").toInt(),0);
       s.activeEvents=resumePlaybackPreview(material.events,resume);
+      audition.addNotes(s.activeEvents,resume);
       if(begin==0&&resume<=0)s.activeEvents.erase(s.activeEvents.begin(),s.activeEvents.lower_bound(resume));
       NPlayEvent endpoint;endpoint.setType(ME_INVALID);s.activeEvents.insert({until,endpoint});
-      s.range=range;s.begin=begin;s.end=until;s.position=resume;s.hasPosition=true;s.candidate=proposed;s.repeatPolicy=std::move(repeatPolicy);s.active=true;s.loopTouched=false;s.countTouched=false;s.joint=range.value("deferStart").toBool();s.repeating=range.value("loop",false).toBool();++s.generation;
+      s.range=range;s.begin=begin;s.end=until;s.position=resume;s.hasPosition=true;s.candidate=audition.versions.isEmpty()?proposed:audition.selected.load()!=0;s.repeatPolicy=std::move(repeatPolicy);s.active=true;s.loopTouched=false;s.countTouched=false;s.joint=range.value("deferStart").toBool();s.repeating=range.value("loop",false).toBool();++s.generation;
       if(auto action=getAction("loop")){s.oldLoop=action->isChecked();s.restoringLoop=true;action->setChecked(false);s.restoringLoop=false;}
       if(auto action=getAction("countin")){s.oldCount=action->isChecked();s.restoringCount=true;action->setChecked(false);s.restoringCount=false;}
       setReferenceClock(proposed?s.proposed.clock:QVector<QPair<double,double>>());setReferenceEndTick(until);
@@ -236,10 +284,91 @@ QVariantMap startPlaybackPreview(Score* score,bool proposed,const QVariantMap& r
 void stopPlaybackPreview(bool finish){auto& s=session();++s.generation;s.stopping=true;if(s.active&&seq){if(seq->isPlaying())seq->stopWait();if(!seq->isPlaying())seq->synchronizeStoppedGui();}if(s.active)release();if(finish){s.position=-1;s.hasPosition=false;}s.stopping=false;}
 bool rewindPlaybackPreview(Score* score,bool deferStart){
       auto& s=session();if(!current(score)||s.range.isEmpty()||(!s.active&&!deferStart))return false;
-      auto range=s.range;const bool candidate=s.candidate;
+      auto range=s.range;range.remove("resumeUtick");const bool candidate=s.candidate&&audition.versions.isEmpty();
       stopPlaybackPreview(true);range["exactStart"]=true;range["deferStart"]=deferStart;
       range.remove("fromEventTick");range.remove("loopRestart");
       return startPlaybackPreview(score,candidate,range).value("ok").toBool();
+}
+void indexArrangementEvents(const EventMap& events) {
+    auto& s=session();
+    if (audition.versions.isEmpty()) return;
+    audition.byEvent.clear();
+    audition.byEvent.reserve(events.size());
+    audition.held.fill(0);
+    auto original=s.activeEvents.cbegin();
+    for (const auto& pair:events) {
+        const auto& e=pair.second;
+        if (e.type()==ME_NOTEON || e.type()==ME_NOTEOFF)
+            audition.byEvent[&e].take=audition.tags.value(&original->second,0);
+        ++original;
+    }
+    audition.enabled.store(true);
+}
+bool admitArrangementEvent(const NPlayEvent& e,bool display) {
+    if (!audition.enabled.load() || (e.type()!=ME_NOTEON && e.type()!=ME_NOTEOFF)) return true;
+    const auto it=audition.byEvent.find(&e);
+    if (it==audition.byEvent.end()) return true;
+    auto& gate=it->second;
+    if (display) return gate.played.load();
+    const int pitch=e.pitch(), channel=e.channel();
+    if (pitch<0 || pitch>=128 || channel<0 || channel>=256) return false;
+    auto& held=audition.held[channel*128+pitch];
+    const bool attack=e.type()==ME_NOTEON && e.velo()>0;
+    const bool accept=attack ? gate.take==audition.selected.load() : held==gate.take+1;
+    if (accept) held=attack ? uchar(gate.take+1) : 0;
+    gate.played.store(accept);
+    return accept;
+}
+bool comparingArrangement(Score* score) {
+    return session().active && session().score==score && !audition.versions.isEmpty();
+}
+QVariantMap compareArrangement(Score* score,Score* original,const QStringList& ids,
+                               const QVector<Score*>& alternatives,int choice,QVariantMap range) {
+    const QString key="compare/"+ids.join('/');
+    auto& s=session();
+    const bool ready=playbackPreviewPrepared(score,key);
+    if (ready && s.active && seq && seq->isPlaying() &&
+        (!range.contains("occurrence") || range["occurrence"]==s.range["occurrence"])) {
+        audition.selected.store(choice);
+        s.candidate=choice!=0;
+        s.repeating=range.value("loop",s.repeating).toBool();
+        s.position=seq->getCurEventTick();
+        publish(true);
+        return {{"ok",true},{"sameTransport",true},{"resumeUtick",s.position},{"occurrence",s.range["occurrence"]}};
+    }
+    if (!ready) {
+        auto base=renderPlaybackPreview(score,original);
+        QVector<PlaybackPreviewMaterial> rendered;
+        for (auto version:alternatives) rendered.append(renderPlaybackPreview(score,version));
+        preparePlaybackPreview(score,key,std::move(base),{});
+        audition.versions=std::move(rendered);
+    }
+    // Read the playhead after preparing the materials, including repeated passes.
+    if (seq && seq->isPlaying() && seq->score()==score->masterScore()) {
+        const int at=seq->getCurEventTick(), start=range["start"].toInt();
+        int pass=0,selected=1;
+        for (auto r:score->masterScore()->repeatList()) {
+            if (start<r->tick || start>=r->tick+r->len()) continue;
+            ++pass;
+            if (r->utick+start-r->tick<=at) selected=pass;
+        }
+        if (!range.contains("occurrence")) range["occurrence"]=selected;
+        range["resumeUtick"]=at;
+    } else {
+        if (!range.contains("occurrence")) range["occurrence"]=ready?s.range.value("occurrence",1):QVariant(1);
+        s.hasPosition=false;
+    }
+    range["exactStart"]=true;
+    audition.selected.store(choice);
+    setPlaybackPreviewRepeat(score,[score,key]{
+        if (!mscore || mscore->currentScore()!=score || !playbackPreviewPrepared(score,key)) return;
+        auto next=session().range;
+        next.remove("resumeUtick");
+        next["loopRestart"]=true;
+        session().hasPosition=false;
+        startPlaybackPreview(score,false,next);
+    });
+    return startPlaybackPreview(score,false,range);
 }
 void setPlaybackPreviewLoop(Score* score,bool enabled){if(current(score))session().repeating=enabled;}
 bool playbackPreviewLoop(){return session().repeating;}

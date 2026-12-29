@@ -28,10 +28,9 @@
 #include <QToolButton>
 #include <QToolTip>
 namespace Ms {
-namespace {
 // Only inspect the strip near this system. Keep the saved drag offset relative
 // to the original staff anchor, so existing hand-placed buttons stay put.
-static QPoint clearBadgePosition(ScoreView* view, System* system, int x, QSize size,
+QPoint clearBadgePosition(ScoreView* view, System* system, int x, QSize size,
                                  const QVector<QRect>& occupied)
 {
       const auto page = system->page();
@@ -71,6 +70,7 @@ static QPoint clearBadgePosition(ScoreView* view, System* system, int x, QSize s
       return QPoint(x,base);
 }
 
+namespace {
 class Controls : public QObject {
       QPointer<ScoreView> _view;
       QHash<QString, QPointer<QToolButton>> _buttons;

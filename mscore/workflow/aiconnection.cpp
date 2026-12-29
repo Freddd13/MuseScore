@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "aicollaboration.h"
+#include "mscore/shortcut.h"
 #include "aiconnection.h"
 #include "toolicons.h"
 #include "featuregate.h"
@@ -310,6 +312,9 @@ QPointer<QDialog> dialog;
 
 #include "aiconnectionpanel.inc"
 } // namespace
+QString aiConnectionStatus() {
+  return bridge ? bridge->status() : QObject::tr("连接已关闭，点“AI 连接”开启。");
+}
 QString builtinPanelPath(const QString &name) {
   return mscoreGlobalShare + "workflow/panels/" + name + "/" + name +
          ".view.qml";
@@ -344,6 +349,13 @@ void addAIConnectionAction(QMenu *menu) {
     owner = qobject_cast<MuseScore *>(widget);
   if (!owner)
     return;
+  for (const auto id : {"kumo-ai-work","kumo-ai-pin"}) {
+    auto tool = getAction(id);
+    markPersonalAction(tool);
+    if (QByteArray(id) == "kumo-ai-work") tool->setCheckable(true);
+    if (!owner->actions().contains(tool)) owner->addAction(tool);
+    if (!menu->actions().contains(tool)) menu->addAction(tool);
+  }
   // Saved workspaces replace their menus. Keep the shared action alive with
   // the main window so its menu entry and toolbar can reuse it afterwards.
   auto action = owner->findChild<QAction *>("kumo-ai-connection",

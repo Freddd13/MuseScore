@@ -67,6 +67,7 @@ bool personalAction(const QString &key) {
       "performance-expression", "harmony-assistant",
       "reference-player",       "reference-audio-play",
       "reference-joint-play",   "arrangement-suggestions",
+      "kumo-ai-work", "kumo-ai-pin",
       "regional-variants",      "kumo-ai-connection",
       "kumo-spectrum",          "kumo-rhythm",
       "kumo-roll-writing", "kumo-vst",

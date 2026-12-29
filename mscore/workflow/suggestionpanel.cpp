@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
+#include "aicollaboration.h"
 #include "arrangement.h"
 #include "toolicons.h"
 #include "featuregate.h"
@@ -834,7 +835,8 @@ class SuggestionPanel : public QWidget {
 QPointer<QDockWidget> dock;
 QPointer<SuggestionPanel> panel;
 } // namespace
-void notifyArrangementSuggestions(Score *) {
+void notifyArrangementSuggestions(Score *score) {
+    refreshAiCollaboration(score);
     if (panel)
         panel->refresh();
 }

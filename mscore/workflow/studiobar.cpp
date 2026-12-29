@@ -123,6 +123,11 @@ QIcon glyph(const QString& name) {
                 p.drawLine(x,3,x,y-2); p.drawLine(x,y+2,x,21);
                 p.drawRoundedRect(QRectF(x-2.5,y-2,5,4),1,1);
             }
+        } else if (name=="kumo-ai-work") {
+            p.drawLine(10,4,10,17); p.setBrush(ink);
+            p.drawEllipse(QPointF(6.5,17.5),3.5,2.5);
+            p.drawPolygon(QPolygonF{QVector<QPointF>{{17,3},{18.5,7},{22,8.5},{18.5,10},
+                                                   {17,14},{15.5,10},{12,8.5},{15.5,7}}});
         } else if (name=="arrangement-suggestions") {
             p.drawPolyline(QPolygonF{QVector<QPointF>{{3,16},{8,16},{15,7},{21,7}}});
             p.drawPolyline(QPolygonF{QVector<QPointF>{{3,16},{12,16},{17,19},{21,19}}});
@@ -216,7 +221,8 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
     top->addWidget(title,1);
     for (const auto& entry : QList<QPair<const char*,QString>>{
             {"harmony-assistant",tr("和弦")},{"reference-player",tr("原曲参考")},
-            {"kumo-vst",tr("音源")},{"arrangement-suggestions",tr("编配建议")}}) {
+            {"kumo-vst",tr("音源")},{"arrangement-suggestions",tr("编配建议")},
+            {"kumo-ai-work",tr("AI 协作")}}) {
         QAction* action = main->findChild<QAction*>(entry.first);
 #ifdef SCRIPT_INTERFACE
         if (!action && QString(entry.first)!="kumo-vst") action = getAction(entry.first);
@@ -351,7 +357,7 @@ int StudioBar::surface(QObject* object) const {
             name == "kumoPanel/ReferencePlayer_MS3") return 0;
         if (name == "performanceEditor" || name == "performanceEditorDock" ||
             name.startsWith("kumoEditorArea/") || name == "palette-widget" ||
-            name == "inspector" || name.contains("HarmonyAssistant")) return 1;
+            name == "inspector" || name.contains("AiCollaboration") || name.contains("HarmonyAssistant")) return 1;
     }
     return -1;
 }

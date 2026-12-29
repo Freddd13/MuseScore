@@ -1,4 +1,7 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
+#include "arrangementaudition.h"
+#include "aicollaboration.h"
+#include "libmscore/handbracket.h"
 #include "libmscore/pastevelocity.h"
 #include "arrangement.h"
 #include "arrangementcontext.h"
@@ -63,7 +66,7 @@ struct Option {
 };
 class Options final : public QObject {
   public:
-    QList<Option> choices;
+    QList<Option> choices, pinned;
     QMap<QString, QVariantMap> operations;
     QMap<QString, QByteArray> operationInputs;
     QStringList operationOrder;
@@ -135,7 +138,7 @@ bool contains(const QVariantMap &scope, int at, int track) {
 QVariantList actualAttacks(Score *score, const QVariantMap &scope, const QString &snapshot) {
     QVariantList result;
     EventMap rendered;
-    score->renderMidi(&rendered, true, MScore::playRepeats, mscore->synthesizerState());
+    score->renderMidi(&rendered, true, MScore::playRepeats, mscore->midiRenderingState());
     QHash<int, QVector<const RepeatSegment *>> passes;
     for (const auto &event : rendered) {
         const auto &play = event.second;
@@ -407,6 +410,12 @@ QVariantList differences(Score *score, Score *other, const QVariantMap &scope) {
 bool mutate(Score *score, const Option &option, QString *problem) {
     const auto changes = option.values.value("changes").toList();
     const auto replace = option.values.value("voices").toList();
+    const auto target=option.brief.value("hand").toString();
+    const int hand=target=="left" ? 0 : target=="right" ? 1 : -1;
+    const auto hands=hand>=0 ? HandBracket::assignments(score) : QHash<const Note*,int>{};
+    auto allowedHand=[&](const Note* note) {
+        return hand<0 || hands.value(note,note->chord()->vStaffIdx()==0 ? 1 : 0)==hand;
+    };
     const auto protect = protectedTracks(option.brief);
     QSet<QString> protectedNotes;
     for (auto value : option.brief.value("preserveNotes").toList())
@@ -476,6 +485,10 @@ bool mutate(Score *score, const Option &option, QString *problem) {
         if (!n || seen.contains(n) || ref.value("snapshotId") != option.snapshot ||
             !contains(option.scope, n->chord()->tick().ticks(), n->track())) {
             *problem = QObject::tr("建议中的音符位置已经变化，请重新读取这一段。");
+            return false;
+        }
+        if (!allowedHand(n)) {
+            *problem=QObject::tr("改到了另一只手的音，请按分手记号或实际谱表检查写法。");
             return false;
         }
         if (row.contains("pitch") && (protectedNotes.contains(id) || protect.contains(n->track()))) {
@@ -589,6 +602,20 @@ bool mutate(Score *score, const Option &option, QString *problem) {
             auto n = noteFor(score, id);
             if (n && n->track() == track) {
                 *problem = QObject::tr("这条声部包含要求保留的音，请保留它或缩小修改范围。");
+                return false;
+            }
+        }
+        if (hand>=0) {
+            bool permitted=hand==(track/VOICES==0?1:0);
+            for (auto seg=score->tick2segment(Fraction::fromTicks(option.scope["start"].toInt()),false,SegmentType::ChordRest);
+                 permitted && seg && seg->tick().ticks()<option.scope["end"].toInt();seg=seg->next1(SegmentType::ChordRest)) {
+                auto e=seg->element(track);
+                if (e && e->isChord())
+                    for (auto n:toChord(e)->notes())
+                        if (!allowedHand(n)) permitted=false;
+            }
+            if (!permitted) {
+                *problem=QObject::tr("此声部涉及另一只手。请只改对应音，或在 AI 协作中选择全部谱表。");
                 return false;
             }
         }
@@ -1102,6 +1129,7 @@ QVariantMap summary(const Option &option) {
     return {{"id", option.id},
             {"snapshotId", option.snapshot},
             {"title", option.title},
+            {"pinId", option.brief.value("pinId")},
             {"summary", option.summary},
             {"scope", option.scope},
             {"differences", option.differences},
@@ -1133,6 +1161,7 @@ QString arrangementNoteIdentity(const Note *note) { return noteIdentity(note); }
 void clearArrangementPreview(ScoreView *view) {
     if (!view || !view->score()) return;
     view->score()->QObject::setProperty("kumoVelocitySuggestion", QVariant());
+    showRegionalDifference(view, nullptr, {}, "pinned");
     showRegionalDifference(view, nullptr, {}, "arrangement");
     if (mscore)
         if (auto canvas = mscore->findChild<QWidget *>("performanceParameterCanvas"))
@@ -1152,6 +1181,16 @@ QVariantMap applyRollNotation(PluginAPI::ScoreObserver* observer,Score* score,co
     if(mscore&&mscore->currentScore()==score)notifyArrangementSuggestions(score);return {{"ok",true},{"snapshotId",observer->analysisContentRevision()},{"identity",rollNotationIdentity(score,option.scope)}};
 }
 
+QVariantList pinnedSuggestions(Score* score) {
+    QVariantList result;
+    const auto adopted=adoptedOptions(score);
+    if (auto values=store(score))
+        for (auto& option:values->pinned) {
+            option.used=adopted.contains(option.id);
+            result.append(summary(option));
+        }
+    return result;
+}
 QVariantMap arrangementSuggestions(Score *score) {
     QVariantList items;
     const auto adopted=adoptedOptions(score);
@@ -1235,13 +1274,18 @@ QVariantMap arrangementOperation(PluginAPI::ScoreObserver *observer, Score *scor
         if (action == "proposeVelocityAdjustment") {
             if (request.value("snapshotId") != observer->analysisContentRevision())
                 return error(QObject::tr("请先读取当前选段，再按这一版生成力度建议。"));
-            if (seq && (seq->isPlaying() || !seq->backgroundRenderingIdle()))
-                return error(QObject::tr("暂停播放后即可生成力度建议。"));
+            const auto source = arrangementMaterial(observer, score);
+            if (!source.score) return error(QObject::tr("无法准备力度副本。"));
             const auto state = observer->arrangementState({{"scope", request.value("scope")}});
             if (state.contains("error")) return state;
-            auto proposed = velocityProposal(score, state.value("scope").toMap(),
+            auto proposed = velocityProposal(source.score, state.value("scope").toMap(),
                 observer->analysisContentRevision(), request);
             if (proposed.contains("error")) return proposed;
+            auto brief=request.value("taskBrief").toMap();
+            if (brief.contains("pinId")) {
+                brief["preserveNotes"]=request.value("lockedNotes");
+                proposed["taskBrief"]=brief;
+            }
             proposed["showPanel"] = request.value("showPanel", true);
             return arrangementOperation(observer, score, "submitArrangementOptions", proposed);
         }
@@ -1249,13 +1293,18 @@ QVariantMap arrangementOperation(PluginAPI::ScoreObserver *observer, Score *scor
             const QString snapshot = request.value("snapshotId").toString();
             if (snapshot != observer->analysisContentRevision())
                 return error(QObject::tr("乐谱已经更新，请按现在的谱子重新比较写法。"));
-            if (seq && (!seq->backgroundRenderingIdle() || seq->isPlaying()))
-                return error(QObject::tr("停止播放后即可准备新的写法。"));
+            auto original = arrangementMaterial(observer,score).score;
+            if (!original) return error(QObject::tr("无法准备原谱副本。"));
             const auto choices = request.value("options").toList();
             if (choices.isEmpty() || choices.size() > 3)
                 return error(QObject::tr("每次提交一至三种写法。"));
             if (QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact).size() > 4 * 1024 * 1024)
                 return error(QObject::tr("这次建议较长，请分段提交。"));
+            auto pin=score->property("kumoAiPin").toMap();
+            const auto brief=request.value("taskBrief").toMap();
+            const bool pinned=brief.contains("pinId");
+            if (pinned && (pin.isEmpty() || brief["pinId"]!=pin["id"] || brief["requestId"]!=pin["requestId"]))
+                return error(QObject::tr("钉选范围或要求已更新，请重新读取钉选段落。"));
             QList<Option> prepared;
             for (auto value : choices) {
                 auto row = value.toMap();
@@ -1270,7 +1319,24 @@ QVariantMap arrangementOperation(PluginAPI::ScoreObserver *observer, Score *scor
                     ? QObject::tr("排版调整") : QObject::tr("另一种写法")).toString().left(100);
                 option.summary = row.value("summary").toString().left(2000);
                 option.values = row;
-                option.brief = request.value("taskBrief").toMap();
+                option.brief = brief;
+                if (pinned) {
+                    const auto locked=pin["taskBrief"].toMap();
+                    for (auto it=locked.begin();it!=locked.end();++it) option.brief[it.key()]=it.value();
+                    if (!locked["allowMelodyChanges"].toBool()) {
+                        auto preserve=brief["preserveTracks"].toList();
+                        const auto marks=score->property("kumoVelocityRoleSelection").toMap();
+                        auto notes=brief["preserveNotes"].toList();
+                        const auto roles=marks["roles"].toMap();
+                        bool hasMelody=false;
+                        if (marks["snapshotId"]==snapshot)
+                            for (auto it=roles.begin();it!=roles.end();++it)
+                                if (it.value()=="melody") { notes.append(it.key());hasMelody=true; }
+                        if (!hasMelody) preserve.append(0);
+                        option.brief["preserveTracks"]=preserve;
+                        option.brief["preserveNotes"]=notes;
+                    }
+                }
                 if (!score->isMaster() && !engravingOnly(option))
                     return error(QObject::tr("请在总谱中比较编配写法。"));
                 if (engravingOnly(option) &&
@@ -1286,8 +1352,8 @@ QVariantMap arrangementOperation(PluginAPI::ScoreObserver *observer, Score *scor
                 QString problem;
                 QElapsedTimer preparationClock;
                 preparationClock.start();
-                option.copy=std::shared_ptr<MasterScore>(score->isMaster() ? score->masterScore()->clone()
-                    : static_cast<MasterScore*>(score->clone()), TemporaryScoreDeleter{});
+                option.copy=std::shared_ptr<MasterScore>(original->isMaster() ? original->masterScore()->clone()
+                    : static_cast<MasterScore*>(original->clone()), TemporaryScoreDeleter{});
                 option.preparation["cloneMs"] = double(preparationClock.nsecsElapsed()) / 1000000.;
                 preparationClock.restart();
                 if (!option.copy)
@@ -1318,13 +1384,24 @@ QVariantMap arrangementOperation(PluginAPI::ScoreObserver *observer, Score *scor
                 option.preparation["layoutMs"] = double(preparationClock.nsecsElapsed()) / 1000000.;
                 preparationClock.restart();
                 if (!engravingOnly(option)) {
-                    option.differences = differences(score, option.copy.get(), option.scope);
-                    option.velocityDifferences = velocityComparison(score, option.copy.get(), option);
+                    option.differences = differences(original, option.copy.get(), option.scope);
+                    option.velocityDifferences = velocityComparison(original, option.copy.get(), option);
                 }
                 if (option.differences.isEmpty() && option.velocityDifferences.isEmpty() &&
                     option.engravingDifferences.isEmpty())
                     return error(QObject::tr("这版与当前写法相同，请补充具体变化。"));
                 prepared.append(option);
+            }
+            if (pinned) {
+                pin["previousAudition"]=comparingArrangement(score);
+                if (mscore && mscore->currentScore()==score && !pin["chosen"].toString().isEmpty())
+                    clearArrangementPreview(mscore->currentScoreView());
+                pin.remove("chosen");
+                pin.remove("baseOption");
+                score->QObject::setProperty("kumoAiPin",pin);
+                values->pinned=prepared;
+                refreshAiCollaboration(score);
+                return {{"options",pinnedSuggestions(score)}};
             }
             values->choices = prepared;
             notifyArrangementSuggestions(score);
@@ -1340,7 +1417,22 @@ QVariantMap arrangementOperation(PluginAPI::ScoreObserver *observer, Score *scor
                     clearArrangementPreview(mscore->currentScoreView());
                 return {{"ok", true}};
             }
-            for (auto &option : values->choices)
+            auto pin=score->property("kumoAiPin").toMap();
+            if (step=="clear" && !pin.isEmpty() && pin["id"]==request.value("pinId")) {
+                if (comparingArrangement(score)) stopPlaybackPreview(true);
+                if (mscore && mscore->currentScore()==score && !values->pinned.isEmpty())
+                    clearArrangementPreview(mscore->currentScoreView());
+                pin.remove("chosen");
+                pin.remove("baseOption");
+                pin["requestId"]=uuid();
+                score->QObject::setProperty("kumoAiPin",pin);
+                values->pinned.clear();
+                refreshAiCollaboration(score);
+                return {{"ok",true}};
+            }
+            const bool inPin=std::any_of(values->pinned.cbegin(),values->pinned.cend(),[&](const Option& o){return id==o.id;});
+            auto& bank=inPin ? values->pinned : values->choices;
+            for (auto &option : bank)
                 if (option.id == id) {
                     option.used=adoptedOptions(score).contains(option.id);
                     if (option.used)
@@ -1351,24 +1443,31 @@ QVariantMap arrangementOperation(PluginAPI::ScoreObserver *observer, Score *scor
                         return error(QObject::tr("分手或演奏检查设置已改变，请点“分析选段”更新建议。"));
                     if (mscore && mscore->currentScore() != score)
                         return error(QObject::tr("请先切回这份乐谱。"));
+                    if (inPin && step=="continue") {
+                        pin["baseOption"]=option.values;
+                        pin["chosen"]=id;
+                        pin["requestId"]=uuid();
+                        score->QObject::setProperty("kumoAiPin",pin);
+                        return {{"ok",true},{"base",option.title}};
+                    }
                     if (engravingOnly(option)) {
                         if (step == "preview")
                             return {{"ok", true}, {"engravingDifferences", option.engravingDifferences}};
                         if (step == "compare") {
-                            if (seq && seq->isPlaying())
-                                return error(QObject::tr("暂停播放后即可查看排版前后图。"));
+                            auto original = arrangementMaterial(observer,score).score;
+                            if (!original) return error(QObject::tr("无法准备原谱副本。"));
                             auto settings = request;
                             if (!settings.contains("atTick"))
                                 settings["atTick"] = option.engravingDifferences.first().toMap().value("tick");
                             TemporaryScore pages;
-                            if (!score->pageMode()) {
-                                pages.reset(score->isMaster() ? score->masterScore()->clone()
-                                    : static_cast<MasterScore*>(score->clone()));
+                            if (!original->pageMode()) {
+                                pages.reset(original->isMaster() ? original->masterScore()->clone()
+                                    : static_cast<MasterScore*>(original->clone()));
                                 if (!pages)
                                     return error(QObject::tr("暂时无法准备原来的页面。"));
                                 pages->switchToPageMode();
                             }
-                            const auto before = renderArrangementImage(pages ? pages.get() : score,
+                            const auto before = renderArrangementImage(pages ? pages.get() : original,
                                                                         option.scope, option.snapshot, settings);
                             if (before.contains("error")) return before;
                             const auto after = renderArrangementImage(option.copy.get(), option.scope,
@@ -1396,17 +1495,36 @@ QVariantMap arrangementOperation(PluginAPI::ScoreObserver *observer, Score *scor
                                 canvas->update();
                             if (!velocityOnly(option))
                                 showRegionalDifference(mscore->currentScoreView(), option.copy.get(),
-                                                       option.differences, "arrangement");
+                                                       option.differences, inPin ? "pinned" : "arrangement");
                         }
                         return {{"ok", true}, {"differences", option.differences},
                             {"velocityDifferences", option.velocityDifferences}};
                     }
                     if (step == "performance") {
-                        return {{"original", actualAttacks(score, option.scope, option.snapshot)},
+                        const auto source = arrangementMaterial(observer,score);
+                        if (!source.score) return error(QObject::tr("无法准备演奏副本。"));
+                        return {{"original", actualAttacks(source.score, option.scope, option.snapshot)},
                                 {"proposed", actualAttacks(option.copy.get(), option.scope, option.snapshot)},
                                 {"velocityDifferences", option.velocityDifferences}, {"maximumAttacks", 20000}};
                     }
                     if (step == "audition" || step == "original") {
+                        if (inPin) {
+                            auto material=arrangementMaterial(observer,score,true);
+                            if (!material.score) return error(QObject::tr("无法准备原谱副本。"));
+                            QVector<Score*> sources;
+                            QStringList ids;
+                            int choice=0;
+                            for (auto& other:bank) {
+                                if (engravingOnly(other)) continue;
+                                ids.append(other.id);
+                                sources.append(other.copy.get());
+                                if (other.id==id && step=="audition") choice=ids.size();
+                            }
+                            auto span=pin["scope"].toMap();
+                            span["loop"]=request.value("loop",false);
+                            if (request.contains("occurrence")) span["occurrence"]=request.value("occurrence");
+                            return compareArrangement(score,material.score,ids,sources,choice,span);
+                        }
                         stopPlaybackPreview(true);
                         if (!playbackPreviewPrepared(score, option.id))
                             preparePlaybackPreview(score, option.id, renderPlaybackPreview(score, score),
@@ -1418,9 +1536,17 @@ QVariantMap arrangementOperation(PluginAPI::ScoreObserver *observer, Score *scor
                             range["occurrence"] = request.value("occurrence");
                         return startPlaybackPreview(score, step == "audition", range);
                     }
-                    if (seq && seq->isPlaying())
-                        seq->stopWait();
+                    if (step!="apply" && step!="variant") return error(QObject::tr("请选择试听、保存备选或采用。"));
+                    const int heardAt=inPin && seq && seq->isPlaying() && seq->score()==score->masterScore()
+                        ? seq->getCurEventTick() : -1;
+                    if (seq && seq->isPlaying()) seq->stopWait();
                     stopPlaybackPreview(true);
+                    if (seq && !seq->isPlaying()) seq->synchronizeStoppedGui();
+                    const auto resumeScore=[&] {
+                        if (heardAt<0 || !mscore || mscore->currentScore()!=score || !seq || seq->isPlaying()) return;
+                        seq->setScoreView(mscore->currentScoreView());
+                        seq->startAtUTick(heardAt);
+                    };
                     if (seq && !seq->backgroundRenderingIdle())
                         return error(QObject::tr("正在准备声音，稍后即可采用。"));
                     if (step == "variant") {
@@ -1438,20 +1564,27 @@ QVariantMap arrangementOperation(PluginAPI::ScoreObserver *observer, Score *scor
                         QVariantList targetTracks;
                         for (int t : ordered)
                             targetTracks.append(t);
+                        int first=option.scope["start"].toInt(), end=option.scope["end"].toInt();
+                        // AI edits remain exact. A saved writing is a whole-bar container,
+                        // so retain untouched notes from the validated copy on either side.
+                        if (inPin) {
+                            first=score->tick2measure(Fraction::fromTicks(first))->tick().ticks();
+                            end=score->tick2measure(Fraction::fromTicks(end-1))->endTick().ticks();
+                        }
                         if (group.isEmpty())
                             for (auto v : RegionalVariants::state(score).value("groups").toList()) {
-                                auto g = v.toMap();
-                                if (g["start"] == option.scope["start"] && g["end"] == option.scope["end"] &&
-                                    g["tracks"].toList() == targetTracks) {
-                                    group = g["id"].toString();
+                                const auto g=v.toMap();
+                                const auto members=g["tracks"].toList();
+                                const bool covers=inPin && g["start"].toInt()<=first && g["end"].toInt()>=end &&
+                                    std::all_of(ordered.cbegin(),ordered.cend(),[&](int t){return members.contains(t);});
+                                if (covers || (g["start"].toInt()==first && g["end"].toInt()==end && members==targetTracks)) {
+                                    group=g["id"].toString();
                                     break;
                                 }
                             }
                         score->startCmd();
                         if (group.isEmpty()) {
-                            auto created = RegionalVariants::create(score, option.scope["start"].toInt(),
-                                                                    option.scope["end"].toInt(), targetTracks,
-                                                                    option.title);
+                            auto created = RegionalVariants::create(score,first,end,targetTracks,option.title);
                             if (created.contains("error")) {
                                 score->endCmd(true);
                                 return created;
@@ -1461,10 +1594,11 @@ QVariantMap arrangementOperation(PluginAPI::ScoreObserver *observer, Score *scor
                         auto result =
                             RegionalVariants::importVersion(score, option.copy.get(), group, option.title);
                         score->endCmd(result.contains("error"));
+                        if (inPin && mscore) mscore->endCmd();
                         if (!result.contains("error")) {
                             const auto revision = observer->analysisContentRevision();
                             const auto previous = option.snapshot;
-                            for (auto &item : values->choices)
+                            for (auto &item : bank)
                                 if (item.snapshot == previous) {
                                     item.snapshot = revision;
                                     auto edits = item.values.value("changes").toList();
@@ -1478,6 +1612,7 @@ QVariantMap arrangementOperation(PluginAPI::ScoreObserver *observer, Score *scor
                                 }
                         }
                         notifyArrangementSuggestions(score);
+                        if (!result.contains("error")) resumeScore();
                         return result;
                     }
                     if (step == "apply") {
@@ -1573,7 +1708,15 @@ QVariantMap arrangementOperation(PluginAPI::ScoreObserver *observer, Score *scor
                         if (!ok)
                             return error(problem);
                         option.used = true;
+                        if (inPin) {
+                            clearArrangementPreview(mscore->currentScoreView());
+                            pin.remove("chosen");
+                            pin.remove("baseOption");
+                            pin["requestId"]=uuid();
+                            score->QObject::setProperty("kumoAiPin",pin);
+                        }
                         notifyArrangementSuggestions(score);
+                        resumeScore();
                         return {{"ok", true},
                                 {"changed", partial ? selected.size() : qMax(option.engravingDifferences.size(),
                                     qMax(option.differences.size(), option.velocityDifferences.size()))},

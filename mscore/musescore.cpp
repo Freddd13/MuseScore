@@ -152,6 +152,7 @@
 #include "workflow/referencefactory.h"
 #include "workflow/referencepanel.h"
 #include "workflow/builtinpanels.h"
+#include "workflow/aicollaboration.h"
 #include "workflow/arrangement.h"
 #include "workflow/regionalpanel.h"
 #include "libmscore/inputnotation.h"
@@ -7051,6 +7052,8 @@ void MuseScore::cmd(QAction* a)
       if (cmdn=="play" && studioPlayKey(true)) return;
 #ifdef SCRIPT_INTERFACE
       if(cmdn=="regional-variants"){showRegionalVariantPanel();return;}
+      if(cmdn=="kumo-ai-work"){showAiCollaboration(a->isChecked());return;}
+      if(cmdn=="kumo-ai-pin"){showAiCollaboration(true,true);return;}
       if(cmdn=="arrangement-suggestions"){showSuggestionPanel(a->isChecked());return;}
       if(cmdn=="harmony-assistant"){showHarmonyPanel(a->isChecked());return;}
       if(cmdn=="performance-expression"){showExpressionPanel();return;}

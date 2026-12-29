@@ -51,9 +51,10 @@ QVariantMap ScoreObserver::arrangementImage(const QVariantMap& request) {
     const QString snapshot=state.value("snapshotId").toString();
     if(request.value("snapshotId").toString()!=snapshot)
         return {{"error",tr("乐谱已经更新，请重新读取这一段后取图。")}};
-    if(playing())return {{"error",tr("请暂停乐谱播放后读取谱面图片。")}};
+    const auto source = arrangementMaterial(this,_score);
+    if (!source.score) return {{"error",tr("无法准备谱图副本。")}};
     const auto scope=state.value("scope").toMap();
-    auto result = Ms::renderArrangementImage(_score, scope, snapshot, request);
+    auto result = Ms::renderArrangementImage(source.score, scope, snapshot, request);
     if (!result.contains("error"))
         result["identity"] = state.value("identity");
     return result;

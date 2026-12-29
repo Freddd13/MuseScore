@@ -29,6 +29,7 @@
 #include "scoreview.h"
 #include "seq.h"
 #include <QScopedValueRollback>
+#include "workflow/arrangementaudition.h"
 #include "workflow/playbackpreview.h"
 #include "workflow/workflowcontext.h"
 #include <QCoreApplication>
@@ -1437,7 +1438,7 @@ void Seq::process(unsigned framesPerPeriod, float* buffer)
                   const NPlayEvent& event = (*pPlayPos)->second;
                   const bool admitted = _preRollTarget < 0 || playPosUTick >= _preRollTarget
                         || PlaybackTiming::belongsToStart(event, _preRollTarget);
-                  if (admitted) playEvent(event, framePos);
+                  if (admitted && admitArrangementEvent(event)) playEvent(event, framePos);
                   if (admitted && event.type() == ME_TICK1) {
                         const qreal volume =
                               event.velo()
@@ -1687,6 +1688,7 @@ void Seq::collectEvents(int utick)
             // invalidate the iterator currently owned by the audio thread.
             if (state != Transport::PLAY) {
                   events = *preview;
+                  indexArrangementEvents(events);
                   renderEvents.clear();
                   renderEventsStatus.clear();
                   }
@@ -2829,6 +2831,7 @@ void Seq::heartBeatTimeout()
                   if (guiPos->first >= cs->repeatList().tick2utick(cs->loopOutTick().ticks()))
                         break;
             const NPlayEvent& n = guiPos->second;
+            if (!admitArrangementEvent(n,true)) continue;
             const bool playEventHasVelocity = n.velo();
 
             // Piano Roll Editor:

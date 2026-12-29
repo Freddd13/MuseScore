@@ -333,6 +333,9 @@ void ScoreView::objectPopup(const QPoint& pos, Element* obj)
       popup->addAction(a);
       a->setEnabled(obj->isEditable());
 
+#ifdef SCRIPT_INTERFACE
+      if (personalFeaturesEnabled()) popup->addAction(getAction("kumo-ai-pin"));
+#endif
       createElementPropertyMenu(obj, popup);
       if (personalFeaturesEnabled() && (obj->isTempoText() || (obj->isTextLine() && static_cast<TextLine*>(obj)->ritEnabled())
           || (obj->isTextLineSegment() && static_cast<TextLine*>(obj->propertyDelegate(Pid::RIT_PLAY))->ritEnabled())))
@@ -348,6 +351,9 @@ void ScoreView::objectPopup(const QPoint& pos, Element* obj)
       popupActive = true;
       a = popup->exec(pos);
       popupActive = false;
+#ifdef SCRIPT_INTERFACE
+      if (a && a->data().toString() == "kumo-ai-pin") return;
+#endif
       if (a == 0)
             return;
       const QByteArray& cmd(a->data().toByteArray());
@@ -460,6 +466,9 @@ void ScoreView::measurePopup(QContextMenuEvent* ev, Measure* obj)
 
       popup->addSeparator();
 
+#ifdef SCRIPT_INTERFACE
+      if (personalFeaturesEnabled()) popup->addAction(getAction("kumo-ai-pin"));
+#endif
       a = popup->addAction(tr("Measure Properties…"));
       a->setData("props");
       a->setEnabled(!obj->isMMRest());
@@ -468,6 +477,9 @@ void ScoreView::measurePopup(QContextMenuEvent* ev, Measure* obj)
       popup->addAction("Object Debugger")->setData("list");
 
       a = popup->exec(gpos);
+#ifdef SCRIPT_INTERFACE
+      if (a && a->data().toString() == "kumo-ai-pin") return;
+#endif
       if (a == 0)
             return;
       QString cmd(a->data().toString());

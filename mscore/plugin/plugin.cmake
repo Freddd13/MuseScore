@@ -87,7 +87,7 @@ list(APPEND PLUGIN_API_SRC ${PROJECT_SOURCE_DIR}/mscore/workflow/referencepanel.
 
 list(APPEND PLUGIN_API_SRC ${PROJECT_SOURCE_DIR}/mscore/workflow/builtinpanels.cpp ${PROJECT_SOURCE_DIR}/mscore/workflow/builtinpanels.h)
 
-list(APPEND PLUGIN_API_SRC ${PROJECT_SOURCE_DIR}/mscore/workflow/arrangementreader.cpp ${PROJECT_SOURCE_DIR}/mscore/workflow/arrangementoptions.cpp ${PROJECT_SOURCE_DIR}/mscore/workflow/suggestionpanel.cpp ${PROJECT_SOURCE_DIR}/mscore/workflow/arrangement.h)
+list(APPEND PLUGIN_API_SRC ${PROJECT_SOURCE_DIR}/mscore/workflow/arrangementreader.cpp ${PROJECT_SOURCE_DIR}/mscore/workflow/arrangementoptions.cpp ${PROJECT_SOURCE_DIR}/mscore/workflow/aicollaboration.cpp ${PROJECT_SOURCE_DIR}/mscore/workflow/aicollaboration.h ${PROJECT_SOURCE_DIR}/mscore/workflow/suggestionpanel.cpp ${PROJECT_SOURCE_DIR}/mscore/workflow/arrangement.h)
 
 list(APPEND PLUGIN_API_SRC ${PROJECT_SOURCE_DIR}/mscore/workflow/localsuggestions.cpp ${PROJECT_SOURCE_DIR}/mscore/workflow/localsuggestions.h)
 

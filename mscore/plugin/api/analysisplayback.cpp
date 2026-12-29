@@ -70,7 +70,7 @@ QVariantMap ScoreObserver::analysisPlaybackPrepare(int start,int end,const QStri
       if(!_score)return {{"error","no-score"}};
       const auto revision=analysisPlaybackRevision();
       if(expected.isEmpty() || revision!=expected)return {{"error","stale"},{"revision",revision}};
-      if(unavailable(this))return {{"error","playing-or-rendering"}};
+      if(!_score->property("kumoReadSnapshot").isValid() && unavailable(this))return {{"error","playing-or-rendering"}};
       if(!_playbackRead)_playbackRead=std::make_shared<AnalysisPlaybackRead>();
       auto& read=*_playbackRead;QElapsedTimer timer;timer.start();
       if(read.score!=_score || read.revision!=revision) {
@@ -121,7 +121,7 @@ QVariantMap ScoreObserver::analysisPlaybackPage(int fromTick,int firstTrack,int 
       {
       if(!_score)return {{"error","no-score"}};
       if(expected.isEmpty() || expected!=analysisPlaybackRevision())return {{"error","stale"}};
-      if(unavailable(this))return {{"error","playing-or-rendering"}};
+      if(!_score->property("kumoReadSnapshot").isValid() && unavailable(this))return {{"error","playing-or-rendering"}};
       if(!_playbackRead)return {{"error","not-prepared"}};
       auto& read=*_playbackRead;
       if(read.score!=_score || read.revision!=expected || !read.ready)return {{"error","not-prepared"}};

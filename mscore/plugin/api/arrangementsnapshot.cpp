@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Read-only, GUI-thread paging. All returned data are numbers/text, never native pointers.
+#include "mscore/workflow/arrangementcontext.h"
 #include "scoreobserver.h"
 #include "readonlyanalysisjob.h"
 #include "handmarkers.h"
@@ -74,7 +75,6 @@ QVariantMap ScoreObserver::analysisHarmonyContext(int before,int firstTrack,int 
       const QString contentRevision=analysisRevision();
       if(!_score || contentRevision.isEmpty())return {{"error","no-score"}};
       if(!expected.isEmpty() && expected!=contentRevision)return {{"error","stale"},{"revision",contentRevision}};
-      if(playing())return {{"error","playing"},{"revision",contentRevision}};
       const int scoreEnd=_score->lastMeasure()?_score->lastMeasure()->endTick().ticks():0;
       before=qBound(0,before,scoreEnd);fromTick=qBound(0,fromTick,before);limit=qBound(1,limit,64);
       firstTrack=qBound(0,firstTrack,_score->ntracks());endTrack=qBound(firstTrack,endTrack,_score->ntracks());
@@ -97,8 +97,13 @@ QVariantMap ScoreObserver::analysisRange(int start,int end,int firstTrack,int en
       const QString revision=analysisRevision();
       if(!_score || revision.isEmpty())return {{"error","no-score"}};
       if(!expected.isEmpty() && expected!=revision)return {{"error","stale"},{"revision",revision}};
-      if(playing())return {{"error","playing"},{"revision",revision}};
-      if(seq && !seq->backgroundRenderingIdle())return {{"error","rendering"},{"revision",revision}};
+      if (!_score->property("kumoReadSnapshot").isValid() && (playing() || (seq && !seq->backgroundRenderingIdle()))) {
+            auto material = arrangementMaterial(this, _score, true);
+            if (!material.reader) return {{"error","snapshot-failed"}};
+            auto page = material.reader->analysisRange(start,end,firstTrack,endTrack,fromTick,limit);
+            page["revision"] = revision;
+            return page;
+            }
       QElapsedTimer preparation;preparation.start();
       struct VelocityCache {QPointer<Ms::Score> score;ScoreContentState state;};
       static VelocityCache velocityCache;

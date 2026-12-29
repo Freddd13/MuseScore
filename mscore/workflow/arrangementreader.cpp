@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
+#include "aicollaboration.h"
 #include "arrangement.h"
 #include "engravingtools.h"
 #include "arrangementcontext.h"
@@ -172,6 +173,8 @@ QVariantMap ScoreObserver::arrangementState(const QVariantMap &request) {
             {"coverage", QVariantMap{{"notation", "notesRestsAndListedRelations"},
                                      {"audioFeatures", "notRequested"},
                                      {"performance", "availableOnRequest"}}}};
+    if (request.value("includePin").toBool())
+        result["pin"] = readAiPin(_score, result["reference"].toMap());
     const auto details = arrangementSourceDetails(_score, scope);
     for (auto it=details.cbegin(); it!=details.cend(); ++it) result[it.key()] = it.value();
     result["playbackRevision"] = analysisPlaybackRevision();
@@ -187,11 +190,14 @@ QVariantMap ScoreObserver::arrangementRange(const QVariantMap &request) {
     auto scope = scopeFor(_score, tick(), request);
     if (scope.isEmpty())
         return {{"error", tr("请选择有效的乐谱范围。")}};
-    if (playing())
-        return {{"error", tr("请暂停乐谱播放后读取完整声部。已有任务可以继续查看。")}};
+    const auto source = arrangementMaterial(this, _score);
+    if (!source.reader) return {{"error", tr("无法准备选段副本。")}};
+    if (source.reader != this) {
+        auto page = request;
+        page["scope"] = scope;
+        return source.reader->arrangementRange(page);
+    }
     const auto id = analysisContentRevision();
-    if (seq && !seq->backgroundRenderingIdle())
-        return {{"error", tr("正在准备声音，稍后即可读取演奏数值。")}};
     if (_score->property("kumoArrangementVelocityRevision").toString() != id) {
         _score->updateVelo();
         _score->QObject::setProperty("kumoArrangementVelocityRevision", id);
@@ -390,9 +396,9 @@ QVariantMap ScoreObserver::arrangementRequest(const QString &action, const QVari
             return state;
         if (request.value("snapshotId") != state.value("snapshotId"))
             return {{"error", tr("请重新读取选段，再查看页面排版。")}};
-        if (playing())
-            return {{"error", tr("请暂停播放，再查看页面排版。")}};
-        auto layout = engravingLayout(_score, state.value("scope").toMap());
+        const auto source = arrangementMaterial(this,_score);
+        if (!source.score) return {{"error", tr("无法准备排版副本。")}};
+        auto layout = engravingLayout(source.score, state.value("scope").toMap());
         layout["snapshotId"] = state.value("snapshotId");
         return layout;
     }

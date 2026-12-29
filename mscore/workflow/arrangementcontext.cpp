@@ -1,4 +1,9 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL version 2.
+#include "mscore/plugin/api/score.h"
+#include "mscore/seq.h"
+#include "temporaryscore.h"
+#include "referencefactory.h"
+#include "libmscore/tempo.h"
 #include "arrangementcontext.h"
 #include "mscore/plugin/api/scoreobserver.h"
 #include "libmscore/chord.h"
@@ -105,6 +110,54 @@ void arrangementPitchDetails(QVariantMap &row, const Note *note) {
     row["partName"] = text(part->partName().isEmpty() ? part->instrumentName(note->chord()->tick()) : part->partName());
 }
 
+// A snapshot belongs to one tab and one music/playback revision. All pages,
+// pictures and MIDI are derived from the same detached score. Nothing here
+// changes the playing score's layout, selection, velocity map or transport.
+namespace {
+class ArrangementSnapshot final : public QObject {
+public:
+    QString key;
+    TemporaryScore copy;
+    PluginAPI::ScoreObserver reader;
+    explicit ArrangementSnapshot(Score* owner) : QObject(owner) {}
+};
+}
+ArrangementMaterial arrangementMaterial(PluginAPI::ScoreObserver* observer, Score* score, bool isolated)
+{
+    if (!score || score->property("kumoReadSnapshot").isValid())
+        return {score, observer};
+    auto audio = referenceProject();
+    if (!isolated && !observer->playing() && (!seq || seq->backgroundRenderingIdle())
+        && !(audio && audio->property("playing").toBool()))
+        return {score, observer};
+    const auto revision = observer->analysisContentRevision();
+    const auto key = revision + "/" + observer->analysisPlaybackRevision()
+        + "/" + QString::number(int(score->layoutMode()));
+    ArrangementSnapshot* latest = nullptr;
+    for (auto child : score->children())
+        if ((latest = dynamic_cast<ArrangementSnapshot*>(child))) break;
+    if (!latest) latest = new ArrangementSnapshot(score);
+    if (latest->key != key) {
+        TemporaryScore copy(score->isMaster() ? score->masterScore()->clone()
+                                             : static_cast<MasterScore*>(score->clone()));
+        if (!copy) return {nullptr, nullptr};
+        copy->QObject::setProperty("kumoReadSnapshot", revision);
+        copy->setExpandRepeats(score->masterScore()->expandRepeats());
+        copy->tempomap()->setRelTempo(score->tempomap()->relTempo());
+        if (score->layoutMode() != copy->layoutMode()) {
+            copy->setLayoutMode(score->layoutMode());
+            copy->doLayout();
+        }
+        copy->updateVelo();
+        latest->reader.setScore(nullptr);
+        latest->copy = std::move(copy);
+        PluginAPI::Score wrapped(latest->copy.get());
+        latest->reader.setScore(&wrapped);
+        latest->key = key;
+    }
+    return {latest->copy.get(), &latest->reader};
+}
+
 QVariantMap arrangementPlaybackRead(PluginAPI::ScoreObserver *observer, Score *score,
                                    const QString &action, const QVariantMap &request) {
     const auto snapshot = observer->analysisContentRevision();
@@ -116,12 +169,17 @@ QVariantMap arrangementPlaybackRead(PluginAPI::ScoreObserver *observer, Score *s
     const auto revision = observer->analysisPlaybackRevision();
     if (request.contains("playbackRevision") && request.value("playbackRevision").toString()!=revision)
         return {{"error",QObject::tr("演奏设置已经改变，请重新读取演奏结果。")}};
+    const auto snapshotRead = arrangementMaterial(observer, score, true);
+    if (!snapshotRead.score) return {{"error",QObject::tr("无法准备这份谱的演奏副本。")}};
+    observer = snapshotRead.reader;
+    score = snapshotRead.score;
+    const auto offlineRevision = observer->analysisPlaybackRevision();
     QVariantMap result;
     if (action == "arrangementPlaybackPrepare")
-        result = observer->analysisPlaybackPrepare(scope.value("start").toInt(),scope.value("end").toInt(),revision);
+        result = observer->analysisPlaybackPrepare(scope.value("start").toInt(),scope.value("end").toInt(),offlineRevision);
     else {
         result = observer->analysisPlaybackPage(request.value("fromTick",INT_MIN).toInt(),
-            scope.value("firstTrack").toInt(),scope.value("endTrack").toInt(),request.value("limit",64).toInt(),revision);
+            scope.value("firstTrack").toInt(),scope.value("endTrack").toInt(),request.value("limit",64).toInt(),offlineRevision);
         if (!result.contains("error")) {
             auto events = result.value("events").toList();
             for (auto &value : events) {
