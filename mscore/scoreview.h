@@ -13,6 +13,10 @@
 #ifndef __SCANVAS_H__
 #define __SCANVAS_H__
 
+#ifdef Q_OS_WIN
+#include <QFutureWatcher>
+#endif
+#include <QTimer>
 #include "fotomode.h"
 #include "notepreview.h"
 #include "globals.h"
@@ -176,6 +180,14 @@ class ScoreView : public QWidget, public MuseScoreView {
       QRectF dropRectangle;         ///< current drop rectangle during dragMove
       QLineF dropAnchor;            ///< line to current anchor point during dragMove
       QVector<QLineF> m_dropAnchorLines;
+
+      // A pan has one outstanding viewport position, never a queue of deltas.
+      QTimer _panFrame;
+#ifdef Q_OS_WIN
+      QFutureWatcher<bool> _panPulse;
+#endif
+      QPoint _panPoint;
+      void applyPan(const QPoint&);
 
       QTransform _matrix, imatrix;
       ZoomIndex _zoomIndex;

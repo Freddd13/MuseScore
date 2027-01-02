@@ -31,16 +31,20 @@ namespace Ms {
 // Only inspect the strip near this system. Keep the saved drag offset relative
 // to the original staff anchor, so existing hand-placed buttons stay put.
 QPoint clearBadgePosition(ScoreView* view, System* system, int x, QSize size,
-                                 const QVector<QRect>& occupied)
+                          const QVector<QRect>& occupied, bool followPaper)
 {
       const auto page = system->page();
       const int first = system->firstVisibleStaff();
       const int top = qRound(view->toPhysical(QPointF(0, page->pos().y() +
                                                     (first >= 0 ? system->staffYpage(first) : system->pagePos().y()))).y());
-      const int base = qBound(0, top - size.height() - 8, qMax(0, view->height() - size.height()));
+      // A badge anchored in the paper margin must leave the viewport
+      // with its anchor. Clamping it to the top would cover the next row.
+      const int above = top - size.height() - 8;
+      const int base = followPaper ? above : qBound(0, above, qMax(0, view->height() - size.height()));
       const int maxX = qMax(0, view->width() - size.width());
       const int step = qMax(1, size.width() / 2);
-      const int limit = qMax(0, base - 4 * (size.height()+6));
+      const int searchTop = base - 4 * (size.height()+6);
+      const int limit = followPaper ? searchTop : qMax(0, searchTop);
       const auto strip = QRectF(x - step*2 - 6, limit-5, size.width()+step*4+12, base+size.height()-limit+10);
       auto obstacles = occupied;
       for (auto el : page->items(view->toLogical(strip).translated(-page->pos()))) {
@@ -75,6 +79,7 @@ class Controls : public QObject {
       QPointer<ScoreView> _view;
       QHash<QString, QPointer<QToolButton>> _buttons;
       bool _queued = false;
+      bool _placedForFrame = false;
       QPointer<Score> _owner;
       QPointer<QToolButton> _dragButton;
       QPointer<Score> _dragScore;
@@ -258,7 +263,7 @@ class Controls : public QObject {
                         x=qBound(0,x+qRound(shift.x()),qMax(0,_view->width()-button->width()));
                         y=qBound(0,y+qRound(shift.y()),qMax(0,_view->height()-button->height()));
                         const auto origin = StudioTheme::active() && offset.isEmpty()
-                              ? clearBadgePosition(_view,system,x,button->size(),occupied) : QPoint(x,y);
+                              ? clearBadgePosition(_view,system,x,button->size(),occupied,true) : QPoint(x,y);
                         const QRect box(origin, button->size());
                         occupied.append(box);
                         if (button != _dragButton && button->geometry() != box)
@@ -289,13 +294,24 @@ class Controls : public QObject {
 
     public:
       explicit Controls(ScoreView *view) : QObject(view), _view(view) {
+            // Move attached widgets before the parent paints the new view.
+            connect(view, &ScoreView::viewRectChanged, this, [this] {
+                  if (_view && _view->isVisible() && _owner == _view->score()) {
+                        refresh();
+                        _placedForFrame = true;
+                        }
+                  });
             setObjectName("regionalScoreControls");
       }
       void schedule() {
+            if (_placedForFrame) {
+                  _placedForFrame = false;
+                  return;
+                  }
             if (_queued)
                   return;
             _queued = true;
-            QTimer::singleShot(0, this, [this] { refresh(); });
+            QTimer::singleShot(0, this, [this] { if (_queued) refresh(); });
       }
 };
 } // namespace

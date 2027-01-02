@@ -5,7 +5,8 @@
 namespace Ms {
 class ScoreView;
 class System;
-QPoint clearBadgePosition(ScoreView*, System*, int x, QSize size, const QVector<QRect>& occupied);
+QPoint clearBadgePosition(ScoreView*, System*, int x, QSize size, const QVector<QRect>& occupied,
+                          bool followPaper = false);
 bool regionalControlsVisible();
 void setRegionalControlsVisible(bool);
 void updateRegionalControls(ScoreView *);

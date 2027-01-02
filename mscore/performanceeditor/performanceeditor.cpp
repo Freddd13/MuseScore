@@ -513,11 +513,8 @@ void PerformanceEditor::setView(ScoreView* view)
                   });
             }
       _overlayDamage = QRegion(); _overBand = false;
-      if (_view) {
-            _view->installEventFilter(this); _overlayMatrix = _view->matrix();
-            _transportConnections.append(connect(_view, &ScoreView::viewRectChanged, this, &PerformanceEditor::overlayViewChanged));
-            _transportConnections.append(connect(_view, &ScoreView::scaleChanged, this, [this](double) { overlayViewChanged(); }));
-            }
+      if (_view)
+            _view->installEventFilter(this);
       _fitOnRefresh = !_viewMemory.contains(_score);
       _scroll->setRange(0, _score && _score->lastMeasure() ? _score->lastMeasure()->endTick().ticks() : 0);
       _playTick = -1; _following = true; _followButton->setChecked(true); _followButton->setText(tr("跟随播放"));

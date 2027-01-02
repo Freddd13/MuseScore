@@ -1,4 +1,5 @@
 // GPL-2.0-or-later. Playback, focus and restored piano failures from real use.
+#include <QBackingStore>
 #include <QScrollBar>
 #include <QScrollArea>
 #include "mscore/palette.h"
@@ -76,6 +77,7 @@ void TestPluginHost::panelsPlaybackRecovery176()
     auto palette=main->getPaletteWidget();QVERIFY(palette);
     main->resizeDocks({palette},{260},Qt::Horizontal);
     auto paletteView=const_cast<QQuickView*>(palette->view());QVERIFY(paletteView);
+    #include "pan_191_tests.inc"
     #include "grace_191_tests.inc"
 #include "voices_190_tests.inc"
     #include "ornaments_189_tests.inc"

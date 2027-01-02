@@ -120,7 +120,6 @@ class PerformanceEditor : public QWidget, public MuseScoreView {
       QScrollBar* _valueScroll = nullptr;
       QToolButton *_playButton = nullptr, *_auditionButton = nullptr;
       QRegion _overlayDamage;
-      QTransform _overlayMatrix;
       QPointF _overlayPointer;
       bool _trackingOwned = false, _trackingBefore = false;
       bool _overBand = false, _rangePanning = false, _noteGesture = false;
@@ -322,7 +321,6 @@ class PerformanceEditor : public QWidget, public MuseScoreView {
       void zoomVertical(bool notes, double factor);
       void syncValueScroll();
       void applyAppearance();
-      void overlayViewChanged();
       void invalidateOverlay();
       void syncOverlayTracking();
       bool overlayEvent(QEvent*);

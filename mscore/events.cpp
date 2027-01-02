@@ -44,6 +44,11 @@ namespace Ms {
 bool ScoreView::event(QEvent* event)
       {
       switch (event->type()) {
+            case QEvent::Hide:
+            case QEvent::WindowDeactivate:
+            case QEvent::UngrabMouse:
+                  _panFrame.stop();
+                  break;
             case QEvent::KeyPress: {
                   QKeyEvent* ke = static_cast<QKeyEvent*>(event);
                   const int key = ke->key();
@@ -222,14 +227,8 @@ void ScoreView::wheelEvent(QWheelEvent* event)
             return;
 
       constraintCanvas(&dx, &dy);
-
-      _matrix.setMatrix(_matrix.m11(), _matrix.m12(), _matrix.m13(), _matrix.m21(),
-         _matrix.m22(), _matrix.m23(), _matrix.dx()+dx, _matrix.dy()+dy, _matrix.m33());
-      imatrix = _matrix.inverted();
-
-      scroll(dx, dy, QRect(0, 0, width(), height()));
-      emit viewRectChanged();
-      emit offsetChanged(_matrix.dx(), _matrix.dy());
+      if (dx || dy)
+            setOffset(xoffset() + dx, yoffset() + dy);
       }
 
 //---------------------------------------------------------
@@ -255,13 +254,7 @@ void ScoreView::resizeEvent(QResizeEvent* /*ev*/)
             return;
 
       // ...and adjust its position accordingly.
-      _matrix.setMatrix(_matrix.m11(), _matrix.m12(), _matrix.m13(), _matrix.m21(),
-         _matrix.m22(), _matrix.m23(), _matrix.dx()+dx, _matrix.dy()+dy, _matrix.m33());
-      imatrix = _matrix.inverted();
-
-      scroll(dx, dy, QRect(0, 0, width(), height()));
-      emit viewRectChanged();
-      emit offsetChanged(_matrix.dx(), _matrix.dy());
+      setOffset(xoffset() + dx, yoffset() + dy);
       }
 
 //---------------------------------------------------------
@@ -339,6 +332,10 @@ bool ScoreView::startTextEditingOnMouseRelease(QMouseEvent* mouseEvent)
 
 void ScoreView::mouseReleaseEvent(QMouseEvent* mouseEvent)
       {
+      if (_panFrame.isActive()) {
+            _panFrame.stop();
+            applyPan(mouseEvent->pos());
+            }
       editData.buttons = Qt::NoButton;
       if (seq)
             seq->stopNoteTimer();
@@ -730,7 +727,8 @@ void ScoreView::mouseMoveEvent(QMouseEvent* me)
                         }
                   changeState(ViewState::DRAG);
                   modifySelection = false;
-                  break;
+                  dragScoreView(me);
+                  return;
 
             case ViewState::NOTE_ENTRY: {
                   QPointF p = toLogical(me->pos());
@@ -744,7 +742,7 @@ void ScoreView::mouseMoveEvent(QMouseEvent* me)
             case ViewState::DRAG:
             case ViewState::FOTO_DRAG:
                   dragScoreView(me);
-                  break;
+                  return;
 
             case ViewState::DRAG_OBJECT:
             case ViewState::FOTO_DRAG_OBJECT:
@@ -771,7 +769,7 @@ void ScoreView::mouseMoveEvent(QMouseEvent* me)
             case ViewState::PLAY:
                   if (drag)
                         dragScoreView(me);
-                  break;
+                  return;
 
             case ViewState::FOTO_LASSO:
                   doDragFoto(me);
@@ -1181,6 +1179,7 @@ void ScoreView::changeState(ViewState s)
             return;
       if (s == state)
             return;
+      _panFrame.stop();
 
       qDebug("changeState %s  -> %s", stateName(state), stateName(s));
 

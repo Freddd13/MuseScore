@@ -1,5 +1,7 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #include "referencecontrols.h"
+#include "regionalcontrols.h"
+#include "studiotheme.h"
 #include "featuregate.h"
 #include "workflowcontext.h"
 #include "toolicons.h"
@@ -200,7 +202,7 @@ class ReferenceScoreControls final : public QObject
                                   Q_ARG(QString, row.value("trackId").toString()),
                                   Q_ARG(QString, row.value("id").toString()));
     }
-    QVector<QRectF> range(const QVariantMap& row) const
+    QVector<QRectF> range(const QVariantMap& row, System*& firstVisible) const
     {
         QVector<QRectF> result;
         if (!_view || !_view->score())
@@ -242,6 +244,8 @@ class ReferenceScoreControls final : public QObject
                                                QPointF(right, bottom + score->spatium() * .8)));
             if (!_view->rect().intersects(box.toAlignedRect()))
                 continue;
+            if (result.isEmpty())
+                firstVisible = system;
             result.append(box);
         }
         return result;
@@ -376,8 +380,15 @@ class ReferenceScoreControls final : public QObject
             _view->installEventFilter(this);
             _layer = new RangeLayer(_view);
             _layer->hide();
-            connect(_view, &ScoreView::viewRectChanged, this, &ReferenceScoreControls::schedule);
-            connect(_view, &ScoreView::scaleChanged, this, [this](double) { schedule(); });
+            connect(_view, &ScoreView::viewRectChanged, this, [this] {
+                // Pan and zoom already deliver the final transform. Only
+                // project changes need the deferred refresh below.
+                if (_view && _view->isVisible() && _owner == _view->score()
+                    && (!_buttons.isEmpty() || !_groups.isEmpty())) {
+                    _timer.stop();
+                    refresh();
+                }
+            });
         }
     }
     void menu(QToolButton* button, const QString& group)
@@ -469,11 +480,18 @@ class ReferenceScoreControls final : public QObject
                         .append(row);
                 }
             }
-            QVector<QRect> occupied;
+            QVector<QRect> occupied, badges;
+            const bool studio = StudioTheme::active();
+            if (studio) {
+                for (auto badge : _view->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
+                    if (badge->isVisible() && badge->property("regionalGroup").isValid())
+                        badges.append(badge->geometry());
+            }
             const auto markers = _view->notePreviewMarkerBoxes();
             for (auto it = _groups.cbegin(); it != _groups.cend(); ++it) {
                 const auto row = current(it.key());
-                const auto spans = range(row);
+                System* firstVisible = nullptr;
+                const auto spans = range(row, firstVisible);
                 if (spans.isEmpty())
                     continue;
                 _ranges[it.key()] = spans;
@@ -482,6 +500,7 @@ class ReferenceScoreControls final : public QObject
                 if (!button) {
                     button = new QToolButton(_view);
                     button->setObjectName("referenceScoreClip/" + it.key());
+                    button->setProperty("regionalBadge", true);
                     button->setProperty("referenceGroup", it.key());
                     button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
                     button->setPopupMode(QToolButton::MenuButtonPopup);
@@ -529,12 +548,19 @@ class ReferenceScoreControls final : public QObject
                                                       score->spatium()) -
                                     _view->toPhysical(QPointF());
                 if (button != _drag) {
-                    const auto point = automatic + offset.toPoint();
-                    button->move(qBound(0, point.x(), qMax(0, _view->width() - button->width())),
-                                 qBound(0, point.y(), qMax(0, _view->height() - button->height())));
+                    // Manual offsets continue to use the original staff anchor.
+                    // Only automatically placed badges move around score ink.
+                    if (studio && firstVisible && !saved.contains("x") && !saved.contains("y"))
+                        button->move(clearBadgePosition(_view, firstVisible, automatic.x(),
+                                                        button->size(), badges, true));
+                    else {
+                        const auto point = automatic + offset.toPoint();
+                        button->move(qBound(0, point.x(), qMax(0, _view->width() - button->width())),
+                                     qBound(0, point.y(), qMax(0, _view->height() - button->height())));
+                    }
                 }
+                badges.append(button->geometry());
                 button->show();
-                button->raise();
                 shown.insert(it.key());
             }
         }

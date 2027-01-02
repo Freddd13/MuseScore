@@ -944,3 +944,7 @@ Studio 默认	mscore/workflow/workspaceviews.cpp	bool preferStudio()	101	全局�
 变速尾部	mscore/referenceaudio/audioreader.cpp	bool streamSequence(	301	变速末尾镜像预读与精确截取	mtest/mscore/spectrum/tst_spectrum.cpp
 整轨后台频谱	mscore/referenceaudio/spectrumsession.cpp	void ReferenceSpectrumSession::prepareTrack	248	分离整轨准备和当前显示请求	mtest/mscore/spectrum/tst_spectrum.cpp
 频谱跳转首帧	mscore/performanceeditor/spectrumpane.cpp	auto drawSpectrum =	2089	从整轨预览按当前时间映射即时取图	mtest/mscore/pluginhost/rework_187_tests.inc
+整帧平移	mscore/scoreview.cpp	void ScoreView::dragScoreView	3600	按合成节奏读取拖动位置并重绘可见区	mtest/mscore/pluginhost/pan_191_tests.inc
+结束平移	mscore/events.cpp	void ScoreView::mouseReleaseEvent	333	松手提交末次位置，切换状态取消未交付帧	mtest/mscore/pluginhost/pan_191_tests.inc
+原曲谱段浮标	mscore/workflow/referencecontrols.cpp	connect(_view, &ScoreView::viewRectChanged	383	随视图定位原曲播放按钮与范围	mtest/mscore/pluginhost/pan_191_tests.inc
+试写浮标	mscore/workflow/regionalcontrols.cpp	connect(view, &ScoreView::viewRectChanged	298	在可见视口重画前同步试写标记	mtest/mscore/pluginhost/pan_191_tests.inc

@@ -100,6 +100,15 @@
 #include "avsomr/avsomrdrawer.h"
 #endif
 
+#include <QWindow>
+#include <QtMath>
+#include <QScreen>
+#ifdef Q_OS_WIN
+#include <QtConcurrent/QtConcurrentRun>
+#include <qt_windows.h>
+#include <dwmapi.h>
+#endif
+
 namespace Ms {
 
 extern QErrorMessage* errorMessage;
@@ -111,6 +120,23 @@ extern QErrorMessage* errorMessage;
 ScoreView::ScoreView(QWidget* parent)
    : QWidget(parent), editData(this)
       {
+      _panFrame.setSingleShot(true);
+      _panFrame.setTimerType(Qt::PreciseTimer);
+      auto presentPan = [this] {
+            if (_score && isVisible() && editData.buttons != Qt::NoButton)
+                  applyPan(_panPoint);
+            };
+      connect(&_panFrame, &QTimer::timeout, this, presentPan);
+#ifdef Q_OS_WIN
+      // The worker only waits for a desktop pulse. It never owns a view or
+      // a mouse position, so a late pulse cannot replay an old gesture.
+      connect(&_panPulse, &QFutureWatcher<bool>::finished, this, [this, presentPan] {
+            if (_panFrame.isActive() && _panPulse.isFinished() && !_panPulse.isCanceled() && _panPulse.result()) {
+                  _panFrame.stop();
+                  presentPan();
+                  }
+            });
+#endif
       setObjectName("scoreview");
       setStatusTip("scoreview");
       setAcceptDrops(true);
@@ -213,6 +239,7 @@ ScoreView::ScoreView(QWidget* parent)
 
 void ScoreView::setScore(Score* s)
       {
+      _panFrame.stop();
       _notePreviewLayers.clear();
       if (_score) {
             if (_score->isMaster()) {
@@ -1869,6 +1896,7 @@ void ScoreView::setPhysicalZoomLevel(const qreal physicalLevel)
 
 void ScoreView::setLogicalZoom(ZoomIndex index, qreal logicalLevel, const QPointF& pos/* = QPointF()*/)
       {
+      _panFrame.stop();
       _zoomIndex = index;
 
       const qreal newLogicalLevel = qBound(ZOOM_LEVEL_MIN, logicalLevel, ZOOM_LEVEL_MAX);
@@ -1895,7 +1923,6 @@ void ScoreView::setLogicalZoom(ZoomIndex index, qreal logicalLevel, const QPoint
             _matrix.setMatrix(_matrix.m11(), _matrix.m12(), _matrix.m13(), _matrix.m21(),
                _matrix.m22(), _matrix.m23(), _matrix.dx()+dx, _matrix.dy()+dy, _matrix.m33());
             imatrix = _matrix.inverted();
-            scroll(dx, dy, QRect(0, 0, width(), height()));
             emit offsetChanged(_matrix.dx(), _matrix.dy());
             }
 
@@ -3572,29 +3599,33 @@ void ScoreView::endNoteEntry()
 
 void ScoreView::dragScoreView(QMouseEvent* ev)
       {
-      QPoint d = ev->pos() - _matrix.map(editData.startMove).toPoint();
-      int dx   = d.x();
-      int dy   = d.y();
-
-      if (dx == 0 && dy == 0)
+      _panPoint = ev->pos();
+      if (_panFrame.isActive())
             return;
 
+      // A raster QWidget has no swap interval. Keep one pending point and
+      // present it at the next refresh. The local timer also covers remote
+      // desktops, a busy thread pool, or a slow secondary display.
+      const auto handle = window()->windowHandle();
+      const auto screen = handle ? handle->screen() : nullptr;
+      const qreal hz = screen ? screen->refreshRate() : 0.;
+      _panFrame.start(qMax(1, qCeil(1000. / (hz > 20 ? hz : 60.))));
+#ifdef Q_OS_WIN
+      if (!_panPulse.isRunning())
+            _panPulse.setFuture(QtConcurrent::run([] { return SUCCEEDED(DwmFlush()); }));
+#endif
+      }
+
+void ScoreView::applyPan(const QPoint& point)
+      {
+      const QPoint delta = point - _matrix.map(editData.startMove).toPoint();
+      int dx = delta.x();
+      int dy = delta.y();
       constraintCanvas(&dx, &dy);
-
+      if (dx == 0 && dy == 0)
+            return;
       TourHandler::startTour("navigate-tour");
-
-      _matrix.setMatrix(_matrix.m11(), _matrix.m12(), _matrix.m13(), _matrix.m21(),
-         _matrix.m22(), _matrix.m23(), _matrix.dx()+dx, _matrix.dy()+dy, _matrix.m33());
-      imatrix = _matrix.inverted();
-      scroll(dx, dy, QRect(0, 0, width(), height()));
-      // scroll schedules an update which is probably too small
-      // hack around:
-      if (dx > 0)
-            update(-10, 0, dx + 50, height());
-      else if (dx < 0)
-            update(width() - 50 + dx, 0, width() + 10, height());
-      emit offsetChanged(_matrix.dx(), _matrix.dy());
-      emit viewRectChanged();
+      setOffset(xoffset() + dx, yoffset() + dy);
       }
 
 //---------------------------------------------------------
@@ -3703,11 +3734,15 @@ qreal ScoreView::physicalZoomLevel() const
 
 void ScoreView::setOffset(qreal x, qreal y)
       {
+      _panFrame.stop();
       _matrix.setMatrix(_matrix.m11(), _matrix.m12(), _matrix.m13(), _matrix.m21(),
          _matrix.m22(), _matrix.m23(), x, y, _matrix.m33());
       imatrix = _matrix.inverted();
       emit viewRectChanged();
       emit offsetChanged(x, y);
+      // The score, cursor and viewport-fixed overlays share this surface.
+      // Never scroll old strips from a different transform into the new frame.
+      update();
       }
 
 //---------------------------------------------------------

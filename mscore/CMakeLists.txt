@@ -414,6 +414,7 @@ if (MINGW)
       portaudiodll
       portmidi
       winmm
+      dwmapi
       z
       )
 
@@ -522,6 +523,7 @@ else (MINGW)
          portaudiodll
          portmidi
          winmm
+         dwmapi
          zlibstat
          )
 

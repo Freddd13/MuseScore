@@ -32,25 +32,6 @@ void PerformanceEditor::syncOverlayTracking()
       }
 void PerformanceEditor::invalidateOverlay()
       { if (_view && !_overlayDamage.isEmpty()) _view->update(_overlayDamage); }
-void PerformanceEditor::overlayViewChanged()
-      {
-      if (!_view) return;
-      const auto matrix = _view->matrix();
-      if (!_overlayDamage.isEmpty()) {
-            // ScoreView scrolls its backing store. Invalidate both the fixed strip and
-            // the pixels that QWidget::scroll copied, including accumulated wheel events.
-            if (matrix.m11() != _overlayMatrix.m11() || matrix.m22() != _overlayMatrix.m22()) _view->update();
-            else {
-                  _overlayDamage |= _overlayDamage.translated(qRound(matrix.dx() - _overlayMatrix.dx()), qRound(matrix.dy() - _overlayMatrix.dy()));
-                  _overlayDamage &= _view->rect(); _view->update(_overlayDamage);
-                  }
-            }
-      if (_band->isChecked() && !_dirty && !_geometryDirty) {
-            const auto lane = scoreBandLane();
-            if (!lane.isEmpty()) { const auto frame = lane.adjusted(-50, -26, 4, 5).toAlignedRect(); _overlayDamage |= frame; _view->update(frame); }
-            }
-      _overlayMatrix = matrix;
-      }
 void PerformanceEditor::endBandResize(bool cancel)
       {
       if (!_bandResizing && !_bandResizeHover) return;
@@ -388,6 +369,6 @@ void PerformanceEditor::paintOverlay(QPainter& painter)
       paintWheelBadge(painter, _view);
       paintBoxSelection(painter, _view);
       if (_wheelIndex >= 0 && _wheelSurface == _view) damage |= wheelBadge(_view).adjusted(-2, -2, 2, 2).toAlignedRect();
-      _overlayDamage = damage; _overlayMatrix = _view->matrix(); painter.restore();
+      _overlayDamage = damage; painter.restore();
       }
 }
