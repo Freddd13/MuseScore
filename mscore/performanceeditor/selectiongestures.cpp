@@ -22,10 +22,17 @@ QVector<int> PerformanceEditor::boxSelectionNotes(const QRectF& box, bool parame
     if (!parameter) {
         buildGeometry();
 #ifdef SCRIPT_INTERFACE
-        if (_timingEditor && _timingEditor->active()) return _timingEditor->notesIn(box);
+        if (_timingEditor && _timingEditor->active()) {
+            result=_timingEditor->notesIn(box);
+            _timingEditor->addBoxHits(result,box,false);
+            return result;
+        }
 #endif
         for (const auto& item : _noteGeometry)
             if (_notes[item.index].enabled && item.rect.intersects(box)) result.append(item.index);
+#ifdef SCRIPT_INTERFACE
+        if (_timingEditor) _timingEditor->addBoxHits(result,box,false);
+#endif
         return result;
     }
     const int from=tickForX(box.left()-8,onScore),until=tickForX(box.right()+8,onScore);
@@ -46,6 +53,9 @@ QVector<int> PerformanceEditor::boxSelectionNotes(const QRectF& box, bool parame
             inside=inside||bar(xForTick(comparisonDisplayTick(index),false)+4,yForValue(comparisonValue(index),lane)).intersects(box);
         if(inside)result.append(index);
     }
+#ifdef SCRIPT_INTERFACE
+    if (!onScore && _timingEditor) _timingEditor->addBoxHits(result,box,true);
+#endif
     return result;
 }
 bool PerformanceEditor::boxSelectionEvent(QObject* object,QEvent* event)
@@ -73,6 +83,9 @@ bool PerformanceEditor::boxSelectionEvent(QObject* object,QEvent* event)
             if(!_scoreLane.adjusted(0,-2,0,5).contains(mouse->pos()))return false;
         } else if(mouse->x()<PerformanceViewport::gutter||!static_cast<QWidget*>(object)->rect().contains(mouse->pos()))return false;
         finishWheel();cancelGesture();pauseFollow();
+#ifdef SCRIPT_INTERFACE
+        if (!onScore && _timingEditor) _timingEditor->boxStarted();
+#endif
         _marquee=true;_marqueeButton=Qt::RightButton;_marqueeSurface=static_cast<QWidget*>(object);
         _boxContextSurface=_marqueeSurface;
         _marqueeStart=_marqueeEnd=mouse->pos();_selectionModifiers=mouse->modifiers();

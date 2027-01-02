@@ -15,6 +15,7 @@
  render score into event list
 */
 
+#include "accidental.h"
 #include <set>
 #include <limits>
 
@@ -282,7 +283,9 @@ static void playNote(EventMap* events,
             if (chord->isGrace()) chord = toChord(chord->parent());
             ev.setNominalTick(onTime - chord->actualTicks().ticks() * noteEventOwner->playEvents()[noteEventIndex].ontime() / 1000);
             }
-      PerformanceTiming::apply(noteEventOwner,noteEventIndex,onTime,offTime);
+      const int overrideVelocity = PerformanceTiming::apply(noteEventOwner, noteEventIndex, onTime, offTime);
+      if (overrideVelocity)
+            ev.setVelo(overrideVelocity);
       if (offTime < onTime)
             offTime = onTime;
       events->insert(std::pair<int, NPlayEvent>(onTime, ev));
@@ -2137,9 +2140,9 @@ Trill* findFirstTrill(Chord *chord)
       for (auto i : spanners) {
             if (i.value->type() != ElementType::TRILL)
                   continue;
-            if (i.value->track() != chord->track())
+            Trill *trill = toTrill(i.value);
+            if (trill->playbackTrack() != chord->track())
                   continue;
-            Trill *trill = toTrill (i.value);
             if (trill->playArticulation() == false)
                   continue;
             return trill;
@@ -2168,6 +2171,68 @@ bool graceNotesMerged(Chord* chord)
 //   renderChordArticulation
 //---------------------------------------------------------
 
+int Trill::auxiliaryPitch(Note* note) const
+      {
+      const auto& p = performance();
+      auto chord = note->chord();
+      int delta = articulationExcursion(note, note, 1);
+      switch (p.target) {
+            case 1: delta = 1; break;
+            case 2: delta = 2; break;
+            case 3: delta = articulationExcursion(note, note, -1); break;
+            case 4: delta = p.interval; break;
+            case 5: delta = p.auxiliary - note->ppitch(); break;
+            default:
+                  if (accidental()) {
+                        const auto staff = chord->score()->staff(chord->vStaffIdx());
+                        const int natural = line2pitch(note->line() - 1, staff->clef(chord->tick()), Key::C);
+                        delta = natural + int(Accidental::subtype2value(accidental()->accidentalType())) - note->epitch();
+                        }
+            }
+      delta = qBound(-note->ppitch(), delta, 127 - note->ppitch());
+      return note->ppitch()+delta;
+      }
+
+static bool renderTrillVoice(NoteEventList* events, Note* note, const Trill* trill)
+      {
+      const auto& p = trill->performance();
+      auto chord = note->chord();
+      if (p.source == 2 ? note->pitch() != p.pitch
+                        : note != (p.source == 1 ? chord->downNote() : chord->upNote()))
+            return false;
+      const bool rendered = renderNoteArticulation(events, note, false, trill->trillType(), trill->ornamentStyle());
+      if (!p.rate && !p.slope && !p.target && !p.auxiliaryFirst && !trill->accidental())
+            return rendered;
+
+      const int delta = trill->auxiliaryPitch(note)-note->ppitch();
+      const int duration = chord->actualTicks().ticks();
+      const int tied = totalTiedNoteTicks(note);
+      if (duration <= 0 || tied < 2) return rendered;
+      // Retain the native lead-in and release notes outside the alternating body.
+      const int prefix = rendered ? qMin(events->size(), int(chord->graceNotesBefore().size())) : 0;
+      const int suffix = rendered ? qMin(events->size()-prefix, int(chord->graceNotesAfter().size())) : 0;
+      const int start = prefix ? events->at(prefix-1).ontime()+events->at(prefix-1).len() : 0;
+      const int end = suffix ? events->at(events->size()-suffix).ontime() : int(qint64(tied)*1000/duration);
+      const int length = end - start;
+      if (length < 2) return rendered;
+      const double seconds = (length / 1000.) * duration / (DIVISION * qMax(.01, double(chord->score()->tempo(chord->tick()))));
+      const int nativeCount = events->size() - prefix - suffix;
+      const int count = qBound(2, p.rate ? qRound(seconds * p.rate) : qMax(2, nativeCount),
+                               qMax(2, qMin(4096, qMin(length/2, tied/2))));
+      NoteEventList result;
+      for (int i=0; i<prefix; ++i) result.append(events->at(i));
+      int previous = start;
+      for (int i=0; i<count; ++i) {
+            const double x = (i+1.)/count;
+            const int next = start + qRound(length*(x + .42*p.slope*x*(1.-x)));
+            result.append(NoteEvent((bool(i%2) != p.auxiliaryFirst) ? delta : 0, previous, next - previous));
+            previous = next;
+            }
+      for (int i=events->size()-suffix; i<events->size(); ++i) result.append(events->at(i));
+      *events = result;
+      return true;
+      }
+
 void renderChordArticulation(Chord* chord, QList<NoteEventList> & ell, int & gateTime)
       {
       Segment* seg = chord->segment();
@@ -2182,7 +2247,7 @@ void renderChordArticulation(Chord* chord, QList<NoteEventList> & ell, int & gat
             if (noteHasGlissando(note))
                   renderGlissando(events, note);
             else if (chord->staff()->isPitchedStaff(chord->tick())  && (trill = findFirstTrill(chord)) != nullptr) {
-                  if (renderNoteArticulation(events, note, false, trill->trillType(), trill->ornamentStyle()))
+                  if (renderTrillVoice(events, note, trill))
                         applyGeneratedEnvelope(*events,note,trill->playbackEnvelope(),trill->tick().ticks(),trill->tick2().ticks(),false);
                   }
             else {

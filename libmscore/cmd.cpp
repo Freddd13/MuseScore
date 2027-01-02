@@ -369,8 +369,10 @@ void Score::cmdAddSpanner(Spanner* spanner, const QPointF& pos, bool firstStaffO
             return;
             }
 
-      // all spanners live in voice 0 (except slurs/ties)
+      // The drop target identifies the voice for trills.
       int track = staffIdx == -1 ? -1 : staffIdx * VOICES;
+      if (spanner->isTrill() && spanner->track() >= 0 && spanner->staffIdx() == staffIdx)
+            track = spanner->track();
 
       spanner->setTrack(track);
       spanner->setTrack2(track);
@@ -404,6 +406,8 @@ void Score::cmdAddSpanner(Spanner* spanner, const QPointF& pos, bool firstStaffO
 void Score::cmdAddSpanner(Spanner* spanner, int staffIdx, Segment* startSegment, Segment* endSegment)
       {
       int track = staffIdx * VOICES;
+      if (spanner->isTrill() && spanner->track() >= 0 && spanner->staffIdx() == staffIdx)
+            track = spanner->track();
       spanner->setTrack(track);
       spanner->setTrack2(track);
       for (auto ss : spanner->spannerSegments())

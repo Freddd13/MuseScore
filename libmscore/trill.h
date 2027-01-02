@@ -71,7 +71,26 @@ class Trill final : public SLine {
             TRILL_LINE, UPPRALL_LINE, DOWNPRALL_LINE, PRALLPRALL_LINE,
             };
 
+      struct Performance {
+            int voice = -1;       // inherit the bound voice
+            int source = 0;       // highest, lowest, or a written MIDI pitch
+            int pitch = 60;
+            int target = 0;       // diatonic up, +1, +2, down, chromatic offset or absolute MIDI
+            int interval = 2;
+            int auxiliary = 62;
+            bool auxiliaryFirst = false;
+            int rate = 0;         // 0 uses native ornament rhythm; otherwise attacks/second
+            int slope = 0;        // -1 slow down, 0 steady, +1 accelerate
+            QString text() const;
+            };
+      const Performance& performance() const { return _performance; }
+      int auxiliaryPitch(Note*) const;
+      int playbackTrack() const { return _performance.voice < 0 ? track() : staffIdx() * VOICES + _performance.voice; }
+      void changePerformance(const Performance&);
+      void swapPerformance(Performance&);
+
    private:
+      Performance _performance;
       Type _trillType;
       Accidental* _accidental;
       MScore::OrnamentStyle _ornamentStyle; // for use in ornaments such as trill
@@ -86,7 +105,7 @@ class Trill final : public SLine {
       Trill(Score* s);
       ~Trill();
 
-      Trill* clone() const override     { return new Trill(*this); }
+      Trill* clone() const override;
       ElementType type() const override { return ElementType::TRILL; }
 
       void layout() override;

@@ -68,7 +68,7 @@ set(PERFORMANCEEDITOR_SRC
 
 if(SCRIPT_INTERFACE)
  list(APPEND PERFORMANCEEDITOR_SRC ${CMAKE_CURRENT_LIST_DIR}/../workflow/engravingcandidate.cpp ${CMAKE_CURRENT_LIST_DIR}/../workflow/engravingcandidate.h)
- list(APPEND PERFORMANCEEDITOR_SRC ${CMAKE_CURRENT_LIST_DIR}/timingeditor.cpp ${CMAKE_CURRENT_LIST_DIR}/timingeditor.h)
+ list(APPEND PERFORMANCEEDITOR_SRC ${CMAKE_CURRENT_LIST_DIR}/timingeditor.cpp ${CMAKE_CURRENT_LIST_DIR}/ornamentevents.cpp ${CMAKE_CURRENT_LIST_DIR}/timingeditor.h)
  list(APPEND PERFORMANCEEDITOR_SRC ${CMAKE_CURRENT_LIST_DIR}/miditrackpane.cpp ${CMAKE_CURRENT_LIST_DIR}/miditrackpane.h ${CMAKE_CURRENT_LIST_DIR}/miditrackinteraction.cpp ${CMAKE_CURRENT_LIST_DIR}/miditrackplayback.cpp ${CMAKE_CURRENT_LIST_DIR}/miditrackalignment.cpp)
  list(APPEND PERFORMANCEEDITOR_SRC ${CMAKE_CURRENT_LIST_DIR}/rollwriting.cpp ${CMAKE_CURRENT_LIST_DIR}/rollwritingmodel.cpp ${CMAKE_CURRENT_LIST_DIR}/rollwritinginteraction.cpp ${CMAKE_CURRENT_LIST_DIR}/rollwriting.h)
  list(APPEND PERFORMANCEEDITOR_SRC ${CMAKE_CURRENT_LIST_DIR}/spectrumchords.cpp ${CMAKE_CURRENT_LIST_DIR}/spectrumchords.h)

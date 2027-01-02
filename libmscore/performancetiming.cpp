@@ -57,7 +57,7 @@ class Change final : public UndoCommand
 bool Adjustment::operator==(const Adjustment& o) const
 {
     return index == o.index && count == o.count && pitch == o.pitch && onset == o.onset &&
-           release == o.release;
+           release == o.release && velocity == o.velocity;
 }
 Adjustments values(const Note* note)
 {
@@ -84,14 +84,15 @@ Adjustment value(const Note* note, int index)
             return a;
     return empty;
 }
-void apply(const Note* note, int index, int& onset, int& release)
+int apply(const Note* note, int index, int& onset, int& release)
 {
     if (!data.exists() || data.isDestroyed() || !data->count.load(std::memory_order_acquire))
-        return;
+        return 0;
     const auto a = value(note, index);
     constexpr qint64 limit = std::numeric_limits<int>::max() / 2;
     onset = int(qBound(-limit, qint64(onset) + a.onset, limit));
     release = int(qBound(qint64(onset), qint64(release) + a.release, limit));
+    return a.velocity;
 }
 int lookahead(Score* score)
 {
@@ -122,7 +123,7 @@ bool change(Score* score, Note* note, const Adjustments& next, bool linked)
         return false;
     auto normalized = next;
     normalized.erase(std::remove_if(normalized.begin(), normalized.end(),
-                                    [](const Adjustment& a) { return !a.onset && !a.release; }),
+                                    [](const Adjustment& a) { return !a.onset && !a.release && !a.velocity; }),
                      normalized.end());
     std::sort(normalized.begin(), normalized.end(),
               [](const Adjustment& a, const Adjustment& b) { return a.index < b.index; });
@@ -153,7 +154,7 @@ void write(const Note* note, XmlWriter& xml)
                         .arg(a.count)
                         .arg(a.pitch)
                         .arg(a.onset)
-                        .arg(a.release));
+                        .arg(a.release) + (a.velocity ? "," + QString::number(a.velocity) : QString()));
     if (!rows.isEmpty())
         xml.tag("kumoPerformanceTiming", rows.join(';'));
 }
@@ -168,20 +169,20 @@ bool read(Note* note, XmlReader& xml)
     QSet<int> seen;
     for (const auto& line : text.split(';')) {
         const auto fields = line.split(',');
-        if (fields.size() != 5 || next.size() >= 65536)
+        if ((fields.size() != 5 && fields.size() != 6) || next.size() >= 65536)
             continue;
-        int v[5];
+        int v[6] = {};
         bool valid = true;
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < fields.size(); ++i) {
             bool ok = false;
             v[i] = fields[i].toInt(&ok);
             valid &= ok;
         }
-        if (!valid || v[0] < 0 || v[0] >= v[1] || v[1] > 65536 || v[2] < -127 || v[2] > 127 ||
+        if (!valid || v[5] < 0 || v[5] > 127 || v[0] < 0 || v[0] >= v[1] || v[1] > 65536 || v[2] < -127 || v[2] > 127 ||
             qAbs(qint64(v[3])) > 16000000 || qAbs(qint64(v[4])) > 16000000 || seen.contains(v[0]))
             continue;
         seen.insert(v[0]);
-        next.append({v[0], v[1], v[2], v[3], v[4]});
+        next.append({v[0], v[1], v[2], v[3], v[4], v[5]});
     }
     store(note, next);
     return true;

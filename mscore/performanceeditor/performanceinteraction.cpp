@@ -123,7 +123,11 @@ QVector<int> PerformanceEditor::hits(QPointF point, bool parameter, bool onScore
 #endif
       const QRectF lane = onScore ? _scoreLane : laneRect();
       if (!parameter) {
-            for (const auto& g : _noteGeometry) if (_notes[g.index].enabled && g.rect.adjusted(g.rect.width() < 4 ? -2 : 0, 0, g.rect.width() < 4 ? 2 : 0, 0).contains(point)) result.append(g.index);
+            for (const auto& g : _noteGeometry) if (_notes[g.index].enabled &&
+#ifdef SCRIPT_INTERFACE
+                       !(_timingEditor && _timingEditor->expanded(g.index)) &&
+#endif
+                       g.rect.adjusted(g.rect.width() < 4 ? -2 : 0, 0, g.rect.width() < 4 ? 2 : 0, 0).contains(point)) result.append(g.index);
             }
       else {
             const int from = tickForX(point.x() - 8, onScore), until = tickForX(point.x() + 8, onScore);
@@ -133,6 +137,9 @@ QVector<int> PerformanceEditor::hits(QPointF point, bool parameter, bool onScore
             for (int position = begin; position < end; ++position) {
                   const int i = onScore ? _systemIndices[position] : position;
                   const auto it = _notes.cbegin() + i;
+#ifdef SCRIPT_INTERFACE
+                  if (!onScore && _timingEditor && _timingEditor->expanded(i,true)) continue;
+#endif
                   if (noteEditable(*it) && !velocityLane(i,lane,onScore).isEmpty() && velocityLane(i,lane,onScore).adjusted(0,-2,0,5).contains(QPointF(qBound(lane.left(),point.x(),lane.right()),point.y())) && std::abs(xForNote(i, onScore) - point.x()) < 7
                         && ((it->selected&&point.y()>=lane.top()-7)||point.y() >= qMax(lane.top(), velocityY(i, lane, onScore)) - 7) && point.y() <= lane.bottom() + 5) result.append(i);
                   }
@@ -189,13 +196,13 @@ void PerformanceEditor::audition(int index)
       if (cc != -1) seq->sendEvent(NPlayEvent(ME_CONTROLLER, channel, cc, 80));
       seq->startNote(channel, info.pitch, velocity, MScore::defaultPlayDuration, info.note->tuning());
       }
-void PerformanceEditor::auditionPitch(int pitch)
+void PerformanceEditor::auditionPitch(int pitch, int velocity)
       {
       if (!_score || !_score->nstaves() || !_auditionButton->isChecked() || !seq || !seq->isRunning() || seq->isPlaying() || seq->score() != _score->masterScore()) return;
       const auto instrument = _score->staff(_contextTrack / VOICES)->part()->instrument(Fraction::fromTicks(qMax(0, _playTick)));
       const int channel = instrument->channel(0)->channel(), cc = mscore ? mscore->midiRenderingState().ccToUse() : -1;
       if (cc != -1) seq->sendEvent(NPlayEvent(ME_CONTROLLER, channel, cc, 80));
-      seq->startNote(channel, pitch, 80, MScore::defaultPlayDuration, 0);
+      seq->startNote(channel, pitch, qBound(1,velocity,127), MScore::defaultPlayDuration, 0);
       }
 void PerformanceEditor::togglePlayback(bool startOnly)
       {
@@ -440,7 +447,11 @@ bool PerformanceEditor::surfaceEvent(QObject* object, QEvent* event)
       {
       if ((_marquee || _seeking || _rangePanning) && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
             event->accept(); if (event->type() == QEvent::KeyPress) {
-                  if(_marquee&&_score){PerformanceSelection::apply(_score,_selectionBefore);updateSelection();}
+                  if(_marquee&&_score){
+#ifdef SCRIPT_INTERFACE
+                  if (_timingEditor) _timingEditor->boxCancelled();
+#endif
+                  PerformanceSelection::apply(_score,_selectionBefore);updateSelection();}
                   cancelSurfaceGesture();
                   } return true;
             }
@@ -452,6 +463,9 @@ bool PerformanceEditor::surfaceEvent(QObject* object, QEvent* event)
             return true;
             }
       if(_midiTracks&&(!notes||!_spectrum||_spectrum->showMidiNotes())&&_midiTracks->handle(event,parameter,ruler))return true;
+      if (!ruler && !_dragging && !_marquee && !_seeking && !_rangePanning && _timingEditor
+          && (!notes || !_spectrum || _spectrum->showRollNotes())
+          && _timingEditor->ornamentInput(object,event,parameter)) return true;
       if(notes&&!_marquee&&_timingEditor&&(!_spectrum||_spectrum->showRollNotes())&&_timingEditor->handle(event))return true;
       if(notes&&!_marquee&&_rollWriting&&(!_midiTracks||!_midiTracks->active())&&_rollWriting->handle(event))return true;
 #endif
@@ -577,7 +591,11 @@ bool PerformanceEditor::surfaceEvent(QObject* object, QEvent* event)
                               else if (candidates.size() > 1 && _notes[candidates.front()].selected && _selectedIndices.size() == 1 && mouse->modifiers() == Qt::NoModifier) cycleHit(candidates);
                               else { selectIndices({candidates.front()}, mouse->modifiers()); updateHover(candidates.front()); audition(candidates.front()); }
                               }
-                        else if (mouse->x() >= PerformanceViewport::gutter) { _marquee = true; _marqueeButton = Qt::LeftButton; _marqueeSurface=_noteCanvas; _marqueeStart = _marqueeEnd = mouse->pos(); _selectionModifiers = mouse->modifiers(); _selectionBefore.clear(); for (auto note : _score->selection().noteList()) _selectionBefore.append(note); syncInputTracking(); }
+                        else if (mouse->x() >= PerformanceViewport::gutter) {
+#ifdef SCRIPT_INTERFACE
+                        if(_timingEditor) _timingEditor->boxStarted();
+#endif
+                        _marquee = true; _marqueeButton = Qt::LeftButton; _marqueeSurface=_noteCanvas; _marqueeStart = _marqueeEnd = mouse->pos(); _selectionModifiers = mouse->modifiers(); _selectionBefore.clear(); for (auto note : _score->selection().noteList()) _selectionBefore.append(note); syncInputTracking(); }
                         return true;
                         }
                   if (!candidates.isEmpty()) {
@@ -614,6 +632,9 @@ bool PerformanceEditor::surfaceEvent(QObject* object, QEvent* event)
                   else
 #endif
                   for (const auto& g : _noteGeometry) if (g.rect.intersects(box) && _notes[g.index].enabled) indices.append(g.index);
+#ifdef SCRIPT_INTERFACE
+                  if (_timingEditor) _timingEditor->addBoxHits(indices,box,false);
+#endif
                   const bool click = QLineF(_marqueeStart, _marqueeEnd).length() < 3 && _selectionModifiers == Qt::NoModifier && _marqueeButton == Qt::LeftButton;
                   if (_marqueeButton == Qt::RightButton && QLineF(_marqueeStart, _marqueeEnd).length() < QApplication::startDragDistance()) {
                         cancelSurfaceGesture(); const auto candidates = hits(mouse->pos(), false);

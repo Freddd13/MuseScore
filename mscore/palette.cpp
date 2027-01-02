@@ -671,6 +671,7 @@ bool Palette::applyPaletteElement(Element* element, Qt::KeyboardModifiers modifi
                   Spanner* spanner = static_cast<Spanner*>(Element::create(type, score));
                   spanner->read(e);
                   spanner->styleChanged();
+                  if (spanner->isTrill()) spanner->setTrack(cr1->track());
                   score->cmdAddSpanner(spanner, cr1->staffIdx(), startSegment, endSegment);
                   spanner->isVoiceSpecific();
                   }
@@ -817,6 +818,8 @@ bool Palette::applyPaletteElement(Element* element, Qt::KeyboardModifiers modifi
                         Spanner* spanner = static_cast<Spanner*>(element->clone());
                         spanner->setScore(score);
                         spanner->styleChanged();
+                        if (spanner->isTrill() && sel.activeTrack() >= 0)
+                              spanner->setTrack(i * VOICES + sel.activeTrack() % VOICES);
                         score->cmdAddSpanner(spanner, i, startSegment, endSegment);
                         }
                   }

@@ -929,3 +929,7 @@ Studio 默认	mscore/workflow/workspaceviews.cpp	bool preferStudio()	101	全局�
 检视器	mscore/inspector/inspectorBase.cpp	void InspectorBase::checkDifferentValues	341	只刷新改变的控件状态	mtest/mscore/pluginhost/rework_187_tests.inc
 原曲定位	mscore/referenceaudio/mediaproject.cpp	class RingDevice	28	输出设备复用与切换缓冲	mtest/mscore/pluginhost/rework_187_tests.inc
 钢琴频谱	mscore/referenceaudio/spectrum.cpp	class PitchBand	43	分频多窗与峰值定位	mtest/mscore/spectrum/tst_spectrum.cpp
+颤音演奏	libmscore/rendermidi.cpp	int Trill::auxiliaryPitch	2174	辅助音与单声部发声	mtest/mscore/pluginhost/ornaments_189_tests.inc
+颤音检视器	mscore/inspector/inspectorTrill.cpp	class TrillPlaybackPanel	32	声部、和弦音和密度	mtest/mscore/pluginhost/ornaments_189_tests.inc
+逐次编辑	mscore/performanceeditor/ornamentevents.cpp	void TimingEditor::applyHits	206	逐次选音、力度、撤销与还原	mtest/mscore/pluginhost/ornaments_189_tests.inc
+逐次力度存储	libmscore/performancetiming.cpp	int apply(const Note*	87	按来源及发声序号匹配	mtest/mscore/pluginhost/ornaments_189_tests.inc

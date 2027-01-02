@@ -10,6 +10,7 @@
 //  the file LICENCE.GPL
 //=============================================================================
 
+#include "undo.h"
 #include "accidental.h"
 #include "measure.h"
 #include "score.h"
@@ -291,6 +292,45 @@ Trill::Trill(Score* s)
       initElementStyle(&trillStyle);
       }
 
+Trill* Trill::clone() const
+      {
+      auto copy = new Trill(*this);
+      if (_accidental) {
+            copy->_accidental = _accidental->clone();
+            copy->_accidental->setParent(copy);
+            }
+      return copy;
+      }
+
+QString Trill::Performance::text() const
+      {
+      return QString("%1,%2,%3,%4,%5,%6,%7,%8,%9")
+            .arg(voice).arg(source).arg(pitch).arg(target).arg(interval)
+            .arg(auxiliary).arg(int(auxiliaryFirst)).arg(rate).arg(slope);
+      }
+
+class ChangeTrillPerformance final : public UndoCommand {
+      Trill* _trill;
+      Trill::Performance _next;
+      void flip(EditData*) override { _trill->swapPerformance(_next); }
+   public:
+      ChangeTrillPerformance(Trill* t, const Trill::Performance& p) : _trill(t), _next(p) {}
+      const char* name() const override { return "ChangeTrillPerformance"; }
+      };
+
+void Trill::swapPerformance(Performance& next)
+      {
+      std::swap(_performance, next);
+      score()->setPlaylistDirty();
+      triggerLayout();
+      }
+
+void Trill::changePerformance(const Performance& next)
+      {
+      if (_performance.text() != next.text())
+            score()->undo(new ChangeTrillPerformance(this, next));
+      }
+
 Trill::~Trill()
       {
       delete _accidental;
@@ -365,6 +405,8 @@ void Trill::write(XmlWriter& xml) const
       if (!xml.canWrite(this))
             return;
       xml.stag(this);
+      if (_performance.text() != Performance().text())
+            xml.tag("kumoTrill", _performance.text());
       PlaybackEnvelope::write(this, xml);
       xml.tag("subtype", trillTypeName());
       writeProperty(xml, Pid::PLAY);
@@ -388,6 +430,21 @@ void Trill::read(XmlReader& e)
             const QStringRef& tag(e.name());
             if (PlaybackEnvelope::read(this,e))
                   ;
+            else if (tag == "kumoTrill") {
+                  const auto fields = e.readElementText().split(',');
+                  if (fields.size() != 9) continue;
+                  Performance p;
+                  p.voice = qBound(-1, fields[0].toInt(), VOICES - 1);
+                  p.source = qBound(0, fields[1].toInt(), 2);
+                  p.pitch = qBound(0, fields[2].toInt(), 127);
+                  p.target = qBound(0, fields[3].toInt(), 5);
+                  p.interval = qBound(-24, fields[4].toInt(), 24);
+                  p.auxiliary = qBound(0, fields[5].toInt(), 127);
+                  p.auxiliaryFirst = fields[6].toInt() != 0;
+                  p.rate = qBound(0, fields[7].toInt(), 32);
+                  p.slope = qBound(-1, fields[8].toInt(), 1);
+                  _performance = p;
+                  }
             else if (tag == "subtype")
                   setTrillType(e.readElementText());
             else if (tag == "Accidental") {

@@ -1,4 +1,8 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
+#include "libmscore/playbacktiming.h"
+#include "libmscore/trill.h"
+#include "libmscore/spannermap.h"
+#include <QSettings>
 #include "timingeditor.h"
 #include "../workflow/pointergesture.h"
 #include "performanceeditor.h"
@@ -48,6 +52,30 @@ TimingEditor::TimingEditor(PerformanceEditor* editor, QWidget* parent)
     _toggle->setToolTip(tr(
         "拖音符移动实际起音，拖两端调整按键时间；细轮廓保留谱面时值。Alt自由调整，Ctrl+Z撤销。"));
     layout->addWidget(_toggle);
+    _write = editor->findChild<QToolButton*>("rollWriteToggle");
+    _expand = new QToolButton(this);
+    _expand->setObjectName("expandOrnaments");
+    _expand->setCheckable(true);
+    _expand->setChecked(QSettings().value("performance/expandOrnaments",true).toBool());
+    _expand->setText(tr("展开装饰音"));
+    _expand->setToolTip(tr("按实际起音显示。拖柱顶改这一次的力度，调起止修改时间。右侧菜单可还原。"));
+    _expand->setPopupMode(QToolButton::MenuButtonPopup);
+    auto more = new QMenu(_expand);
+    auto restoreHits = more->addAction(tr("恢复默认展开 · 所选音"));
+    restoreHits->setObjectName("restoreOrnamentEvents");
+    connect(restoreHits,&QAction::triggered,this,&TimingEditor::resetEvents);
+    _expand->setMenu(more);
+    layout->addWidget(_expand);
+    _velocityStop.setSingleShot(true);
+    connect(&_velocityStop,&QTimer::timeout,this,[this]{applyHits(true);});
+    connect(_expand,&QToolButton::toggled,this,[this](bool enabled){
+        applyHits(true);
+        _chosen.clear();
+        QSettings().setValue("performance/expandOrnaments",enabled);
+        resetRead();
+        contextChanged();
+        _editor->updateSurfaces();
+    });
     _grid = new QComboBox(this);
     _grid->setObjectName("performanceTimingGrid");
     for (int denominator : {8, 16, 32, 64, 128})
@@ -102,13 +130,23 @@ void TimingEditor::setEnabledMode(bool enabled)
 }
 bool TimingEditor::active() const
 {
-    return _toggle->isChecked() && _ready && _score && _score == _editor->_score &&
+    return _toggle->isChecked() && available();
+}
+bool TimingEditor::wantsRows() const
+{
+    return _toggle->isChecked() || _expand->isChecked();
+}
+bool TimingEditor::available() const
+{
+    return _ready && _score && _score == _editor->_score &&
            !_editor->_dirty && _state == _score->masterScore()->state() &&
            (!_editor->_midiTracks || !_editor->_midiTracks->active());
 }
 void TimingEditor::resetRead()
 {
+    applyHits(false);
     finish(false);
+    _expandedNotes.clear();
     _read.stop();
     _ready = false;
     _rows.clear();
@@ -120,9 +158,9 @@ void TimingEditor::resetRead()
 }
 void TimingEditor::contextChanged()
 {
-    if (!_toggle->isChecked())
+    if (!wantsRows())
         return;
-    if (!_editor->_score || !_editor->isVisible() || !isVisible() ||
+    if (!_editor->_score || !_editor->isVisible() || (!isVisible() && !_editor->_canvas->isVisible()) ||
         (_editor->_midiTracks && _editor->_midiTracks->active())) {
         resetRead();
         _score = nullptr;
@@ -130,6 +168,7 @@ void TimingEditor::contextChanged()
     }
     auto score = _editor->_score;
     if (_score != score) {
+        _chosen.clear();
         resetRead();
         _score = score;
         _state = score->masterScore()->state();
@@ -177,17 +216,23 @@ quint64 TimingEditor::signature() const
         add(info.tick);
         add(info.end);
         add(info.pitch);
+        add(info.base);
+        add(info.raw);
+        add(int(info.type));
         add(info.audible);
         auto chord = info.note->chord();
         if (chord->isGrace())
             chord = toChord(chord->parent());
         add(chord->actualTicks().ticks());
+        add(quintptr(chord->arpeggio()));
+        add(quintptr(chord->tremolo()));
         const auto& events = info.note->playEvents();
         add(events.size());
         for (const auto& event : events) {
             add(event.pitch());
             add(event.ontime());
             add(event.len());
+            add(quint64(event.velocityFactor()*100000));
             add(event.velocitySourceIndex());
         }
         for (const auto& edit : PerformanceTiming::values(info.note)) {
@@ -196,13 +241,31 @@ quint64 TimingEditor::signature() const
             add(edit.pitch);
             add(edit.onset);
             add(edit.release);
+            add(edit.velocity);
         }
     }
     return result;
 }
+static QString ornamentName(Note* owner)
+{
+    auto chord = owner->chord();
+    if (chord->isGrace()) return QObject::tr("倚音");
+    if (chord->tremolo()) return QObject::tr("震音");
+    if (PlaybackTiming::arpeggio(chord)) return QObject::tr("琶音");
+    if (owner->playEvents().size() < 2)
+        return chord->graceNotesBefore().empty() && chord->graceNotesAfter().empty()
+            ? QString() : QObject::tr("主音");
+    for (auto s : owner->spannerFor())
+        if (s->isGlissando()) return QObject::tr("刮奏");
+    const int tick = chord->tick().ticks();
+    for (auto s : chord->score()->spannerMap().findOverlapping(tick,tick+1))
+        if (s.value->isTrill() && toTrill(s.value)->playbackTrack()==chord->track())
+            return QObject::tr("颤音");
+    return QObject::tr("装饰音");
+}
 void TimingEditor::readNext()
 {
-    if (!_score || !_toggle->isChecked() || !isVisible() || !_editor->isVisible()) {
+    if (!_score || !wantsRows() || (!isVisible() && !_editor->_canvas->isVisible()) || !_editor->isVisible()) {
         resetRead();
         return;
     }
@@ -218,8 +281,29 @@ void TimingEditor::readNext()
     QElapsedTimer timer;
     timer.start();
     while (_next) {
+        if (!_toggle->isChecked()) {
+            // The editor already has the generated notes. Skip the MIDI render for plain bars.
+            const auto from=_next->tick().ticks();
+            const auto until=_next->endTick().ticks();
+            const auto& notes=_editor->_notes;
+            auto it=std::lower_bound(notes.cbegin(),notes.cend(),from,[](const PerformanceEditor::NoteInfo& n,int tick){return n.tick<tick;});
+            bool needed=false;
+            for (; it!=notes.cend() && it->tick<until; ++it) {
+                const auto c=it->note->chord();
+                if (c->arpeggio() || c->isGrace() || c->tremolo() || it->note->playEvents().size()>1) {
+                    needed=true;
+                    break;
+                }
+            }
+            if (!needed) {
+                _next=_next->nextMeasure();
+                if (timer.nsecsElapsed()>=2000000) break;
+                continue;
+            }
+        }
         EventMap events;
         MidiRenderer::collectPreparedMeasure(_score, _next, &events);
+        QHash<Note*, QString> names;
         QMap<QPair<quintptr, int>, Row> pending;
         for (const auto& pair : events) {
             const auto& event = pair.second;
@@ -245,11 +329,15 @@ void TimingEditor::readNext()
             }
             const auto key = qMakePair(quintptr(owner), event.noteEventIndex());
             if (event.velo()) {
+                if (!names.contains(owner)) names.insert(owner,ornamentName(owner));
+                if (!_toggle->isChecked() && names.value(owner).isEmpty()) continue;
                 Row row;
                 row.owner = owner;
                 row.index = event.noteEventIndex();
                 row.noteIndex = noteIndex;
                 row.pitch = event.pitch();
+                row.velocity = event.velo();
+                row.ornament = names.value(owner);
                 row.on = pair.first;
                 const auto edit = PerformanceTiming::value(owner, row.index);
                 row.originalOn = row.on - edit.onset;
@@ -277,13 +365,27 @@ void TimingEditor::readNext()
                      [](const Row& a, const Row& b) { return a.on < b.on; });
     _first = 0;
     _last = 0;
+    QHash<quintptr,int> positions;
     for (int i = 0; i < _rows.size(); ++i) {
+        auto& row = _rows[i];
+        auto chord = row.owner->chord();
+        if (!row.ornament.isEmpty() && chord->isGrace())
+            row.ordinal=++positions[quintptr(chord->parent())];
+        else if (!row.ornament.isEmpty() && row.ornament==tr("琶音"))
+            row.ordinal=++positions[quintptr(PlaybackTiming::arpeggio(chord))];
+        else row.ordinal=row.index+1;
+        if (!_rows[i].ornament.isEmpty()) _expandedNotes.insert(_rows[i].noteIndex);
         _byNote.insert(_rows[i].noteIndex, i);
         _intervals.add(i, _rows[i].on, qMax(_rows[i].on + 1, _rows[i].end), _rows[i].pitch);
         _first = qMin(_first, _rows[i].on);
         _last = qMax(_last, _rows[i].end);
     }
     _ready = true;
+    QSet<Key> selectedKeys;
+    for (const auto& row : _rows)
+        if (_editor->_notes[row.noteIndex].selected && _chosen.contains(row.key()))
+            selectedKeys.insert(row.key());
+    _chosen.swap(selectedKeys);
     _signature = signature();
     ++_builds;
     readyMessage();
@@ -297,8 +399,8 @@ void TimingEditor::readyMessage()
         _stale ? tr("这些音的发声次数或音高已经改变。可选中音，恢复演奏时间后重新拖动。")
                : QString());
 }
-int TimingEditor::startTick() const { return active() ? _first : 0; }
-int TimingEditor::endTick() const { return active() ? _last : 0; }
+int TimingEditor::startTick() const { return available() ? _first : 0; }
+int TimingEditor::endTick() const { return available() ? _last : 0; }
 QRectF TimingEditor::rectangle(const Row& row) const
 {
     const double x = _editor->xForTick(row.on, false), end = _editor->xForTick(row.end, false);
@@ -307,7 +409,7 @@ QRectF TimingEditor::rectangle(const Row& row) const
 }
 QVector<int> TimingEditor::visibleRows() const
 {
-    if (!active())
+    if (!available())
         return {};
     const int from = _editor->tickForX(PerformanceViewport::gutter - 8, false),
               until = _editor->tickForX(_editor->_noteCanvas->width(), false);
@@ -340,7 +442,7 @@ int TimingEditor::hit(QPointF point) const
 }
 void TimingEditor::paint(QPainter& painter, const QRectF& area)
 {
-    if (!active())
+    if (!available())
         return;
     const auto& colors = _editor->_appearance.colors;
     for (int i : visibleRows()) {
@@ -349,28 +451,36 @@ void TimingEditor::paint(QPainter& painter, const QRectF& area)
         if (!note.inScope || (!note.enabled && !_editor->_ghostVoices) ||
             !_editor->_viewport.showsPitch(row.pitch))
             continue;
+        const bool ornament = expanded(row.noteIndex);
+        if (!active() && !ornament) continue;
+        const bool marked = ornament ? selected(i) : note.selected;
         const auto rect = rectangle(row);
         if (!rect.intersects(area))
             continue;
         const auto edit = _editor->_pending.value(note.note, {note.type, note.raw});
-        const int velocity = NoteVelocity::effective(note.base, edit.type, edit.raw);
+        const int velocity = ornament ? eventValue(i) : NoteVelocity::effective(note.base, edit.type, edit.raw);
         auto color = _editor->_appearance.noteColor(velocity, note.track);
+        if (ornament && row.ornament!=tr("琶音") && row.ornament!=tr("主音")) {
+            color.setGreen(qMin(255, color.green()+20));
+            color.setBlue(qMax(123, color.blue()));
+        }
         if (!note.enabled)
             color.setAlpha(45);
         painter.setBrush(color);
         painter.setPen(
-            QPen(note.selected ? colors[PerformanceAppearance::Selection] : color.darker(125),
-                 note.selected ? 1.5 : 1));
+            QPen(marked ? colors[PerformanceAppearance::Selection] : color.darker(125),
+                 marked ? 1.5 : 1));
         painter.drawRect(rect);
-        if (note.selected && rect.width() >= 10) {
+        if (marked && active() && rect.width() >= 10) {
             painter.setPen(QPen(colors[PerformanceAppearance::Text], 1));
             for (double x : {rect.left() + 3, rect.right() - 3})
                 painter.drawLine(QPointF(x, rect.top() + 2), QPointF(x, rect.bottom() - 2));
         }
         if (rect.width() > 40 && rect.height() >= 12) {
             painter.setPen(color.lightness() > 145 ? Qt::black : Qt::white);
+            const auto title = ornament ? pitchName(i) : note.name;
             painter.drawText(rect.adjusted(5, 0, -5, 0), Qt::AlignVCenter,
-                             painter.fontMetrics().elidedText(note.name, Qt::ElideRight,
+                             painter.fontMetrics().elidedText(title, Qt::ElideRight,
                                                               int(rect.width() - 10)));
         }
         if (row.on != row.originalOn || row.end != row.originalEnd) {
@@ -396,7 +506,11 @@ void TimingEditor::collectTargets(int i)
 {
     _targets.clear();
     _before.clear();
-    if (_editor->_selectedIndices.size() > 1 && _editor->_notes[_rows[i].noteIndex].selected) {
+    if (_chosen.contains(_rows[i].key()) && expanded(_rows[i].noteIndex)) {
+        for (int n = 0; n < _rows.size(); ++n)
+            if (selected(n) && _editor->_notes[_rows[n].noteIndex].enabled)
+                _targets.append(n);
+    } else if (_editor->_selectedIndices.size() > 1 && _editor->_notes[_rows[i].noteIndex].selected) {
         for (int n = 0; n < _rows.size(); ++n)
             if (_editor->_notes[_rows[n].noteIndex].selected &&
                 _editor->_notes[_rows[n].noteIndex].enabled)
@@ -567,7 +681,9 @@ bool TimingEditor::handle(QEvent* event)
             return false;
         _editor->selectIndices({_rows[i].noteIndex}, mouse->modifiers() & ~Qt::AltModifier, true);
         _editor->updateHover(_rows[i].noteIndex);
-        if (_rows[i].pitch == _editor->_notes[_rows[i].noteIndex].pitch)
+        if (expanded(_rows[i].noteIndex))
+            _editor->auditionPitch(_rows[i].pitch,eventValue(i));
+        else if (_rows[i].pitch == _editor->_notes[_rows[i].noteIndex].pitch)
             _editor->audition(_rows[i].noteIndex);
         else
             _editor->auditionPitch(_rows[i].pitch);
@@ -603,7 +719,7 @@ bool TimingEditor::handle(QEvent* event)
             return false;
         }
         if (!_moved &&
-            (mouse->pos() - _press).manhattanLength() < (_handle ? 2 : QApplication::startDragDistance()))
+            (mouse->pos() - _press).manhattanLength() < ((_handle || expanded(_rows[_hit].noteIndex)) ? 2 : QApplication::startDragDistance()))
             return true;
         _moved = true;
         const int raw =
@@ -671,7 +787,11 @@ void TimingEditor::restore(int scope)
     }
     _score->startCmd();
     for (auto note : targets)
-        PerformanceTiming::change(_score, note, {});
+        {
+            auto values = PerformanceTiming::values(note);
+            for (auto& adjustment : values) adjustment.onset = adjustment.release = 0;
+            PerformanceTiming::change(_score, note, values);
+        }
     _score->endCmd();
     _editor->_dirty = true;
     _editor->scheduleRefresh();
@@ -691,10 +811,13 @@ QVariantMap TimingEditor::state() const
                                 {"originalEnd", row.originalEnd},
                                 {"track", note.track},
                                 {"enabled", note.enabled},
-                                {"selected", note.selected},
+                                {"selected", selected(i)},
+                                {"ornament", row.ornament},
+                                {"strength", eventValue(i)},
+                                {"handle", velocityPoint(i)},
                                 {"rect", rectangle(row)}});
     }
-    return {{"builds", _builds}, {"enabled", _toggle->isChecked()}, {"ready", active()},
+    return {{"expanded", available() && _expand->isChecked()}, {"builds", _builds}, {"enabled", _toggle->isChecked()}, {"ready", active()},
             {"rows", rows},      {"total", _rows.size()},           {"message", _message->text()}};
 }
 } // namespace Ms

@@ -316,7 +316,7 @@ class PerformanceEditor : public QWidget, public MuseScoreView {
       QVector<int> hits(QPointF, bool parameter = false, bool onScore = false) const;
       void cycleHit(const QVector<int>&, int step = 1);
       void audition(int index);
-      void auditionPitch(int pitch);
+      void auditionPitch(int pitch, int velocity = 80);
       void togglePlayback(bool startOnly = false);
       void locateSelection();
       void zoomVertical(bool notes, double factor);

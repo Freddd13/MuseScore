@@ -1,5 +1,7 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
 #pragma once
+#include <QMap>
+#include <QHash>
 #include "performanceview.h"
 #include "libmscore/score.h"
 #include <QPointer>
@@ -28,7 +30,34 @@ class TimingEditor final : public QWidget
     QTimer _read;
     Measure* _next = nullptr;
     bool _ready = false, _drag = false, _moved = false;
+    QToolButton* _expand;
+    QPointer<QToolButton> _write;
+    QTimer _velocityStop;
+    using Key = QPair<quintptr,int>;
+    QSet<Key> _chosen, _beforeBox;
+    QSet<int> _expandedNotes;
+    QMap<int,int> _edited;
+    int _pressed = -1, _wheelRow = -1;
+    QPointF _velocityOrigin;
+    double _partialStep = 0;
+    bool _pencil = false, _velocityDrag = false;
+    bool available() const;
+    bool wantsRows() const;
+    bool velocityMode() const;
+    void resetEvents();
+    void applyHits(bool);
+    void choose(int, Qt::KeyboardModifiers, bool);
+    void drawTo(QPointF);
+    int hitExpanded(QPointF, bool) const;
+    QPointF velocityPoint(int) const;
+    int eventValue(int) const;
+    bool selected(int) const;
+    QString pitchName(int) const;
+    QString label(int) const;
     struct Row {
+        Key key() const { return {quintptr(owner), index}; }
+        int velocity = 0, ordinal = 1;
+        QString ornament;
         Note* owner = nullptr;
         int index = 0, noteIndex = -1, pitch = 60;
         int on = 0, end = 1, originalOn = 0, originalEnd = 1;
@@ -60,7 +89,13 @@ class TimingEditor final : public QWidget
     TimingEditor(PerformanceEditor*, QWidget* parent);
     void contextChanged();
     bool nudgeEvent(int noteIndex, int eventIndex, bool release, int ticks);
-    void completeGesture() { finish(true); }
+    void completeGesture() { applyHits(true); finish(true); }
+    bool expanded(int index, bool velocity = false) const;
+    bool ornamentInput(QObject*, QEvent*, bool);
+    void boxStarted() { _beforeBox = _chosen; }
+    void boxCancelled() { _chosen = _beforeBox; }
+    void addBoxHits(QVector<int>&, const QRectF&, bool);
+    void paintOrnamentVelocity(QPainter&, const QRectF&);
     bool active() const;
     int noteAt(QPointF point) const
     {

@@ -224,6 +224,9 @@ void PerformanceEditor::paintLane(QPainter& painter, const QRectF& rect, bool on
                   const int index = onScore ? _systemIndices[position] : position;
                   const auto it = _notes.cbegin() + index;
                   if (!it->inScope || (!it->enabled && !_ghostVoices) || !hasNoteValue(*it)) continue;
+#ifdef SCRIPT_INTERFACE
+                  if (!onScore && _timingEditor && _timingEditor->expanded(index,true)) continue;
+#endif
                   const double x = xForNote(index, onScore);
                   if (x < active.left() - 8 || x > active.right() + 8) continue;
                   const auto noteLane=velocityLane(index,rect,onScore);if(noteLane.isEmpty())continue;
@@ -314,6 +317,9 @@ void PerformanceEditor::paintLane(QPainter& painter, const QRectF& rect, bool on
                   painter.setPen(QPen(border, 2)); painter.setBrush(color); const double radius = qMax(3.0, stemWidth / 2.0 + 1);
                   painter.drawEllipse(QPointF(x, y), radius, radius);
                   }
+#ifdef SCRIPT_INTERFACE
+            if (!onScore && _timingEditor) _timingEditor->paintOrnamentVelocity(painter,rect);
+#endif
             }
       else if (parameter == 1) {
             if(!onScore&&comparisonActive()){paintExpressionComparison(painter,rect);painter.restore();return;}
@@ -450,7 +456,7 @@ void PerformanceEditor::paintForeground(QPainter& painter, PerformanceSurface su
             for (const auto& geometry : _noteGeometry) {
                   const int i = geometry.index; const auto& note = _notes[i];
 #ifdef SCRIPT_INTERFACE
-                  if(!showNotes)continue;
+                  if(!showNotes || (_timingEditor && _timingEditor->expanded(i)))continue;
 #endif
                   const auto edit = _pending.value(note.note, {note.type, note.raw});
                   const int midi = NoteVelocity::effective(note.base, edit.type, edit.raw);
@@ -543,6 +549,9 @@ void PerformanceEditor::paintForeground(QPainter& painter, PerformanceSurface su
                   QSet<QPair<QPair<int, int>, int>> outlines;
                   for (auto it = first; it != _notes.cend() && it->tick <= until; ++it) {
                         int i = int(it - _notes.cbegin()); if (!it->enabled || !hasNoteValue(*it)) continue;
+#ifdef SCRIPT_INTERFACE
+                        if (_timingEditor && _timingEditor->expanded(i,true)) continue;
+#endif
                         if (it->selected || i == _hover || _playingNotes.contains(i) || _pending.contains(it->note)) {
                               if(velocityLane(i,_lane,false).isEmpty())continue;const QPointF point(xForTick(it->tick, false), velocityY(i, _lane,false));
                               const int role = _pending.contains(it->note) ? PerformanceAppearance::Preview : (_playingNotes.contains(i) ? PerformanceAppearance::Playhead : PerformanceAppearance::Selection);

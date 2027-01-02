@@ -457,6 +457,11 @@ void ScoreView::dropEvent(QDropEvent* event)
                   case ElementType::HAIRPIN:
                         {
                         Spanner* spanner = static_cast<Spanner*>(editData.dropElement);
+                        if (spanner->isTrill()) {
+                              auto hit = elementAt(pos);
+                              if (hit && (hit->isNote() || hit->isChordRest() || hit->isStem()))
+                                    spanner->setTrack(hit->track());
+                              }
                         score()->cmdAddSpanner(spanner, pos, firstStaffOnly);
                         score()->setUpdateAll();
                         event->acceptProposedAction();
