@@ -1639,8 +1639,12 @@ MuseScore::MuseScore()
       panAction       = getAction("pan");
 
       _statusBar = new QStatusBar;
-      _statusBar->addPermanentWidget(new QWidget(this), 2);
-      _statusBar->addPermanentWidget(new QWidget(this), 100);
+      // QStatusBar reserves the space before its first permanent widget for
+      // transient messages. Stretching placeholders there hides every warning.
+      if (!personalFeaturesEnabled()) {
+            _statusBar->addPermanentWidget(new QWidget(this), 2);
+            _statusBar->addPermanentWidget(new QWidget(this), 100);
+            }
       _statusBar->addPermanentWidget(_modeText, 0);
 
       if (enableExperimental) {

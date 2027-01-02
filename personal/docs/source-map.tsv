@@ -937,3 +937,4 @@ Studio 默认	mscore/workflow/workspaceviews.cpp	bool preferStudio()	101	全局�
 连音结构	libmscore/voicetransfer.cpp	Tuplet* cloneGroup	202	按原生拍位建立连音与嵌套组	mtest/mscore/pluginhost/voices_190_tests.inc
 声部快捷键	mscore/workflow/notationkeys.h	inline bool transfer(	103	右键和声部按钮共用命令	mtest/mscore/pluginhost/voices_190_tests.inc
 展开音状态	mscore/performanceeditor/ornamentevents.cpp	QString TimingEditor::selectedOrnament	48	选择展开音后显示实际音高与力度	mtest/mscore/pluginhost/ornaments_189_tests.inc
+声部冲突提示	mscore/musescore.cpp	// QStatusBar reserves the space	1642	给临时提示留出可读的底栏宽度	mtest/mscore/pluginhost/voices_190_tests.inc
