@@ -341,8 +341,6 @@ void InspectorBase::setElement()
 void InspectorBase::checkDifferentValues(const InspectorItem& ii)
       {
       bool valuesAreDifferent = false;
-      QColor c(Ms::preferences.getColor(preferences.isThemeDark() ? PREF_UI_INSPECTOR_STYLED_TEXT_COLOR_DARK : PREF_UI_INSPECTOR_STYLED_TEXT_COLOR_LIGHT));
-
       if (inspector->el()->size() > 1) {
             Pid id      = ii.t;
             QVariant val = getValue(ii);
@@ -357,30 +355,25 @@ void InspectorBase::checkDifferentValues(const InspectorItem& ii)
                   if (valuesAreDifferent)
                         break;
                   }
-            ii.w->setStyleSheet(valuesAreDifferent ? QString("* { color: %1; } QToolTip { color: palette(tooltiptext); }").arg(c.name()) : " ");
             }
 
-      //deal with reset if only one element, or if values are the same
+      bool styled = false;
       bool enableReset = true;
       if (!valuesAreDifferent) {
-            Element* e = effectiveElement(ii);
-            PropertyFlags styledValue = e->propertyFlags(ii.t);
-
-            switch (styledValue) {
-                  case PropertyFlags::STYLED:
-                        ii.w->setStyleSheet(QString("* { color: %1; } QToolTip { color: palette(tooltiptext); }").arg(c.name()));
-                        enableReset = false;
-                        break;
-                  case PropertyFlags::UNSTYLED:
-                        ii.w->setStyleSheet(" ");
-                        enableReset = true;
-                        break;
-                  case PropertyFlags::NOSTYLE:
-                        enableReset = !isDefault(ii);
-                        ii.w->setStyleSheet(" ");
-                        break;
-                  }
+            const auto flags = effectiveElement(ii)->propertyFlags(ii.t);
+            styled = flags == PropertyFlags::STYLED;
+            enableReset = flags == PropertyFlags::NOSTYLE ? !isDefault(ii) : !styled;
             }
+      // Reapplying identical QSS repolishes the entire control tree, even
+      // when just the pitch changed. Only update the appearance on transition.
+      QString style = QStringLiteral(" ");
+      if (styled || valuesAreDifferent) {
+            const QColor color = preferences.getColor(preferences.isThemeDark()
+                  ? PREF_UI_INSPECTOR_STYLED_TEXT_COLOR_DARK : PREF_UI_INSPECTOR_STYLED_TEXT_COLOR_LIGHT);
+            style = QStringLiteral("* { color: %1; } QToolTip { color: palette(tooltiptext); }").arg(color.name());
+            }
+      if (ii.w->styleSheet() != style)
+            ii.w->setStyleSheet(style);
       if (ii.r)
             ii.r->setEnabled(enableReset);
       }

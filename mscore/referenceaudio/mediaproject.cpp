@@ -23,21 +23,46 @@
 using KumoAudio::PcmRing;
 namespace {
 QString localPath(QString path){return QUrl(path).isLocalFile()?QUrl(path).toLocalFile():path;}
-class RingDevice : public QIODevice {
-      void* _context;
-      unsigned (*_available)(void*);
-      unsigned (*_read)(void*,float*,unsigned,bool);
-      bool _integer;
+// Keep the OS stream open during repeated auditions. Unbuffered reads prevent
+// QIODevice from returning old samples after the active ring has changed.
+class RingDevice final : public QIODevice {
+      using Pull = unsigned (*)(void*,float*,unsigned,bool);
+      std::shared_ptr<void> _context;
+      const Pull _read;
+      const bool _integer;
 public:
-      RingDevice(void* context,unsigned (*available)(void*),unsigned (*read)(void*,float*,unsigned,bool),QObject* parent,bool integer=false):QIODevice(parent),_context(context),_available(available),_read(read),_integer(integer){open(QIODevice::ReadOnly);}
-      bool isSequential()const override{return true;}
-      qint64 bytesAvailable()const override{return qint64(_available(_context))*(_integer?4:8)+QIODevice::bytesAvailable();}
-      qint64 readData(char* data,qint64 size)override{
-            if(!_integer){const unsigned count=unsigned(size/8);_read(_context,reinterpret_cast<float*>(data),count,false);return qint64(count)*8;}
-            const unsigned count=unsigned(size/4);std::array<float,2048> samples;unsigned written=0;
-            while(written<count){unsigned n=qMin(1024u,count-written);_read(_context,samples.data(),n,false);for(unsigned i=0;i<n*2;++i){qint16 value=qint16(std::lround(qBound(-1.f,samples[i],1.f)*32767));std::memcpy(data+(written*2+i)*2,&value,2);}written+=n;}return qint64(count)*4;
+      RingDevice(Pull read,QObject* parent,bool integer)
+            :QIODevice(parent),_read(read),_integer(integer) {
+            open(QIODevice::ReadOnly | QIODevice::Unbuffered);
             }
-      qint64 writeData(const char*,qint64)override{return -1;}
+      void bind(std::shared_ptr<void> next) {
+            std::atomic_store(&_context,std::move(next));
+            }
+      bool isSequential()const override{return true;}
+      qint64 bytesAvailable()const override{return 131072*(_integer?4:8);}
+      qint64 readData(char* data,qint64 size)override{
+            const auto session=std::atomic_load(&_context);
+            if(!session) { std::memset(data,0,size_t(size));return size; }
+            if(!_integer){
+                  const unsigned count=unsigned(size/8);
+                  _read(session.get(),reinterpret_cast<float*>(data),count,false);
+                  return qint64(count)*8;
+                  }
+            const unsigned count=unsigned(size/4);
+            std::array<float,2048> samples;
+            unsigned written=0;
+            while(written<count) {
+                  const auto n=qMin(1024u,count-written);
+                  _read(session.get(),samples.data(),n,false);
+                  for(unsigned i=0;i<n*2;++i){
+                        const qint16 value=qint16(std::lround(qBound(-1.f,samples[i],1.f)*32767));
+                        std::memcpy(data+(written*2+i)*2,&value,2);
+                        }
+                  written+=n;
+                  }
+            return qint64(count)*4;
+            }
+      qint64 writeData(const char*,qint64) override{return -1;}
 };
 }
 struct ReferenceMediaProject::Session {
@@ -47,7 +72,8 @@ struct ReferenceMediaProject::Session {
       qint64 total=0,offset=0;
       std::atomic<float> master{.8f};
       bool joint=false,attached=false,loop=false,notifiedStart=false,outputRequested=false;
-      std::atomic_bool started{false};
+      std::atomic_bool started{false},reused{false};
+      std::atomic<int> deviceBufferMs{0};
       std::atomic<qint64> deviceMicroseconds{0},startMicroseconds{0};
       std::vector<std::shared_ptr<PcmRing>> lanes;
       QStringList trackIds;
@@ -88,46 +114,97 @@ class ReferenceMediaProject::OutputThread {
             QAudioOutput* audio=nullptr;
             RingDevice* device=nullptr;
             QTimer* clock=nullptr;
+            QAudioDeviceInfo preparedDevice;
+            QElapsedTimer deviceAge;
+            void prepare() {
+                  if(audio || (deviceAge.isValid() && deviceAge.elapsed()<15000))return;
+                  preparedDevice=QAudioDeviceInfo::defaultOutputDevice();
+                  deviceAge.start();
+                  }
+            QElapsedTimer idle;
             std::shared_ptr<Session> session;
-            void stop() {
+            qint64 origin=0;
+            int bufferMs=0;
+
+            void close() {
                   if(clock){clock->stop();clock->deleteLater();clock=nullptr;}
                   if(audio){audio->stop();delete audio;audio=nullptr;}
                   delete device;device=nullptr;session.reset();
                   }
-            void start(QObject* owner,const std::shared_ptr<Session>& next) {
-                  stop();if(next->canceled)return;session=next;
+            void stop() {
+                  if(!session)return;
+                  if(device)device->bind({});
+                  session.reset();
+                  idle.start();
+                  }
+            void tick() {
+                  if(!session) {
+                        // Drain already queued periods with silence before suspend.
+                        // Resuming a paused buffer must never play the old clip.
+                        if(idle.elapsed()>12000)close();
+                        else if(audio->state()==QAudio::ActiveState && idle.elapsed()>2*bufferMs+60)
+                              audio->suspend();
+                        return;
+                        }
+                  if(session->canceled){stop();return;}
+                  if(audio->state()==QAudio::StoppedState || audio->error()==QAudio::FatalError) {
+                        session->fail(QObject::tr("声音设备已断开。请检查当前输出后再播放。"));
+                        close();return;
+                        }
+                  const auto elapsed=qMax<qint64>(0,audio->processedUSecs()-origin);
+                  const qint64 frames=session->offset+elapsed*session->rate/1000000;
+                  session->outputFrames=session->loop?frames:qMin(session->total,frames);
+                  }
+            bool open(QObject* owner,const std::shared_ptr<Session>& next) {
                   QElapsedTimer timer;timer.start();
-                  auto outputDevice=QAudioDeviceInfo::defaultOutputDevice();
+                  prepare();
+                  const auto outputDevice=preparedDevice;
+                  deviceAge.invalidate();
                   next->deviceMicroseconds=timer.nsecsElapsed()/1000;
-                  if(next->canceled){stop();return;}
+                  if(next->canceled)return false;
                   QAudioFormat format;format.setSampleRate(next->rate);format.setChannelCount(2);
                   format.setSampleSize(32);format.setSampleType(QAudioFormat::Float);
                   format.setByteOrder(QAudioFormat::LittleEndian);format.setCodec("audio/pcm");
-                  bool integer=false;
-                  if(!outputDevice.isFormatSupported(format)) {
-                        format.setSampleSize(16);format.setSampleType(QAudioFormat::SignedInt);integer=true;
+                  const bool integer=!outputDevice.isFormatSupported(format);
+                  if(integer) {
+                        format.setSampleSize(16);format.setSampleType(QAudioFormat::SignedInt);
                         }
                   if(outputDevice.isNull()||!outputDevice.isFormatSupported(format)) {
-                        next->fail(QObject::tr("声音设备不能播放此采样格式。"));stop();return;
+                        next->fail(QObject::tr("声音设备不能播放此采样格式。"));return false;
                         }
-                  if(next->canceled){stop();return;}
-                  device=new RingDevice(next.get(),[](void* context){return static_cast<Session*>(context)->available();},
-                        [](void* context,float* samples,unsigned count,bool add){return static_cast<Session*>(context)->consume(samples,count,add);},owner,integer);
+                  if(next->canceled)return false;
+                  device=new RingDevice([](void* context,float* samples,unsigned count,bool add){
+                        return static_cast<Session*>(context)->consume(samples,count,add);},owner,integer);
                   audio=new QAudioOutput(outputDevice,format,owner);
-                  audio->setBufferSize(next->rate*(integer?4:8)/10);
-                  timer.restart();audio->start(device);next->startMicroseconds=timer.nsecsElapsed()/1000;
-                  if(qEnvironmentVariableIsSet("KUMO_MEDIA_PROFILE"))
-                        qInfo("Reference worker output: device %.3f ms, start %.3f ms",next->deviceMicroseconds.load()/1000.,next->startMicroseconds.load()/1000.);
-                  if(next->canceled){stop();return;}
-                  if(audio->error()!=QAudio::NoError){next->fail(QObject::tr("无法打开声音输出设备。请检查当前声音设备。"));stop();return;}
-                  next->started=true;
+                  audio->setBufferSize(format.bytesForDuration(32000));
                   clock=new QTimer(owner);clock->setInterval(10);clock->setTimerType(Qt::PreciseTimer);
-                  QObject::connect(clock,&QTimer::timeout,owner,[this] {
-                        if(!session||session->canceled){stop();return;}
-                        const qint64 frames=session->offset+audio->processedUSecs()*session->rate/1000000;
-                        session->outputFrames=session->loop?frames:qMin(session->total,frames);
-                        });
+                  QObject::connect(clock,&QTimer::timeout,owner,[this]{tick();});
+                  return true;
+                  }
+            void start(QObject* owner,const std::shared_ptr<Session>& next) {
+                  if(next->canceled)return;
+                  stop();
+                  if(audio && (audio->format().sampleRate()!=next->rate ||
+                        audio->state()==QAudio::StoppedState || audio->error()==QAudio::FatalError)) close();
+                  const bool reuse=audio;
+                  if(!reuse && !open(owner,next))return;
+                  session=next;
+                  QElapsedTimer timer;timer.start();
+                  origin=reuse ? audio->processedUSecs() : 0;
+                  device->bind(next);
+                  if(!reuse)audio->start(device);
+                  else if(audio->state()==QAudio::SuspendedState)audio->resume();
+                  next->startMicroseconds=timer.nsecsElapsed()/1000;
+                  bufferMs=qMax(1,int(audio->format().durationForBytes(audio->bufferSize())/1000));
+                  next->deviceBufferMs=bufferMs;
+                  next->reused=reuse;
                   clock->start();
+                  if(next->canceled){stop();return;}
+                  if(audio->state()==QAudio::StoppedState || audio->error()==QAudio::FatalError) {
+                        next->fail(QObject::tr("无法打开声音输出设备。请检查当前声音设备。"));
+                        close();return;
+                        }
+                  next->started=true;
                   }
             };
       QThread _thread;
@@ -141,8 +218,12 @@ public:
             }
       ~OutputThread() {
             const auto state=_state;
-            QMetaObject::invokeMethod(_owner,[state]{state->stop();},Qt::BlockingQueuedConnection);
+            QMetaObject::invokeMethod(_owner,[state]{state->close();},Qt::BlockingQueuedConnection);
             _thread.quit();_thread.wait();
+            }
+      void prepare() {
+            const auto state=_state;
+            QMetaObject::invokeMethod(_owner,[state]{state->prepare();},Qt::QueuedConnection);
             }
       void start(const std::shared_ptr<Session>& session) {
             const auto state=_state;auto owner=_owner;
@@ -185,6 +266,7 @@ double ReferenceMediaProject::sourcePosition(const QString& path,const QString& 
 QVariantMap ReferenceMediaProject::diagnostics()const {
       if(!_session)return {};auto s=_session;
       return {{"sampleRate",s->rate},{"bufferFrames",131072},{"audioTracks",int(s->lanes.size())},{"underruns",qulonglong(s->underruns.load())},{"outputFrames",s->outputFrames.load()},{"boundedBytes",qint64(s->lanes.size())*131072*8},
+            {"deviceReused",s->reused.load()},{"deviceBufferMs",s->deviceBufferMs.load()},
             {"outputStarted",s->started.load()},{"deviceMilliseconds",s->deviceMicroseconds.load()/1000.},{"outputStartMilliseconds",s->startMicroseconds.load()/1000.}};
       }
 QVariantMap ReferenceMediaProject::setTracks(const QVariantList& values) {
@@ -192,6 +274,12 @@ QVariantMap ReferenceMediaProject::setTracks(const QVariantList& values) {
       if(values.size()>16)return {{"error",tr("本次最多使用 16 条音频。")}};
       QSet<QString> ids;
       for(auto value:values){auto v=value.toMap();QString id=v.value("id").toString();if(id.isEmpty()||ids.contains(id))return {{"error",tr("音轨名称对应的编号重复或缺失。")}};ids.insert(id);}
+      // Resolve the system default off the GUI thread while the first
+      // waveform loads. No audio device is opened until the user presses play.
+      if(_tracks.isEmpty() && !values.isEmpty()){
+            if(!_output)_output.reset(new OutputThread);
+            _output->prepare();
+            }
       _tracks=values;emit tracksChanged();return {{"ok",true}};
       }
 QVariantMap ReferenceMediaProject::setTrackMix(const QVariantList& values,const QString& changedId) {
@@ -252,7 +340,7 @@ QVariantMap ReferenceMediaProject::start(const QVariantMap& plan) {
                   });
             }
       const auto initialMix=plan.value("mixTracks").toList();if(!initialMix.isEmpty()){const auto result=setTrackMix(initialMix);if(result.contains("error")){stop();return result;}for(size_t lane=0;lane<s->gains.size();++lane)s->currentGains[lane]=s->gains[lane]->load(std::memory_order_relaxed);}
-      _timer.start();emit changed();return {{"ok",true},{"preparing",true}};
+      _timer.setTimerType(Qt::PreciseTimer);_timer.start(s->joint ? 30 : 8);emit changed();return {{"ok",true},{"preparing",true}};
       }
 void ReferenceMediaProject::mix(void* context,float* buffer,unsigned count,int frame,bool playing) {
       auto s=static_cast<Session*>(context);if(s->canceled)return;
@@ -265,10 +353,12 @@ void ReferenceMediaProject::mix(void* context,float* buffer,unsigned count,int f
 void ReferenceMediaProject::poll() {
       auto s=_session;if(!s)return;
       if(s->canceled){QString error;{QMutexLocker lock(&s->errorsMutex);error=s->error;}const bool underrun=s->underruns.load()>0;stop();_status=underrun?tr("音频准备跟不上播放，已停止以免位置错开。请减少同时播放的音轨。"):error.isEmpty()?tr("播放已停止。"):tr("音频无法播放：%1").arg(error);emit changed();return;}
-      if(!s->ready){bool ready=true;for(const auto& lane:s->lanes)if(lane->available()<qMin<qint64>(8192,s->total-s->offset)&&!lane->done.load())ready=false;s->ready=ready;}
+      if(!s->ready){bool ready=true;for(const auto& lane:s->lanes)if(lane->available()<qMin<qint64>(s->joint ? 8192 : qMax(4096,s->rate/12),s->total-s->offset)&&!lane->done.load())ready=false;s->ready=ready;}
+      if(!s->ready)return;
       if(s->discontinuous){stop();_status=tr("乐谱播放位置改变，联合播放已停止。请从新的位置重新开始。");emit changed();return;}
       if(s->ready&&!s->started&&!s->outputRequested&&!s->attached){
             if(s->joint){if(!_host.attach||!_host.attach(&ReferenceMediaProject::mix,s.get())){stop();_status=tr("联合播放输出正被使用，请停止另一次播放。");emit changed();return;}s->attached=true;setProperty("prepared",true);_status=tr("音频已准备，等待乐谱开始。");emit changed();return;}
+            _timer.setInterval(30);
             s->outputRequested=true;if(!_output)_output.reset(new OutputThread);_output->start(s);
             _status=tr("正在打开声音输出…");
             }

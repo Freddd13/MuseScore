@@ -9,7 +9,7 @@ namespace KumoAudio {
 struct SpectrumRequest {
     QString path;
     double fromMs = 0, untilMs = 8000;
-    // fftSize is the Hann window length; the low preset uses a 2x padded transform.
+    // Legacy preset IDs select a family of centred bass, mid and attack windows.
     int columns = 256, rows = 352, fftSize = 16384;
     double lowPitch = 20.5, highPitch = 108.5, tuning = 440;
 };

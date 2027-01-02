@@ -926,3 +926,6 @@ Studio 默认	mscore/workflow/workspaceviews.cpp	bool preferStudio()	101	全局�
 三连音	mscore/events.cpp	input.moveInputPos(el);	616	鼠标重选输入时值	mtest/mscore/pluginhost/rework_187_tests.inc
 琶音	libmscore/playbacktiming.cpp	double arpeggioFirstMs	74	整组最晚起音	mtest/mscore/pluginhost/rework_187_tests.inc
 钢琴名称	mscore/workflow/pianotouch.cpp	QString currentPianoName	168	触键响应与当前乐器	mtest/mscore/pluginhost/rework_187_tests.inc
+检视器	mscore/inspector/inspectorBase.cpp	void InspectorBase::checkDifferentValues	341	只刷新改变的控件状态	mtest/mscore/pluginhost/rework_187_tests.inc
+原曲定位	mscore/referenceaudio/mediaproject.cpp	class RingDevice	28	输出设备复用与切换缓冲	mtest/mscore/pluginhost/rework_187_tests.inc
+钢琴频谱	mscore/referenceaudio/spectrum.cpp	class PitchBand	43	分频多窗与峰值定位	mtest/mscore/spectrum/tst_spectrum.cpp

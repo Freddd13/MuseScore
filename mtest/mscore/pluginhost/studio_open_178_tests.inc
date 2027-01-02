@@ -16,7 +16,8 @@ if (qEnvironmentVariableIsSet("KUMO_STUDIO_OPEN")) {
     auto enable=main->findChild<QAction*>("kumo-workspace-studio");
     QVERIFY(enable&&enable->isEnabled());
     QVERIFY(menu->actions().contains(enable));
-    QTest::mouseClick(menu,Qt::LeftButton,Qt::NoModifier,menu->actionGeometry(enable).center());
+    if(enable->isChecked()) menu->close();
+    else QTest::mouseClick(menu,Qt::LeftButton,Qt::NoModifier,menu->actionGeometry(enable).center());
     QVERIFY(enable->isChecked());
     auto nav=main->findChild<QToolBar*>("kumoStudioBar");QVERIFY(nav);
     auto ear=nav->findChild<QToolButton*>("studio-transcribe");QVERIFY(ear);

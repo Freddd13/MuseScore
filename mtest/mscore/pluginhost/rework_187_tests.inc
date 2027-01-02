@@ -1,4 +1,51 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+if(qEnvironmentVariableIsSet("KUMO_EAR_CHECK")) {
+    const auto folder=QDir(qEnvironmentVariable("HARMONY_TEST_ARTIFACTS"));
+    auto demo=qEnvironmentVariable("KUMO_PIANO_STUDY");
+    auto target=main->readScore(demo);QVERIFY(target);
+    main->resize(1366,768);
+    main->setCurrentScoreView(main->appendScore(target));sequence->setScoreView(main->currentScoreView());
+    QTest::qWait(370);
+    auto ear=main->findChild<QToolButton*>("studio-transcribe");QVERIFY(ear);
+    QTest::mouseClick(ear,Qt::LeftButton);
+    auto chart=main->findChild<QWidget*>("transcriptionSpectrumCanvas");
+    QTRY_VERIFY(chart && chart->isVisible());
+    QTest::qWait(3800);
+    main->grab().save(folder.filePath("studio.png"));
+    const auto path=qEnvironmentVariable("KUMO_EAR_CHECK");
+    QPluginLoader loader(QCoreApplication::applicationDirPath()+"/kumo_referenceaudio");
+    auto factory=qobject_cast<KumoSpectrumFactory*>(loader.instance());QVERIFY(factory);
+    QScopedPointer<QObject> scope(factory->createSpectrum(nullptr));
+    auto session=scope.data();QVERIFY(session);
+    QTemporaryDir cache(folder.filePath("spectrum-XXXXXX"));QVERIFY(cache.isValid());
+    QVERIFY(QMetaObject::invokeMethod(session,"setCacheOptions",Q_ARG(QString,cache.path()),Q_ARG(int,32),Q_ARG(int,0)));
+    QVariantMap req{{"path",path},{"from",0.},{"until",8000.},{"columns",1024},{"rows",600},
+                    {"lowPitch",24.},{"highPitch",96.},{"fftSize",16384}};
+    auto project=[&](int step) {
+        QElapsedTimer clock;clock.start();
+        QVERIFY(QMetaObject::invokeMethod(session,"request",Q_ARG(QVariantMap,req)));
+        while(session->property("busy").toBool() && clock.elapsed()<20000) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents,8);
+            QThread::msleep(1);
+        }
+        auto raw=qvariant_cast<QImage>(session->property("image"));
+        QVERIFY2(!raw.isNull(),qPrintable(session->property("status").toString()));
+        const auto info=session->property("info").toMap();
+        const double analysis=clock.nsecsElapsed()/1e6;
+        auto image=colorSpectrum(raw,QVariantMap{{"palette",0},{"gain",0.},{"contrast",1.5}},false);
+        qInfo()<<"BAND"<<step<<analysis<<clock.nsecsElapsed()/1e6-analysis
+               <<info["computedBlocks"]<<info["cachedBlocks"]<<info["workerMs"];
+        if (!step) {
+            QVERIFY(raw.save(folder.filePath("levels.png")));
+            QVERIFY(image.save(folder.filePath("spectrum.png")));
+        }
+    };
+    project(0);
+    for (int i=1;i<=10;++i) {
+        req["from"]=double(i*115);req["until"]=8000.-double(i*70);project(i);
+    }
+    return;
+}
 if(qEnvironmentVariableIsSet("KUMO_HEAVY_CHECK")) {
     const auto folder=QDir(qEnvironmentVariable("HARMONY_TEST_ARTIFACTS"));
     QFile fixture(QString(TESTROOT)+"/mtest/libmscore/midi/timed-arpeggio.mscx");
@@ -56,8 +103,9 @@ if(qEnvironmentVariableIsSet("KUMO_HEAVY_CHECK")) {
     QTest::qWait(450);
     if(!qEnvironmentVariableIsSet("KUMO_LIGHT_CHECK")) {
         auto filter=main->findChild<QDockWidget*>("SelectionWindow");QVERIFY(filter);
-        main->removeDockWidget(filter);
-        main->splitDockWidget(palette, filter, Qt::Vertical);filter->show();palette->show();
+        main->removeDockWidget(filter);main->removeDockWidget(palette);
+        main->addDockWidget(Qt::LeftDockWidgetArea,palette);
+        main->addDockWidget(Qt::LeftDockWidgetArea,filter,Qt::Vertical);filter->show();palette->show();
         main->resizeDocks({palette,filter},{318,180},Qt::Vertical);
         auto ref=main->findChild<QDockWidget*>("kumoPanel/ReferencePlayer_MS3");QVERIFY(ref);
         main->resizeDocks({ref},{292},Qt::Vertical);
@@ -92,11 +140,13 @@ if(qEnvironmentVariableIsSet("KUMO_HEAVY_CHECK")) {
                 }
                 qInfo()<<"OUTPUT"<<i<<state["deviceMilliseconds"].toDouble()
                        <<state["outputStartMilliseconds"].toDouble()<<started/1e6<<elapsed.nsecsElapsed()/1e6
-                       <<state["outputStarted"].toBool()<<project->property("status");
-                if(!state["outputStarted"].toBool())break;
+                       <<state["outputStarted"].toBool()<<state["deviceReused"].toBool()<<state["deviceBufferMs"].toInt()
+                       <<project->property("status");
+                QVERIFY(state["outputStarted"].toBool());
+                QVERIFY(project->property("position").toDouble()>i*161);
                 QTest::qWait(90);
                 if(i%2==1) {
-                    QVERIFY(QMetaObject::invokeMethod(project,"stop"));QTest::qWait(100);
+                    QVERIFY(QMetaObject::invokeMethod(project,"stop"));QTest::qWait(i==5?1400:100);
                 }
             }
             QVERIFY(QMetaObject::invokeMethod(project,"stop"));QTest::qWait(180);

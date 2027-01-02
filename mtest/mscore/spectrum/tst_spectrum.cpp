@@ -101,7 +101,7 @@ class TestSpectrum : public QObject {
         QCOMPARE(qvariant_cast<QImage>(restored->property("image")), result);
     }
     void fixedBlocksReuseAcrossPanAndZoom() {
-        auto value=options(tone("fixed-block"));request(value);
+        auto value=options(tone("fixed-block", 44100, 1, false, 440, false, 0, false, 8));request(value);
         QTRY_VERIFY_WITH_TIMEOUT(!_session->property("busy").toBool(),10000);
         QCOMPARE(_session->property("info").toMap()["computedBlocks"].toInt(),1);
         value["from"]=450.;value["until"]=1800.;value["columns"]=384;request(value);

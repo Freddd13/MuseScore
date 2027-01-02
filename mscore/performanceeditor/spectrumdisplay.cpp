@@ -184,7 +184,7 @@ void SpectrumDisplayControls::reloadSettings() {
 QImage colorSpectrum(const QImage &raw, const QVariantMap &style, bool overlay) {
     if (raw.isNull())
         return {};
-    QColor low("#111925"), middle(style.value("middle", "#20a5b6").toString()),
+    QColor low("#0A0D12"), middle(style.value("middle", "#20a5b6").toString()),
         high(style.value("high", "#f5db87").toString());
     switch (style.value("palette").toInt()) {
     case 0:
@@ -204,10 +204,12 @@ QImage colorSpectrum(const QImage &raw, const QVariantMap &style, bool overlay) 
     }
     QVector<QRgb> table;
     table.reserve(256);
-    const double offset = style.value("gain", 0.).toDouble() / 85.,
+    const double gain = style.value("gain", 0.).toDouble(),
                  contrast = style.value("contrast", 1.).toDouble();
     for (int i = 0; i < 256; ++i) {
-        const double value = std::pow(qBound(0., i / 255. + offset, 1.), qBound(.25, contrast, 3.));
+        // Analysis retains 85 dB. Moving the display window never re-runs an FFT.
+        const double db=i*85./255.-85.+gain;
+        const double value=i ? std::pow(qBound(0.,(db+63.)/56.,1.),qBound(.25,contrast,3.)*.76) : 0.;
         const bool upper = value > .6;
         const QColor a = upper ? middle : low, b = upper ? high : middle;
         const double t = upper ? (value - .6) / .4 : value / .6;

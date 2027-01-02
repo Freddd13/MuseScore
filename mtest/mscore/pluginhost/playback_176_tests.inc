@@ -1,4 +1,7 @@
 // GPL-2.0-or-later. Playback, focus and restored piano failures from real use.
+#include "mscore/referenceaudio/spectrumfactory.h"
+#include "mscore/performanceeditor/spectrumdisplay.h"
+#include <QPluginLoader>
 #include "libmscore/pedal.h"
 #include "libmscore/spannermap.h"
 #include "mscore/workflow/notationkeys.h"

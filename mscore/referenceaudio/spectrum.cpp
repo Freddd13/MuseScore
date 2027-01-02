@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
+#include <array>
 #include "spectrum.h"
 #include "audioreader.h"
 #include <QObject>
@@ -19,7 +20,7 @@ QString spectrumKey(const SpectrumRequest &r) {
     QByteArray values;
     QDataStream stream(&values, QIODevice::WriteOnly);
     stream.setVersion(QDataStream::Qt_5_9);
-    stream << quint32(4) << file.absoluteFilePath() << file.size() << file.lastModified().toMSecsSinceEpoch()
+    stream << quint32(5) << file.absoluteFilePath() << file.size() << file.lastModified().toMSecsSinceEpoch()
            << r.fromMs << r.untilMs << r.columns << r.rows << r.fftSize << r.lowPitch << r.highPitch
            << r.tuning;
     return QString::fromLatin1(QCryptographicHash::hash(values, QCryptographicHash::Sha256).toHex());
@@ -35,6 +36,95 @@ QString validateSpectrumRequest(const SpectrumRequest &r) {
     }
     return {};
 }
+
+namespace {
+// Each band shares the same sample centre. Work at a lower frame rate
+// only in the bass, where the window is much longer than one time pixel.
+class PitchBand {
+    using Plan = std::unique_ptr<kiss_fftr_state,decltype(&free)>;
+    int size, stride, previous=-1;
+    double lower, upper, normalizer=0.;
+    Plan fft;
+    std::vector<float> window, input;
+    std::vector<kiss_fft_cpx> bins;
+    QVector<double> energy, levels;
+public:
+    PitchBand(int n, int hop, double from, double until, int rows)
+        : size(n),stride(hop),lower(from),upper(until),
+          fft(kiss_fftr_alloc(n,0,nullptr,nullptr),&free), window(n),input(n),
+          bins(n/2+1),energy(n/2+1),levels(rows) {
+        double sum=0;
+        for (int i=0;i<n;++i) {
+            // Four-term Blackman-Harris. Normalize coherent gain per band.
+            const double a=2.*3.14159265358979323846*i/(n-1);
+            window[i]=float(.35875-.48829*std::cos(a)+.14128*std::cos(2*a)-.01168*std::cos(3*a));
+            sum+=window[i];
+        }
+        normalizer=4./(sum*sum);
+    }
+    bool valid()const {return bool(fft);}
+    void analyze(const std::vector<float>& samples,int channels,const SpectrumRequest& r,
+                 SpectrumTile& tile,int x,bool final,const std::atomic_bool& cancel) {
+        if (!final && previous>=0 && x-previous<stride) return;
+        const double hz=double(tile.sampleRate)/size;
+        const int first=qMax(1,int(lower/hz)-1),last=qMin(size/2-1,int(std::ceil(upper/hz))+1);
+        if (last<first)return;
+        const int start=qMax(0,first-9),end=qMin(size/2,last+9);
+        std::fill(energy.begin()+start,energy.begin()+end+1,0.);
+        const int offset=(int(samples.size())/channels-size)/2*channels;
+        const double scale=normalizer/channels;
+        for (int c=0;c<channels;++c) {
+            if (cancel) return;
+            const float* center=samples.data()+offset+c;
+            for(int j=0;j<size;++j)input[j]=center[j*channels]*window[j];
+            kiss_fftr(fft.get(),input.data(),bins.data());
+            // Keep stereo channels independent, including phase-inverted sources.
+            for(int j=start;j<=end;++j)
+                energy[j]+=(double(bins[j].r)*bins[j].r+double(bins[j].i)*bins[j].i)*scale;
+        }
+        const int rows=r.rows;
+        const double pixels=rows/(r.highPitch-r.lowPitch);
+        const double spread=qMax(1.15,pixels*.18);
+        levels.fill(0.);
+        auto db=[&](int j){return 10.*std::log10(qMax(1.e-14,energy[j]));};
+        for(int j=first;j<=last;++j) {
+            if (energy[j]<3.e-9 || energy[j]<energy[j-1] || energy[j]<=energy[j+1])continue;
+            const double left=db(j-1),middle=db(j),right=db(j+1);
+            const double delta=qBound(-.5,.5*(left-right)/qMin(-1.e-6,left-2*middle+right),.5);
+            const double frequency=(j+delta)*hz;
+            if (frequency<lower || frequency>=upper) continue;
+            const double y=(r.highPitch-69.-12.*std::log2(frequency/r.tuning))*pixels-.5;
+            if(y<-2*spread || y>=rows+2*spread)continue;
+            // Median outside the central lobe is a local estimate of diffuse
+            // energy. Limit subtraction so a quiet inner part remains recoverable.
+            std::array<double,8> floor;
+            for(int i=0;i<4;++i) {
+                floor[i]=energy[qMax(start,j-5-i)];
+                floor[4+i]=energy[qMin(end,j+5+i)];
+            }
+            std::nth_element(floor.begin(),floor.begin()+3,floor.end());
+            const double prominence=middle-10.*std::log10(qMax(1.e-14,floor[3]));
+            const double level=middle-.25*(left-right)*delta-qBound(0.,(18.-prominence)*.8,13.);
+            const int a=qMax(0,int(y-2.6*spread)),b=qMin(rows-1,int(y+2.6*spread));
+            for(int row=a;row<=b;++row) {
+                const double distance=(row-y)/spread;
+                levels[row]=qMax(levels[row],level+85.-15.*distance*distance);
+            }
+        }
+        for(int row=0;row<rows;++row) {
+            const int brightness=qBound(0,qRound(levels[row]*255./85.),255);
+            auto data=tile.image.scanLine(row);
+            if (previous>=0 && x>previous+1) {
+                const int prior=data[previous];
+                for (int i=previous+1;i<x;++i)
+                    data[i]=uchar(qMax(int(data[i]),prior+(brightness-prior)*(i-previous)/(x-previous)));
+            }
+            data[x]=uchar(qMax(int(data[x]),brightness));
+        }
+        previous=x;
+    }
+};
+} // namespace
 
 SpectrumTile spectrum(const SpectrumRequest &r, const std::atomic_bool &cancel) {
     SpectrumTile tile;
@@ -52,30 +142,21 @@ SpectrumTile spectrum(const SpectrumRequest &r, const std::atomic_bool &cancel) 
             tile.error = QObject::tr("无法读取音频：%1").arg(r.path);
         return tile;
     }
-    const int rate = reader.rate(), channels = reader.channels(), n = r.fftSize;
-    // Twofold zero padding in the low-pitch preset smooths frequency-bin positions.
-    // The Hann window length still determines actual frequency resolution.
-    const int fftLength = n == 32768 ? n * 2 : n;
-    tile.sampleRate = rate;
-    tile.durationMs = double(reader.frames()) * 1000. / rate;
-    using Fft = std::unique_ptr<kiss_fftr_state, decltype(&free)>;
-    Fft fft(kiss_fftr_alloc(fftLength, 0, nullptr, nullptr), &free);
-    if (!fft) {
-        tile.error = QObject::tr("频谱计算内存不足。");
+    const int rate=reader.rate(),channels=reader.channels();
+    tile.sampleRate=rate;
+    tile.durationMs=double(reader.frames())*1000./rate;
+    const int preset=r.fftSize==4096?16384:r.fftSize==32768?65536:32768;
+    const int n=rate<32000 ? preset/2 : (rate>64000 ? qMin(131072,preset*2) : preset);
+    const double msPerColumn=(r.untilMs-r.fromMs)/r.columns;
+    const int hop=qBound(1,int(50./qMax(1.,msPerColumn)),5);
+    PitchBand bass(n,hop,0,155.,r.rows);
+    PitchBand mid(n/4,1,145.,730.,r.rows);
+    PitchBand treble(n/16,1,680.,rate/2.,r.rows);
+    if(!bass.valid() || !mid.valid() || !treble.valid()){
+        tile.error=QObject::tr("频谱计算内存不足。");
         return tile;
     }
-    std::vector<float> samples(size_t(n) * channels, 0), input(size_t(fftLength), 0);
-    std::vector<kiss_fft_cpx> bins(size_t(fftLength / 2 + 1));
-    QVector<double> window(n), energy(fftLength / 2 + 1), binPositions(r.rows);
-    double windowSum = 0;
-    for (int i = 0; i < n; ++i) {
-        window[i] = .5 - .5 * std::cos(2. * 3.14159265358979323846 * i / (n - 1));
-        windowSum += window[i];
-    }
-    for (int y = 0; y < r.rows; ++y) {
-        const double pitch = r.highPitch - (y + .5) / r.rows * (r.highPitch - r.lowPitch);
-        binPositions[y] = r.tuning * std::pow(2., (pitch - 69.) / 12.) * fftLength / rate;
-    }
+    std::vector<float> samples(size_t(n)*channels,0);
     tile.image = QImage(r.columns, r.rows, QImage::Format_Grayscale8);
     tile.image.fill(0);
     qint64 buffered = -1;
@@ -104,33 +185,10 @@ SpectrumTile spectrum(const SpectrumRequest &r, const std::atomic_bool &cancel) 
         const auto count = reader.read(samples.data() + size_t(retained) * channels, n - retained);
         std::fill(samples.begin() + size_t(retained + count) * channels, samples.end(), 0);
         buffered = wanted;
-        energy.fill(0);
-        // Add channel powers; opposite stereo phases must not erase a real note.
-        for (int channel = 0; channel < channels && !cancel; ++channel) {
-            for (int i = 0; i < n; ++i)
-                input[size_t(i)] = float(samples[size_t(i) * channels + channel] * window[i]);
-            kiss_fftr(fft.get(), input.data(), bins.data());
-            for (int i = 0; i <= fftLength / 2; ++i)
-                energy[i] += (double(bins[size_t(i)].r) * bins[size_t(i)].r +
-                              double(bins[size_t(i)].i) * bins[size_t(i)].i) /
-                             channels;
-        }
-        const double normalization = 4. / (windowSum * windowSum);
-        for (int y = 0; y < r.rows; ++y) {
-            const double position = binPositions[y];
-            if (position < 1 || position >= fftLength / 2)
-                continue;
-            const int left = int(position);
-            double power = energy[left] * (1. - (position - left)) + energy[left + 1] * (position - left);
-            // At high pitches, one display row spans several FFT bins.
-            const double rowBand = position * (std::pow(2., (r.highPitch - r.lowPitch) / r.rows / 24.) - 1.);
-            if (rowBand > .75)
-                for (int i = qMax(1, int(std::ceil(position - rowBand)));
-                     i <= qMin(fftLength / 2, int(std::floor(position + rowBand))); ++i)
-                    power = qMax(power, energy[i]);
-            const double db = 10. * std::log10(qMax(1e-14, power * normalization));
-            tile.image.scanLine(y)[x] = uchar(qBound(0, qRound((db + 85.) / 85. * 255.), 255));
-        }
+        const bool last=x+1==r.columns || ms+msPerColumn>=tile.durationMs;
+        bass.analyze(samples,channels,r,tile,x,last,cancel);
+        mid.analyze(samples,channels,r,tile,x,last,cancel);
+        treble.analyze(samples,channels,r,tile,x,last,cancel);
     }
     if (cancel)
         tile.image = QImage();

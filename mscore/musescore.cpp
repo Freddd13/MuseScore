@@ -7131,6 +7131,7 @@ void MuseScore::cmd(QAction* a)
 
 void MuseScore::endCmd(bool undoRedo)
       {
+      bool selectionRefreshed = false;
 #ifdef SCRIPT_INTERFACE
       getPluginEngine()->beginEndCmd(this, undoRedo);
 #endif
@@ -7203,6 +7204,7 @@ void MuseScore::endCmd(bool undoRedo)
                   cs->setSelectionChanged(false);
                   SelState ss = cs->selection().state();
                   selectionChanged(ss);
+                  selectionRefreshed = true;
                   }
 
             if (cv)
@@ -7215,8 +7217,10 @@ void MuseScore::endCmd(bool undoRedo)
             }
       else {
             selectionChanged(SelState::NONE);
+            selectionRefreshed = true;
             }
-      updateInspector();
+      if (!selectionRefreshed)
+            updateInspector();
       updatePaletteBeamMode();
 #ifdef SCRIPT_INTERFACE
       getPluginEngine()->endEndCmd(this);
