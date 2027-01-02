@@ -217,7 +217,7 @@ void PerformanceEditor::revealTick(int tick)
       if (!_score || !isVisible()) return;
       const double position=xForTick(tick,false);
       if(position<PerformanceViewport::gutter+24 || position>_canvas->width()-24){
-            pauseFollow();_scroll->setValue(qMax(0,leftTickForAnchor(tick,PerformanceViewport::gutter+(_canvas->width()-PerformanceViewport::gutter)*.35)));
+            pauseFollow();_scroll->setValue(leftTickForAnchor(tick,PerformanceViewport::gutter+(_canvas->width()-PerformanceViewport::gutter)*.35));
             }
       updateSurfaces();
       }
@@ -225,6 +225,14 @@ void PerformanceEditor::locateSelection()
       {
       if (!_score) return;
       const auto selected = _score->selection().noteList();
+#ifdef SCRIPT_INTERFACE
+      int from, until;
+      if (selected.size() <= 1 && _timingEditor && _timingEditor->selectedSpan(from, until)) {
+            seek(qMax(0, from));
+            revealTick(from);
+            return;
+            }
+#endif
       if (!selected.empty()) seek(selected.front()->tick().ticks());
       }
 void PerformanceEditor::zoomTimeline(double factor, double x)

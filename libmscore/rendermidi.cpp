@@ -457,7 +457,11 @@ static void collectNote(EventMap* events, int channel, const Note* note, qreal v
                   }
 
             velo *= velocityMultiplier;
-            const auto source = PlaybackEnvelope::eventSource(note,e);
+            // The partner index also identifies the written note in the editor.
+            // Preserve the original, first-note dynamics for unshaped tremolos.
+            const auto tremolo = e.velocitySourceIndex() >= 0 ? note->chord()->tremolo() : nullptr;
+            const auto source = tremolo && !tremolo->playbackEnvelope().mode()
+                  ? note : PlaybackEnvelope::eventSource(note,e);
             if (source != note) {
                   if (!source->play() || source->hidden()) continue;
                   qreal multiplier=1;
@@ -1460,7 +1464,7 @@ void renderTremolo(Chord* chord, QList<NoteEventList>& ell)
                               for (int i = 0; i < n; ++i) {
                                     events->append(NoteEvent(0, l * i * 2, l));
                                     events->append(NoteEvent(dpitch, l * i * 2 + l, l));
-                                    if (tremolo->playbackEnvelope().mode() && c2->playEventType()==PlayEventType::Auto)
+                                    if (c2->playEventType()==PlayEventType::Auto)
                                           events->last().setVelocitySourceIndex(k);
                                     }
                               }
@@ -1477,7 +1481,7 @@ void renderTremolo(Chord* chord, QList<NoteEventList>& ell)
                               int dpitch = p2-p1;
                               for (int i = 0; i < n; ++i) {
                                     events->append(NoteEvent(dpitch, l * i * 2 + l, l));
-                                    if (tremolo->playbackEnvelope().mode() && c2->playEventType()==PlayEventType::Auto)
+                                    if (c2->playEventType()==PlayEventType::Auto)
                                           events->last().setVelocitySourceIndex(k);
                                     }
                               }

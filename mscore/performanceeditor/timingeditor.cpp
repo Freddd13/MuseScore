@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Freddd13 and contributors; GPL-2.0-or-later.
+#include "libmscore/playbackenvelope.h"
 #include "libmscore/playbacktiming.h"
 #include "libmscore/trill.h"
 #include "libmscore/spannermap.h"
@@ -154,6 +155,20 @@ void TimingEditor::resetRead()
     _next = nullptr;
     _stale = 0;
 }
+void TimingEditor::scoreNotePressed(const QPoint& pos)
+{
+    // Clicking the same written note is a return from one attack to all
+    // of its strokes. The native selection itself need not change.
+    if (_chosen.isEmpty() || !_editor->_view || !available()) return;
+    auto view = _editor->_view;
+    auto item = view->elementNear(view->toLogical(pos));
+    if (!item || !item->isNote() || !item->selected()) return;
+    applyHits(true);
+    _chosen.clear();
+    _editor->updateSurfaces();
+    _editor->status();
+}
+
 void TimingEditor::scoreSelectionChanged()
 {
     if (_chosen.isEmpty()) return;
@@ -161,14 +176,19 @@ void TimingEditor::scoreSelectionChanged()
         _chosen.clear();
         return;
     }
-    // Editing an event also refreshes the score selection. Retain the
-    // selected attacks until their written note leaves the selection.
-    QSet<quintptr> owners;
-    for (auto note : _score->selection().noteList()) owners.insert(quintptr(note));
-    for (auto it = _chosen.begin(); it != _chosen.end();) {
-        if (owners.contains(it->first)) ++it;
-        else it = _chosen.erase(it);
+    // An alternating tremolo stores both sets of strokes on chord 1.
+    // Match by displayed note, keeping the storage key for the actual edit.
+    if (!available()) return; // readNext reconciles the keys on completion.
+    QSet<Key> keep;
+    for (auto note : _score->selection().noteList()) {
+        const auto index = _editor->_noteIndex.value(note, -1);
+        const auto hits = _byNote.equal_range(index);
+        for (auto it = hits.first; it != hits.second; ++it) {
+            const auto key = _rows[it.value()].key();
+            if (_chosen.contains(key)) keep.insert(key);
+        }
     }
+    _chosen.swap(keep);
 }
 
 void TimingEditor::contextChanged()
@@ -177,7 +197,7 @@ void TimingEditor::contextChanged()
         if (_ready || _next || _read.isActive()) resetRead();
         return;
     }
-    if (!_editor->_score || !_editor->isVisible() || (!isVisible() && !_editor->_canvas->isVisible()) ||
+    if (!_editor->_score || (!_editor->_noteCanvas->isVisible() && !_editor->_canvas->isVisible()) ||
         (_editor->_midiTracks && _editor->_midiTracks->active())) {
         resetRead();
         _score = nullptr;
@@ -282,7 +302,7 @@ static QString ornamentName(Note* owner)
 }
 void TimingEditor::readNext()
 {
-    if (!_score || (!isVisible() && !_editor->_canvas->isVisible()) || !_editor->isVisible()) {
+    if (!_score || (!_editor->_noteCanvas->isVisible() && !_editor->_canvas->isVisible())) {
         resetRead();
         return;
     }
@@ -328,7 +348,11 @@ void TimingEditor::readNext()
             if (event.type() != ME_NOTEON || !event.noteEventOwner() || event.noteEventIndex() < 0)
                 continue;
             auto owner = const_cast<Note*>(event.noteEventOwner());
-            const auto source = event.note();
+            const auto& strokes = owner->playEvents();
+            if (event.noteEventIndex() >= strokes.size()) continue;
+            const auto& stroke = strokes.at(event.noteEventIndex());
+            const auto source = stroke.velocitySourceIndex() >= 0
+                ? PlaybackEnvelope::eventSource(owner, stroke) : event.note();
             const int noteIndex = _editor->_noteIndex.value(source, -1);
             if (noteIndex < 0)
                 continue;
@@ -410,7 +434,7 @@ void TimingEditor::readNext()
         if (_editor->_notes[row.noteIndex].selected && _chosen.contains(row.key()))
             selectedKeys.insert(row.key());
     _chosen.swap(selectedKeys);
-    if (!_chosen.isEmpty()) _editor->status();
+    if (!_chosen.isEmpty() || _score->selection().element()) _editor->status();
     _signature = signature();
     ++_builds;
     readyMessage();
@@ -432,12 +456,14 @@ QRectF TimingEditor::rectangle(const Row& row) const
     return {x, _editor->_viewport.pitchY(row.pitch) + 1, qMax(3., end - x - 1),
             qMax(2., _editor->_viewport.rowHeight - 2)};
 }
-QVector<int> TimingEditor::visibleRows() const
+QVector<int> TimingEditor::visibleRows(bool parameter) const
 {
     if (!available())
         return {};
-    const int from = _editor->tickForX(PerformanceViewport::gutter - 8, false),
-              until = _editor->tickForX(_editor->_noteCanvas->width(), false);
+    // The roll and the controller lane can be docked in different windows.
+    const auto canvas = parameter ? _editor->_canvas : _editor->_noteCanvas;
+    const int from = _editor->tickForX(PerformanceViewport::gutter - 8, false, false),
+              until = _editor->tickForX(canvas->width() + 8, false, false);
     auto rows = _intervals.query(from, until);
     if (_drag)
         for (int i : _targets)
@@ -471,7 +497,7 @@ void TimingEditor::paint(QPainter& painter, const QRectF& area)
         return;
     const auto& colors = _editor->_appearance.colors;
     auto rows = visibleRows();
-    std::stable_partition(rows.begin(),rows.end(),[this](int i){return !selected(i);});
+    std::stable_partition(rows.begin(),rows.end(),[this](int i){return !highlighted(i);});
     for (int i : rows) {
         const auto& row = _rows[i];
         const auto& note = _editor->_notes[row.noteIndex];
@@ -480,7 +506,7 @@ void TimingEditor::paint(QPainter& painter, const QRectF& area)
             continue;
         const bool ornament = expanded(row.noteIndex);
         if (!active() && !ornament) continue;
-        const bool marked = ornament ? selected(i) : note.selected;
+        const bool marked = ornament ? highlighted(i) : note.highlighted();
         const auto rect = rectangle(row);
         if (!rect.intersects(area))
             continue;
@@ -826,7 +852,9 @@ void TimingEditor::restore(int scope)
 QVariantMap TimingEditor::state() const
 {
     QVariantList rows;
-    for (int i : visibleRows()) {
+    const bool lane = _editor->_canvas->isVisible() &&
+        (!_editor->_noteCanvas->isVisible() || _editor->_canvas->width() >= _editor->_noteCanvas->width());
+    for (int i : visibleRows(lane)) {
         const auto& row = _rows[i];
         const auto& note = _editor->_notes[row.noteIndex];
         rows.append(QVariantMap{{"index", i},
@@ -839,6 +867,7 @@ QVariantMap TimingEditor::state() const
                                 {"track", note.track},
                                 {"enabled", note.enabled},
                                 {"selected", selected(i)},
+                                {"highlighted", highlighted(i)},
                                 {"ornament", row.ornament},
                                 {"strength", eventValue(i)},
                                 {"handle", velocityPoint(i)},

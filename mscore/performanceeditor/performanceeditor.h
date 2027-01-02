@@ -76,6 +76,8 @@ class PerformanceEditor : public QWidget, public MuseScoreView {
             QVector<GeneratedVelocity> generatedVelocities;
             QString dynamicText;
             int markBase = -1;
+            bool inspected = false;
+            bool highlighted() const { return selected || inspected; }
             };
       void cacheGeneratedVelocity(NoteInfo&, int);
       QPair<int,int> generatedVelocityRange(const NoteInfo&, Note::ValueType, int) const;

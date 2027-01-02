@@ -7,6 +7,8 @@ namespace Ms {
 void PerformanceEditor::cacheGeneratedVelocity(NoteInfo& info, int method)
       {
       if(info.note->chord()->playEventType()!=PlayEventType::Auto) return;
+      const auto marking=info.note->chord()->tremolo();
+      if(marking && !marking->playbackEnvelope().mode()) return;
       auto capture=[&](const Note* owner) {
             bool generated=false;
             for(const auto& event:owner->playEvents()) if(event.velocitySourceIndex()>=0 || event.velocityFactor()!=1) { generated=true; break; }

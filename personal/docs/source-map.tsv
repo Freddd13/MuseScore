@@ -948,3 +948,8 @@ Studio 默认	mscore/workflow/workspaceviews.cpp	bool preferStudio()	101	全局�
 结束平移	mscore/events.cpp	void ScoreView::mouseReleaseEvent	333	松手提交末次位置，切换状态取消未交付帧	mtest/mscore/pluginhost/pan_191_tests.inc
 原曲谱段浮标	mscore/workflow/referencecontrols.cpp	connect(_view, &ScoreView::viewRectChanged	383	随视图定位原曲播放按钮与范围	mtest/mscore/pluginhost/pan_191_tests.inc
 试写浮标	mscore/workflow/regionalcontrols.cpp	connect(view, &ScoreView::viewRectChanged	298	在可见视口重画前同步试写标记	mtest/mscore/pluginhost/pan_191_tests.inc
+力度区显示范围	mscore/performanceeditor/timingeditor.cpp	QVector<int> TimingEditor::visibleRows	459	分别按卷帘和力度区宽度读取可见事件	mtest/mscore/pluginhost/hits_191_tests.inc
+震音定位	mscore/performanceeditor/ornamentevents.cpp	bool TimingEditor::selectedSpan	74	按实际发声起止定位选区并显示相对力度	mtest/mscore/pluginhost/hits_191_tests.inc
+记号高亮	mscore/performanceeditor/performanceeditor.cpp	static bool inspectedStroke	700	点记号只高亮受它控制的发声，保留谱面选择	mtest/mscore/pluginhost/hits_191_tests.inc
+双音震音归属	libmscore/rendermidi.cpp	void renderTremolo(Chord* chord	1398	保留交替发声与两个音头的对应	mtest/mscore/pluginhost/hits_191_tests.inc
+辅助力度通道	mscore/performanceeditor/controllerdeck.cpp	QString drawNotes(QPainter& painter	190	按主通道的展开事件绘制与点选	mtest/mscore/pluginhost/hits_191_tests.inc

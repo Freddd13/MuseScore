@@ -1,4 +1,6 @@
 // GPL-2.0-or-later. Playback, focus and restored piano failures from real use.
+#include "mscore/workflow/editorareas.h"
+#include "libmscore/tremolo.h"
 #include <QBackingStore>
 #include <QScrollBar>
 #include <QScrollArea>
@@ -77,6 +79,7 @@ void TestPluginHost::panelsPlaybackRecovery176()
     auto palette=main->getPaletteWidget();QVERIFY(palette);
     main->resizeDocks({palette},{260},Qt::Horizontal);
     auto paletteView=const_cast<QQuickView*>(palette->view());QVERIFY(paletteView);
+    #include "hits_191_tests.inc"
     #include "pan_191_tests.inc"
     #include "grace_191_tests.inc"
 #include "voices_190_tests.inc"

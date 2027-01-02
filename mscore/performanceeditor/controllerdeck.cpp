@@ -45,7 +45,15 @@ class ControllerDeck::Lane final : public QWidget
     struct Dot {
         int index = -1, event = 0, value = 0;
         QPointF position;
+        int stroke = -1;
     };
+    int strokeBuild = 0;
+
+    bool currentStroke(const Dot& point) const {
+        auto timing = editor->_timingEditor;
+        return point.stroke>=0 && timing->available() && strokeBuild==timing->_builds
+            && point.stroke<timing->_rows.size();
+    }
     ControllerDeck* deck;
     PerformanceEditor* editor;
     Kind kind;
@@ -187,6 +195,20 @@ class ControllerDeck::Lane final : public QWidget
             painter.drawLine(gutter,qRound(middle),width(),qRound(middle));
         }
         const bool eventsReady = !editor->_snapshotDegraded && (!seq || seq->backgroundRenderingIdle());
+        auto timing = editor->_timingEditor;
+        if (kind == Velocity) {
+            // Use the same attacks as the main velocity lane, including attacks
+            // whose written note begins outside the current time window.
+            strokeBuild = timing->_builds;
+            for (int i : timing->visibleRows(true)) {
+                const auto& row = timing->_rows[i];
+                if (row.ornament.isEmpty() || !timing->expanded(row.noteIndex) ||
+                    !editor->_notes[row.noteIndex].enabled) continue;
+                const int value = timing->eventValue(i);
+                points.append({row.noteIndex, row.index, value,
+                    {x(row.on),height()-5.-(height()-11.)*value/127.},i});
+            }
+        }
         const auto indices=editor->_intervals.query(from,until);
         for (int index:indices) {
             const auto& note=editor->_notes[index];
@@ -210,6 +232,7 @@ class ControllerDeck::Lane final : public QWidget
                     points.append({index,i,value,{x(at),middle-qBound(-1.,double(value)/scale,1.)*(middle-6)}});
                 }
             } else {
+                if (timing->expanded(index)) continue;
                 const auto v=editor->_pending.value(note.note,{note.type,note.raw});
                 if (note.base<0 && v.type==Note::ValueType::OFFSET_VAL) continue;
                 const int value=NoteVelocity::effective(note.base,v.type,v.raw);
@@ -220,7 +243,8 @@ class ControllerDeck::Lane final : public QWidget
         bool mixed=false;
         for (bool selected : {false,true}) for (const auto& point:points) {
             const auto& n=editor->_notes[point.index];
-            if(n.selected!=selected)continue;
+            const bool accent = point.stroke>=0 ? timing->highlighted(point.stroke) : n.highlighted();
+            if (accent!=selected) continue;
             const auto pos=point.position;
             const QColor color=selected ? colors[PerformanceAppearance::Selection] :
                 offset() ? QColor(kind==Start ? "#A6D4FF":"#E6BB80") :
@@ -280,6 +304,10 @@ class ControllerDeck::Lane final : public QWidget
         if (event->type()==QEvent::ToolTip && usable()) {
             auto help=static_cast<QHelpEvent*>(event);
             const auto point=nearest(help->pos());
+            if (currentStroke(point)) {
+                QToolTip::showText(help->globalPos(),editor->_timingEditor->label(point.stroke),this);
+                return true;
+            }
             if (point.index>=0) {
                 const QString change=offset()?tr("%1（%2 tick）").arg(offsetTime(point),deltaText(point.value)):
                     QString::number(point.value);
@@ -315,6 +343,10 @@ class ControllerDeck::Lane final : public QWidget
         } else if (event->button()==Qt::LeftButton) {
             const Dot hit=nearest(start);
             if (hit.index<0) { editor->seek(tick(event->x()));return; }
+            if (currentStroke(hit)) {
+                editor->_timingEditor->choose(hit.stroke,event->modifiers(),false);
+                return;
+            }
             editor->selectIndices({hit.index},event->modifiers(),event->modifiers()==Qt::NoModifier);
             if(offset() && editor->_timingEditor->active() && event->modifiers()==Qt::NoModifier)
                 held=hit;
@@ -341,9 +373,15 @@ class ControllerDeck::Lane final : public QWidget
                         if (n.enabled && n.tick>=first && n.tick<=end) selection.append(index);
                     }
                 } else {
-                    for(const auto& dot:points)
-                        if(box.contains(dot.position.toPoint()) && !selection.contains(dot.index))
-                            selection.append(dot.index);
+                    auto timing = editor->_timingEditor;
+                    if (kind==Velocity)
+                        timing->_chosen=event->modifiers() & (Qt::ShiftModifier|Qt::ControlModifier)
+                            ? timing->selectedEvents() : QSet<TimingEditor::Key>();
+                    for (const auto& dot : points) {
+                        if (!box.contains(dot.position.toPoint())) continue;
+                        if (currentStroke(dot)) timing->_chosen.insert(timing->_rows[dot.stroke].key());
+                        if (!selection.contains(dot.index)) selection.append(dot.index);
+                    }
                 }
                 editor->selectIndices(selection,event->modifiers());
             } else if (held.index>=0 && qAbs(event->y()-start.y())>=2) {

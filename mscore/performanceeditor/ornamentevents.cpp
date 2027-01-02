@@ -1,4 +1,5 @@
 // Copyright (C) 2027 Freddd13 and contributors; GPL-2.0-or-later.
+#include "libmscore/notevelocity.h"
 #include "timingeditor.h"
 #include "performanceeditor.h"
 #include "libmscore/chord.h"
@@ -16,7 +17,7 @@
 namespace Ms {
 bool TimingEditor::velocityMode() const
 {
-    return _editor->_parameter->currentIndex() == 0 && !_editor->rangeKind()
+    return _editor->_parameter->currentIndex() == 0
         && !_editor->comparisonActive() && _score->QObject::property("kumoVelocitySuggestion").toMap().isEmpty();
 }
 
@@ -37,6 +38,11 @@ bool TimingEditor::selected(int i) const
     for (auto it=siblings.first; it!=siblings.second; ++it)
         if (_chosen.contains(_rows[it.value()].key())) return false;
     return true;
+}
+
+bool TimingEditor::highlighted(int i) const
+{
+    return selected(i) || _editor->_notes[_rows[i].noteIndex].inspected;
 }
 
 QSet<TimingEditor::Key> TimingEditor::selectedEvents() const
@@ -63,8 +69,44 @@ QString TimingEditor::pitchName(int i) const
     return QString::fromUtf8(keys[r.pitch%12]) + QString::number(r.pitch/12-1);
 }
 
+// Only explicit navigation uses this span. Selecting or inspecting a mark
+// must never pan or rescale a timeline the user is working on.
+bool TimingEditor::selectedSpan(int& from, int& until) const
+{
+    if (!available() || _expandedNotes.isEmpty() || (_write && _write->isChecked()))
+        return false;
+    bool found = false;
+    for (int index : _expandedNotes) {
+        const auto& note = _editor->_notes[index];
+        if (!note.enabled || !note.highlighted()) continue;
+        const auto range = _byNote.equal_range(index);
+        for (auto it=range.first; it!=range.second; ++it) {
+            if (!highlighted(it.value())) continue;
+            const auto& row = _rows[it.value()];
+            from = found ? qMin(from, row.on) : row.on;
+            until = found ? qMax(until, row.end+1) : row.end+1;
+            found = true;
+        }
+    }
+    return found;
+}
+
 QString TimingEditor::selectedOrnament() const
 {
+    if (available() && _chosen.isEmpty() && _editor->_selectedIndices.isEmpty()
+        && _score->selection().element() && velocityMode()) {
+        int count = 0;
+        QString name;
+        for (int n : _expandedNotes) {
+            const auto& note = _editor->_notes[n];
+            if (!note.inspected || !note.enabled || !expanded(n)) continue;
+            const auto hits = _byNote.equal_range(n);
+            for (auto it = hits.first; it != hits.second; ++it) {
+                if (count++ == 0) name = _rows[it.value()].ornament;
+            }
+        }
+        if (count) return tr("%1 · %2 次发声 · 点柱顶选一次，右键拖动框选").arg(name).arg(count);
+    }
     if (_chosen.size() != 1 || !available() || _editor->_selectedIndices.size() != 1)
         return {};
     for (int i : _byNote.values(*_editor->_selectedIndices.constBegin())) {
@@ -82,12 +124,26 @@ QString TimingEditor::label(int i) const
     return tr("%1展开 · 第 %2 音 %3 · 力度 %4").arg(r.ornament).arg(r.ordinal).arg(pitch).arg(eventValue(i));
 }
 
+int TimingEditor::displayVelocity(int i, int velocity) const
+{
+    if (!_editor->rangeKind()) return velocity;
+    const int base = _editor->_notes[_rows[i].noteIndex].base;
+    return NoteVelocity::offsetFor(base, velocity);
+}
+
+int TimingEditor::velocityFromDisplay(int i, int value) const
+{
+    if (!_editor->rangeKind()) return qBound(1, value, 127);
+    const int base = _editor->_notes[_rows[i].noteIndex].base;
+    return NoteVelocity::effective(qMax(1, base), Note::ValueType::OFFSET_VAL, value);
+}
+
 QPointF TimingEditor::velocityPoint(int i) const
 {
     const auto& row = _rows[i];
     const auto lane = _editor->velocityLane(row.noteIndex, _editor->laneRect(), false);
     if (lane.isEmpty()) return {-1000,-1000};
-    return {_editor->xForTick(row.on,false), _editor->yForValue(eventValue(i),lane)};
+    return {_editor->xForTick(row.on,false), _editor->yForValue(displayVelocity(i,eventValue(i)),lane)};
 }
 
 void TimingEditor::paintOrnamentVelocity(QPainter& paint, const QRectF& bounds)
@@ -96,8 +152,8 @@ void TimingEditor::paintOrnamentVelocity(QPainter& paint, const QRectF& bounds)
     paint.save();
     paint.setRenderHint(QPainter::Antialiasing);
     const auto clip = paint.clipBoundingRect().intersected(bounds).adjusted(-6,-6,6,6);
-    auto rows = visibleRows();
-    std::stable_partition(rows.begin(),rows.end(),[this](int i){ return !selected(i); });
+    auto rows = visibleRows(true);
+    std::stable_partition(rows.begin(),rows.end(),[this](int i){ return !highlighted(i); });
     for (int i : rows) {
         const auto& row = _rows[i];
         const auto& n = _editor->_notes[row.noteIndex];
@@ -106,8 +162,8 @@ void TimingEditor::paintOrnamentVelocity(QPainter& paint, const QRectF& bounds)
         if (p.x() < clip.left() || p.x() > clip.right()) continue;
         const auto lane = _editor->velocityLane(row.noteIndex,bounds,false);
         if (lane.isEmpty()) continue;
-        const double bottom = qBound(lane.top(),_editor->yForValue(1,lane),lane.bottom());
-        const bool accent = selected(i);
+        const double bottom = qBound(lane.top(),_editor->yForValue(_editor->rangeKind() ? 0 : 1,lane),lane.bottom());
+        const bool accent = highlighted(i);
         QColor ink = _editor->_appearance.noteColor(eventValue(i),n.track);
         const bool roundHead = row.ornament==tr("琶音") || row.ornament==tr("主音");
         if (!roundHead) ink.setBlue(qMax(130,ink.blue()));
@@ -145,15 +201,17 @@ int TimingEditor::hitExpanded(QPointF point, bool parameter) const
     if (!available() || point.x()<PerformanceViewport::gutter || (parameter && !velocityMode())) return -1;
     int result = -1;
     double best = 1e9;
-    for (int i : visibleRows()) {
+    for (int i : visibleRows(parameter)) {
         const auto& r = _rows[i];
         if (r.ornament.isEmpty() || !_editor->_notes[r.noteIndex].enabled) continue;
         double distance = 0;
         if (parameter) {
             const auto head = velocityPoint(i);
-            if (qAbs(point.x()-head.x())>5 || point.y()<head.y()-6) continue;
             const auto lane = _editor->velocityLane(r.noteIndex,_editor->laneRect(),false);
-            if (point.y()>lane.bottom()+3) continue;
+            if (lane.isEmpty() || qAbs(point.x()-head.x())>5) continue;
+            const auto base = _editor->yForValue(_editor->rangeKind() ? 0 : 1, lane);
+            if (point.y()<qMin(head.y(),base)-6 || point.y()>qMax(head.y(),base)+6
+                || point.y()<lane.top()-4 || point.y()>lane.bottom()+3) continue;
             distance = qAbs(point.x()-head.x()) + qMin(9.,qAbs(point.y()-head.y())*.3);
         } else {
             auto rect = rectangle(r);
@@ -190,7 +248,7 @@ void TimingEditor::addBoxHits(QVector<int>& indices, const QRectF& box, bool par
     if (!available() || _expandedNotes.isEmpty() || (_write && _write->isChecked()) || (parameter && !velocityMode())) return;
     indices.erase(std::remove_if(indices.begin(),indices.end(),[this](int n){return _expandedNotes.contains(n);}),indices.end());
     _chosen = (_editor->_selectionModifiers & (Qt::ShiftModifier|Qt::ControlModifier)) ? _beforeBox : QSet<Key>();
-    for (int i : visibleRows()) {
+    for (int i : visibleRows(parameter)) {
         const auto& row = _rows[i];
         if (row.ornament.isEmpty() || !_editor->_notes[row.noteIndex].enabled) continue;
         auto geometry = rectangle(row);
@@ -198,7 +256,8 @@ void TimingEditor::addBoxHits(QVector<int>& indices, const QRectF& box, bool par
             const auto pt = velocityPoint(i);
             const auto lane = _editor->velocityLane(row.noteIndex,_editor->laneRect(),false);
             if (lane.isEmpty()) continue;
-            geometry = QRectF(pt-QPointF(3,3),QPointF(pt.x()+3,lane.bottom()));
+            const auto base = qBound(lane.top(), _editor->yForValue(_editor->rangeKind() ? 0 : 1, lane), lane.bottom());
+            geometry = QRectF(pt,QPointF(pt.x(),base)).normalized().adjusted(-3,-3,3,3);
         }
         if (!geometry.intersects(box)) continue;
         _chosen.insert(row.key());
@@ -213,12 +272,11 @@ void TimingEditor::drawTo(QPointF point)
     _velocityDrag=true;
     const int anchor=_rows[_pressed].noteIndex;
     const auto lane = _editor->velocityLane(anchor,_editor->laneRect(),false);
-    const auto limit = [](int strength){ return qBound(1,strength,127); };
     if (_pencil) {
         const bool line = _editor->_tool->currentIndex()==2;
         if (line) _edited.clear();
         const double dx = point.x()-_velocityOrigin.x();
-        for (int j : visibleRows()) {
+        for (int j : visibleRows(true)) {
             const auto& row = _rows[j];
             if (row.ornament.isEmpty() || !_editor->_notes[row.noteIndex].enabled) continue;
             const auto strip = _editor->velocityLane(row.noteIndex,_editor->laneRect(),false);
@@ -227,14 +285,14 @@ void TimingEditor::drawTo(QPointF point)
             if (x < qMin(_velocityOrigin.x(),point.x())-2 || x > qMax(_velocityOrigin.x(),point.x())+2) continue;
             const double t = qAbs(dx)<1 ? 1 : qBound(0.,(x-_velocityOrigin.x())/dx,1.);
             const double y = _velocityOrigin.y() + (point.y()-_velocityOrigin.y())*t;
-            _edited[j] = limit(qRound(_editor->valueForY(y,strip)));
+            _edited[j] = velocityFromDisplay(j, qRound(_editor->valueForY(y,strip)));
         }
         if (!line) _velocityOrigin=point;
     } else {
         const int delta = qRound(_editor->valueForY(point.y(),lane)-_editor->valueForY(_velocityOrigin.y(),lane));
         for (int i = 0; i < _rows.size(); ++i)
             if (i==_pressed || (!_rows[i].ornament.isEmpty() && selected(i) && _editor->_notes[_rows[i].noteIndex].enabled))
-                _edited[i] = limit(_rows[i].velocity + delta);
+                _edited[i] = velocityFromDisplay(i, displayVelocity(i, _rows[i].velocity) + delta);
     }
     _editor->status(label(_pressed));
     _editor->_canvas->update();

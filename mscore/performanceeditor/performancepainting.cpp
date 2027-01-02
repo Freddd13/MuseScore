@@ -250,7 +250,7 @@ void PerformanceEditor::paintLane(QPainter& painter, const QRectF& rect, bool on
                               };
                               drawBar(x - 2., barY(before), _appearance.colors[PerformanceAppearance::Text]);
                               drawBar(x + 2., barY(after), _appearance.colors[PerformanceAppearance::Preview]);
-                              if (it->selected || index == _hover) {
+                              if (it->highlighted() || index == _hover) {
                                     const auto label = tr("%1 → %2").arg(before).arg(after);
                                     const auto metrics = painter.fontMetrics();
                                     const auto labelWidth = metrics.horizontalAdvance(label) + 8;
@@ -265,7 +265,7 @@ void PerformanceEditor::paintLane(QPainter& painter, const QRectF& rect, bool on
                         }
                   }
 #endif
-                  if (dense && !it->selected && index != _hover && !_playingNotes.contains(index) && !_pending.contains(it->note)) {
+                  if (dense && !it->highlighted() && index != _hover && !_playingNotes.contains(index) && !_pending.contains(it->note)) {
                         const int column = int((x - rect.left()) / columnWidth);
                         if (column >= 0 && column < density.size()) {
                               if (y < density[column].first) densityColors[column] = _appearance.noteColor(NoteVelocity::effective(it->base, it->type, it->raw), it->track);
@@ -278,13 +278,13 @@ void PerformanceEditor::paintLane(QPainter& painter, const QRectF& rect, bool on
                   QColor color = it->base < 0 && edit.type == Note::ValueType::OFFSET_VAL && _appearance.mode == 0 ? _appearance.colors[PerformanceAppearance::Grid].lighter(130) : _appearance.noteColor(NoteVelocity::effective(it->base, edit.type, edit.raw), it->track);
                   if (onScore) color = scoreNoteColor(index);
                   color.setAlpha(!it->enabled ? 40 : (it->audible ? 230 : 70));
-                  const auto mark = qMakePair(qMakePair(qRound(x * 256), qRound(y * 256)), (quint64(color.rgba()) << 3) | (index == _hover ? 4 : 0) | (it->selected ? 2 : 0) | (it->audible ? 1 : 0));
+                  const auto mark = qMakePair(qMakePair(qRound(x * 256), qRound(y * 256)), (quint64(color.rgba()) << 3) | (index == _hover ? 4 : 0) | (it->highlighted() ? 2 : 0) | (it->audible ? 1 : 0));
                   if (marks.contains(mark)) continue;
-                  if (it->selected || index == _hover) emphasis.append(index);
+                  if (it->highlighted() || index == _hover) emphasis.append(index);
                   marks.insert(mark); painter.setPen(QPen(color, stemWidth));
                   painter.drawLine(QPointF(x, noteBaseline), QPointF(x, y));
                   painter.setBrush(it->audible ? QBrush(color) : Qt::NoBrush); painter.drawEllipse(QPointF(x, y), onScore ? 2.5 : 2.0, onScore ? 2.5 : 2.0);
-                  if (!_axis->currentIndex() && !it->generatedVelocities.isEmpty() && (it->selected || index==_hover)) {
+                  if (!_axis->currentIndex() && !it->generatedVelocities.isEmpty() && (it->highlighted() || index==_hover)) {
                         const auto range=generatedVelocityRange(*it,edit.type,edit.raw);
                         const double low=yForValue(range.first,noteLane,onScore),high=yForValue(range.second,noteLane,onScore);
                         painter.setPen(QPen(color.lighter(140),1,Qt::DashLine)); painter.drawLine(QPointF(x+4,low),QPointF(x+4,high));
@@ -460,7 +460,7 @@ void PerformanceEditor::paintForeground(QPainter& painter, PerformanceSurface su
 #endif
                   const auto edit = _pending.value(note.note, {note.type, note.raw});
                   const int midi = NoteVelocity::effective(note.base, edit.type, edit.raw);
-                  const bool showValue=note.enabled&&(_showValues || (_peekHeld && (_peekAll || note.selected || i==_hover || geometry.rect.adjusted(-160,-80,160,80).contains(_noteCanvas->mapFromGlobal(QCursor::pos())))));
+                  const bool showValue=note.enabled&&(_showValues || (_peekHeld && (_peekAll || note.highlighted() || i==_hover || geometry.rect.adjusted(-160,-80,160,80).contains(_noteCanvas->mapFromGlobal(QCursor::pos())))));
                   const QString value=showValue?QString::number(note.base<0?edit.raw:midi)+(note.base<0 && edit.type==Note::ValueType::OFFSET_VAL?"%":""):QString();
                   const double valueWidth=showValue?painter.fontMetrics().horizontalAdvance(value)+6:0;
                   const bool valueInside=showValue&&geometry.rect.height()>=painter.fontMetrics().height()+2&&geometry.rect.width()>=valueWidth;
@@ -472,7 +472,7 @@ void PerformanceEditor::paintForeground(QPainter& painter, PerformanceSurface su
                   if(_midiTracks&&!_midiTracks->scoreVisible())continue;
 #endif
                   if (!geometry.rect.adjusted(-3, -3, 3, 3).intersects(clip)) continue;
-                  if (_viewport.pixelsPerQuarter < 8 && !note.selected && i != _hover && !_playingNotes.contains(i) && !_pending.contains(note.note)) {
+                  if (_viewport.pixelsPerQuarter < 8 && !note.highlighted() && i != _hover && !_playingNotes.contains(i) && !_pending.contains(note.note)) {
                         const quint64 cell = (quint64(qMax(0, int(qMax(area.left(), geometry.rect.left())) / 2)) << 8) | note.pitch;
                         if (cells.contains(cell)) continue; cells.insert(cell);
                         }
@@ -487,7 +487,7 @@ void PerformanceEditor::paintForeground(QPainter& painter, PerformanceSurface su
 #else
                   painter.setBrush(color);
 #endif
-                  painter.setPen(note.selected ? QPen(c[PerformanceAppearance::Selection], 1.5) : QPen(color.darker(120), 1)); painter.drawRect(geometry.rect);
+                  painter.setPen(note.highlighted() ? QPen(c[PerformanceAppearance::Selection], 1.5) : QPen(color.darker(120), 1)); painter.drawRect(geometry.rect);
                   if (_playingNotes.contains(i)) { painter.setBrush(Qt::NoBrush); painter.setPen(QPen(c[PerformanceAppearance::Playhead], 2.5)); painter.drawRect(geometry.rect.adjusted(2, 2, -2, -2)); }
                   if (_pending.contains(note.note)) { painter.setBrush(Qt::NoBrush); painter.setPen(QPen(c[PerformanceAppearance::Preview], 1.5, Qt::DashLine)); painter.drawRect(geometry.rect.adjusted(-1, -1, 1, 1)); }
                   if (i == _hover) { painter.setBrush(Qt::NoBrush); painter.setPen(QPen(c[PerformanceAppearance::Text], 2)); painter.drawRect(geometry.rect.adjusted(-2, -2, 2, 2)); }
@@ -552,7 +552,7 @@ void PerformanceEditor::paintForeground(QPainter& painter, PerformanceSurface su
 #ifdef SCRIPT_INTERFACE
                         if (_timingEditor && _timingEditor->expanded(i,true)) continue;
 #endif
-                        if (it->selected || i == _hover || _playingNotes.contains(i) || _pending.contains(it->note)) {
+                        if (it->highlighted() || i == _hover || _playingNotes.contains(i) || _pending.contains(it->note)) {
                               if(velocityLane(i,_lane,false).isEmpty())continue;const QPointF point(xForTick(it->tick, false), velocityY(i, _lane,false));
                               const int role = _pending.contains(it->note) ? PerformanceAppearance::Preview : (_playingNotes.contains(i) ? PerformanceAppearance::Playhead : PerformanceAppearance::Selection);
                               const auto outline = qMakePair(qMakePair(qRound(point.x() * 256), qRound(point.y() * 256)), role * 2 + (i == _hover));

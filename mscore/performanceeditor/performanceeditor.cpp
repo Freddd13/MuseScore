@@ -30,6 +30,10 @@
 #include "mscore/musescore.h"
 #include "mscore/scoreview.h"
 #include "mscore/seq.h"
+#include "libmscore/arpeggio.h"
+#include "libmscore/tremolo.h"
+#include "libmscore/trill.h"
+#include "libmscore/playbacktiming.h"
 #include "libmscore/chord.h"
 #include "libmscore/symbol.h"
 #include "libmscore/measure.h"
@@ -173,7 +177,7 @@ PerformanceEditor::PerformanceEditor(QWidget* parent) : QWidget(parent)
       _playButton->setToolTip(tr("从当前播放光标开始／停止（空格）")); connect(_playButton, &QToolButton::clicked, this, [this] { togglePlayback(); }); row->addWidget(_playButton);
       auto locate = new QToolButton(this); locate->setObjectName("performanceLocateSelection"); locate->setText(tr("移至选音"));
       setComponentToolIcon(locate, "locate");
-      locate->setToolTip(tr("把播放光标移到最近选中的音；双击音符可从该处播放。")); connect(locate, &QToolButton::clicked, this, &PerformanceEditor::locateSelection); row->addWidget(locate);
+      locate->setToolTip(tr("移到选中音或装饰记号的首个发声位置。双击音符可从该处播放。")); connect(locate, &QToolButton::clicked, this, &PerformanceEditor::locateSelection); row->addWidget(locate);
       _auditionButton = new QToolButton(this); _auditionButton->setObjectName("performanceAudition"); _auditionButton->setText(tr("试听")); _auditionButton->setCheckable(true);
       setComponentToolIcon(_auditionButton, "audition");
       _auditionButton->setChecked(DocumentSettings().value("performanceEditor/audition", true).toBool()); _auditionButton->setToolTip(tr("停播时点选音符／力度端点发声，不移动播放位置。"));
@@ -691,6 +695,26 @@ void PerformanceEditor::refresh()
       if (qEnvironmentVariableIsSet("PERFORMANCE_BENCHMARK")) qInfo("Performance snapshot %d notes: %.2f ms", _notes.size(), snapshotTimer.nsecsElapsed() / 1e6);
       }
 
+// A selected mark shows the strokes it controls without selecting its notes
+// in the score or changing the scope of bulk edits.
+static bool inspectedStroke(const Element* mark, const Note* note)
+      {
+      if (!mark) return false;
+      const auto chord = note->chord();
+      if (mark->isTremolo()) return chord->tremolo() == mark;
+      if (mark->isArpeggio()) return PlaybackTiming::arpeggio(chord) == mark;
+      if (mark->isGlissando()) return static_cast<const Spanner*>(mark)->startElement() == note;
+      if (mark->isTrill()) {
+            const auto trill = toTrill(mark);
+            if (chord->isGrace() || trill->playbackTrack() != chord->track() ||
+                chord->tick() < trill->tick() || chord->tick() >= trill->tick2()) return false;
+            const auto& p = trill->performance();
+            return p.source == 2 ? note->pitch() == p.pitch
+                  : note == (p.source == 1 ? chord->downNote() : chord->upNote());
+            }
+      return mark->isArticulation() && mark->parent() == chord && note->playEvents().size() > 1;
+      }
+
 void PerformanceEditor::updateSelection()
       {
       // Layout callbacks can precede selection notifications: never inspect a stale System.
@@ -700,8 +724,12 @@ void PerformanceEditor::updateSelection()
       _selectedIndices.clear();
       System* system = nullptr;
       const auto focus = _score ? _score->inputState().cr() : nullptr;
+      const Element* mark = _score ? _score->selection().element() : nullptr;
+      if (mark && mark->isSpannerSegment()) mark = toSpannerSegment(mark)->spanner();
+      if (mark && (mark->isNote() || mark->isChordRest())) mark = nullptr;
       for (auto& note : _notes) {
             note.selected = note.note->selected();
+            note.inspected = mark && inspectedStroke(mark, note.note);
             if (note.selected && noteEditable(note)) _selectedIndices.append(int(&note - _notes.data()));
             if (note.selected && (!system || note.note->chord() == focus)) system = note.system;
             }
@@ -1089,9 +1117,25 @@ void PerformanceEditor::fit(bool selection)
       int from = 0, until = comparisonTimeActive()?qMax(_endTick,_comparisonEnd):_endTick;
       if (selection) {
             const auto chosen = selectedNotes();
-            if (chosen.isEmpty()) return;
-            from = _notes[chosen.front()].tick; until = from + 1;
-            for (int index : chosen) { from = qMin(from, _notes[index].tick); until = qMax(until, _notes[index].end);if(comparisonTimeActive()&&_comparisonValues.contains(index)){from=qMin(from,comparisonDisplayTick(index));until=qMax(until,_score->tempomap()->time2tick(_comparisonClock.tick2time(_notes[index].end)));} }
+            bool found = false;
+#ifdef SCRIPT_INTERFACE
+            const bool strokes = _timingEditor && !comparisonActive() && _timingEditor->selectedSpan(from, until);
+            found = strokes;
+#endif
+            for (int index : chosen) {
+#ifdef SCRIPT_INTERFACE
+                  if (strokes && _timingEditor->expanded(index)) continue;
+#endif
+                  const auto& note = _notes[index];
+                  from = found ? qMin(from, note.tick) : note.tick;
+                  until = qMax(found ? until : from+1, note.end);
+                  found = true;
+                  if (comparisonTimeActive() && _comparisonValues.contains(index)) {
+                        from = qMin(from, comparisonDisplayTick(index));
+                        until = qMax(until, _score->tempomap()->time2tick(_comparisonClock.tick2time(note.end)));
+                        }
+                  }
+            if (!found) return;
             }
       const double width=qMax(100,_canvas->width()-PerformanceViewport::timelineStart-PerformanceViewport::rightMargin);
       const double units=comparisonTimeActive()?qMax(.001,2*(_score->tempomap()->tick2time(until)-_score->tempomap()->tick2time(from))):double(qMax(1,until-from))/DIVISION;
@@ -1102,7 +1146,10 @@ void PerformanceEditor::fit(bool selection)
 #else
       Q_UNUSED(previousScale);
 #endif
-      _scroll->setRange(0, qMax(0, timelineEndTick() - (until - from))); _scroll->setPageStep(until - from); _scroll->setValue(from);
+      const int earliest = qMin(0, from);
+      _scroll->setRange(earliest, qMax(earliest, timelineEndTick() - (until - from)));
+      _scroll->setPageStep(until - from);
+      _scroll->setValue(from);
       pauseFollow(); invalidateVisual();
       }
 
@@ -1505,6 +1552,12 @@ bool PerformanceEditor::eventFilter(QObject* object, QEvent* event)
             const auto button = static_cast<QMouseEvent*>(event)->button();
             if (handled) _nativeScoreButtons &= ~Qt::MouseButtons(button);
             else _nativeScoreButtons |= button;
+#ifdef SCRIPT_INTERFACE
+            if (!handled && _timingEditor && button == Qt::LeftButton) {
+                  const auto mouse = static_cast<QMouseEvent*>(event);
+                  if (mouse->modifiers() == Qt::NoModifier) _timingEditor->scoreNotePressed(mouse->pos());
+                  }
+#endif
             }
       return handled;
       }

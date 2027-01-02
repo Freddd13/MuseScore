@@ -78,7 +78,10 @@ class TimingEditor final : public QWidget
     quint64 signature() const;
     void readyMessage();
     QRectF rectangle(const Row&) const;
-    QVector<int> visibleRows() const;
+    QVector<int> visibleRows(bool parameter = false) const;
+    bool highlighted(int i) const;
+    int displayVelocity(int row, int velocity) const;
+    int velocityFromDisplay(int row, int value) const;
     int hit(QPointF) const;
     void collectTargets(int row);
     void shiftTargets(int delta);
@@ -95,11 +98,14 @@ class TimingEditor final : public QWidget
     bool ornamentInput(QObject*, QEvent*, bool);
     void setHasGraces(bool present) { _hasGraces = present; }
     void scoreSelectionChanged();
+    void scoreNotePressed(const QPoint&);
     void boxStarted() { _beforeBox = selectedEvents(); }
     void boxCancelled() { _chosen = _beforeBox; }
     void addBoxHits(QVector<int>&, const QRectF&, bool);
     QString selectedOrnament() const;
     void paintOrnamentVelocity(QPainter&, const QRectF&);
+    bool selectedSpan(int& from, int& until) const;
+    friend class ControllerDeck;
     bool active() const;
     int noteAt(QPointF point) const
     {
