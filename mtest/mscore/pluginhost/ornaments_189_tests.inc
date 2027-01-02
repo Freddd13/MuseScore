@@ -179,6 +179,8 @@ if (qEnvironmentVariableIsSet("KUMO_ORNAMENT_CHECK")) {
     QTest::qWait(510);
     QCOMPARE(PerformanceTiming::value(carrier,2).velocity,edited+1);
     capture("velocity");
+    auto footer=editor->findChild<QLabel*>("performanceFooter");QVERIFY(footer);
+    QVERIFY2(footer->text().contains("F4") && footer->text().contains(QString::number(edited+1)),qPrintable(footer->text()));
     QFileInfo saved(output.filePath("ornaments.mscz"));
     QVERIFY(sheet->saveCompressedFile(saved,false,false));
     std::unique_ptr<MasterScore> loaded(main->readScore(saved.filePath()));QVERIFY(loaded);

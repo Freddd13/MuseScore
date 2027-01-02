@@ -933,3 +933,7 @@ Studio 默认	mscore/workflow/workspaceviews.cpp	bool preferStudio()	101	全局�
 颤音检视器	mscore/inspector/inspectorTrill.cpp	class TrillPlaybackPanel	32	声部、和弦音和密度	mtest/mscore/pluginhost/ornaments_189_tests.inc
 逐次编辑	mscore/performanceeditor/ornamentevents.cpp	void TimingEditor::applyHits	206	逐次选音、力度、撤销与还原	mtest/mscore/pluginhost/ornaments_189_tests.inc
 逐次力度存储	libmscore/performancetiming.cpp	int apply(const Note*	87	按来源及发声序号匹配	mtest/mscore/pluginhost/ornaments_189_tests.inc
+声部编辑	libmscore/voicetransfer.cpp	QString transferVoice(	456	原生音符、连音、倚音和附着关系的声部操作	mtest/mscore/pluginhost/voices_190_tests.inc
+连音结构	libmscore/voicetransfer.cpp	Tuplet* cloneGroup	202	按原生拍位建立连音与嵌套组	mtest/mscore/pluginhost/voices_190_tests.inc
+声部快捷键	mscore/workflow/notationkeys.h	inline bool transfer(	103	右键和声部按钮共用命令	mtest/mscore/pluginhost/voices_190_tests.inc
+展开音状态	mscore/performanceeditor/ornamentevents.cpp	QString TimingEditor::selectedOrnament	48	选择展开音后显示实际音高与力度	mtest/mscore/pluginhost/ornaments_189_tests.inc

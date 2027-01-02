@@ -61,7 +61,7 @@ QString personalFeatureStatus() {
   return configuration().reason + "\n" + configuration().path;
 }
 bool personalAction(const QString &key) {
-  if (key.startsWith("kumo-pedal-") || key.startsWith("kumo-slur-")) return true;
+  if (key.startsWith("kumo-voice-") || key.startsWith("kumo-pedal-") || key.startsWith("kumo-slur-")) return true;
   static const QSet<QString> keys{
 "editor-float-notes", "editor-float-parameters", "editor-float-workflow", "editor-float-expression", "editor-float-spectrum", "editor-float-rhythm", "editor-float-window", "editor-float-reference", "spectrum-peek-score",
       "performance-editor",     "performance-score-band",

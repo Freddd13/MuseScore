@@ -6,6 +6,8 @@
 #include "mscore/referenceaudio/spectrumfactory.h"
 #include "mscore/performanceeditor/spectrumdisplay.h"
 #include <QPluginLoader>
+#include "libmscore/tie.h"
+#include "libmscore/tuplet.h"
 #include "libmscore/pedal.h"
 #include "libmscore/spannermap.h"
 #include "mscore/workflow/notationkeys.h"
@@ -74,6 +76,7 @@ void TestPluginHost::panelsPlaybackRecovery176()
     auto palette=main->getPaletteWidget();QVERIFY(palette);
     main->resizeDocks({palette},{260},Qt::Horizontal);
     auto paletteView=const_cast<QQuickView*>(palette->view());QVERIFY(paletteView);
+    #include "voices_190_tests.inc"
     #include "ornaments_189_tests.inc"
 #include "rework_187_tests.inc"
     #include "studio_copy_181_tests.inc"

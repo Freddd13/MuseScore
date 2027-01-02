@@ -160,6 +160,19 @@ if(qEnvironmentVariableIsSet("KUMO_HEAVY_CHECK")) {
          if (auto quick=qobject_cast<QQuickView*>(window)) if (quick->isVisible()&&!quick->isTopLevel())
              painter.drawImage(main->mapFromGlobal(quick->mapToGlobal(QPoint())),quick->grabWindow());}
     frame.save(folder.filePath("bench.png"));
+    if (qEnvironmentVariableIsSet("KUMO_MIXER_FRAME")) {
+        auto scroller=main->findChild<QScrollArea*>("mixerContentScroll");QVERIFY(scroller);
+        scroller->verticalScrollBar()->setValue(scroller->verticalScrollBar()->maximum());
+        QTest::qWait(180);
+        auto mixerFrame=main->grab();
+        QPainter overlay(&mixerFrame);
+        for(auto window:QGuiApplication::allWindows())
+            if(auto quick=qobject_cast<QQuickView*>(window)) if (quick->isVisible()&&!quick->isTopLevel())
+                overlay.drawImage(main->mapFromGlobal(quick->mapToGlobal(QPoint())),quick->grabWindow());
+        overlay.end();
+        mixerFrame.save(folder.filePath("mixer.png"));
+        return;
+    }
     struct CheckPaint:QObject {
         int paints=0;
         bool eventFilter(QObject*,QEvent* event) override { if(event->type()==QEvent::Paint) ++paints; return false; }
@@ -213,7 +226,7 @@ if(qEnvironmentVariableIsSet("KUMO_JAN_CHECK")) {
         auto binding=QKeySequence(Qt::CTRL|Qt::SHIFT|Qt::ALT|Qt::Key_P);
         pressed->setShortcut(binding);
         QMenu popup;NotationKeys::addMenu(&popup,first->upNote());
-        auto menu=popup.actions().first()->menu();QVERIFY(menu);
+        auto menu=popup.actions().last()->menu();QVERIFY(menu);
         QCOMPARE(menu->actions().first()->shortcut(),binding);
         menu->popup(view->mapToGlobal(QPoint(230,165)));QTest::qWait(180);
         menu->grab().save(folder.filePath("keys.png"));menu->close();view->setFocus();QTest::qWait(90);
@@ -324,6 +337,16 @@ if(qEnvironmentVariableIsSet("KUMO_JAN_CHECK")) {
         qInfo()<<"expanded"<<index<<top<<bottom<<frame.height();
         categories<<frame.copy(0,top,frame.width(),qMin(bottom,frame.height())-top);
         categories.last().save(folder.filePath(QString("group%1.png").arg(index)));
+            if(index==3 && qEnvironmentVariableIsSet("KUMO_EXTRA_FRAME")){
+                QTest::mouseClick(paletteView,Qt::LeftButton,Qt::NoModifier,QPoint(frame.width()-33,bottom-18));
+                QTest::qWait(420);
+                int count=0;
+                for(auto win:QGuiApplication::allWindows())
+                    if(auto quick=qobject_cast<QQuickView*>(win))if(quick->isVisible())
+                        quick->grabWindow().save(folder.filePath(QString("more%1.png").arg(count++)));
+                QTest::keyClick(paletteView,Qt::Key_Escape);
+                return;
+            }
         clickGroup(head);
     }
     int columnHeight[2]={0,0};

@@ -108,6 +108,11 @@ Mixer::Mixer(QWidget* parent)
             scroll->setWidgetResizable(true);
             scroll->setFrameShape(QFrame::NoFrame);
             scroll->setSizeAdjustPolicy(QAbstractScrollArea::AdjustIgnored);
+            // Let the dock scroll as one page. A short dock must not compress
+            // the master fader into its spin box or create a second vertical scroll.
+            masterSlider->setMinimumHeight(146);
+            tracks_scrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            verticalLayout->setContentsMargins(9, 6, 9, 14);
             scroll->setWidget(dockWidgetContents);
             setWidget(scroll);
             }
@@ -483,6 +488,14 @@ void Mixer::updateTracks()
             }
 
       holderLayout->addSpacerItem(new QSpacerItem(1, 1, QSizePolicy::Expanding, QSizePolicy::Fixed));
+      if (personalFeaturesEnabled()) {
+            for (auto slider : trackHolder->findChildren<QWidget*>("volumeSlider"))
+                  slider->setMinimumHeight(138);
+            trackHolder->ensurePolished();
+            const int strip = trackHolder->minimumSizeHint().height();
+            tracks_scrollArea->setMinimumHeight(qMax(240, strip + 8)
+                    + tracks_scrollArea->horizontalScrollBar()->sizeHint().height());
+            }
       keepScrollPosition();
       }
 

@@ -45,12 +45,23 @@ QString TimingEditor::pitchName(int i) const
     return QString::fromUtf8(keys[r.pitch%12]) + QString::number(r.pitch/12-1);
 }
 
+QString TimingEditor::selectedOrnament() const
+{
+    if (_chosen.size() != 1 || !available() || !_expand->isChecked() || _editor->_selectedIndices.size() != 1)
+        return {};
+    for (int i : _byNote.values(*_editor->_selectedIndices.constBegin())) {
+        if (_chosen.contains(_rows[i].key()) && expanded(_rows[i].noteIndex))
+            return label(i);
+    }
+    return {};
+}
+
 QString TimingEditor::label(int i) const
 {
     const auto& r = _rows[i];
     const auto pitch = pitchName(i);
     if (r.ornament==tr("主音")) return tr("倚音组主音 · %1 · 力度 %2").arg(pitch).arg(eventValue(i));
-    return tr("%1展开 · 第 %2 音 · %3 · 力度 %4").arg(r.ornament).arg(r.ordinal).arg(pitch).arg(eventValue(i));
+    return tr("%1展开 · 第 %2 音 %3 · 力度 %4").arg(r.ornament).arg(r.ordinal).arg(pitch).arg(eventValue(i));
 }
 
 QPointF TimingEditor::velocityPoint(int i) const

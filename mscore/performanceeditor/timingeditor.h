@@ -95,6 +95,7 @@ class TimingEditor final : public QWidget
     void boxStarted() { _beforeBox = _chosen; }
     void boxCancelled() { _chosen = _beforeBox; }
     void addBoxHits(QVector<int>&, const QRectF&, bool);
+    QString selectedOrnament() const;
     void paintOrnamentVelocity(QPainter&, const QRectF&);
     bool active() const;
     int noteAt(QPointF point) const

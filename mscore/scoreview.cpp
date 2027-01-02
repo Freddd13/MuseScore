@@ -4888,7 +4888,12 @@ void ScoreView::changeVoice(int voice)
             }
       else {
             // treat as command to move notes to another voice
-            score()->changeVoice(voice);
+            if (personalFeaturesEnabled()) {
+                  if (!NotationKeys::transfer(score(), voice, false))
+                        return;
+                  }
+            else
+                  score()->changeVoice(voice);
             // modify the input state only if the command was successful
             const QSet<ChordRest *>crs = score()->getSelectedChordRests();
             for (ChordRest* cr : crs) {

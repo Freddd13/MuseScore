@@ -14,6 +14,15 @@
 namespace Ms {
 inline Element* envelopeInspectorOwner(Element* element)
       { return element->isTrillSegment() ? toTrillSegment(element)->spanner() : element; }
+inline void setEnvelopeRows(QGridLayout* grid, int mode)
+      {
+      for (int i=0; i<grid->count(); ++i) {
+            int row, col, rows, cols;
+            grid->getItemPosition(i, &row, &col, &rows, &cols);
+            if (row > 0 && grid->itemAt(i)->widget())
+                  grid->itemAt(i)->widget()->setVisible(mode > 0);
+            }
+      }
 inline std::vector<InspectorItem> envelopeInspectorControls(QWidget* host, Inspector* inspector)
       {
       auto panel=new QWidget(host); panel->setObjectName("playbackEnvelopePanel"); host->layout()->addWidget(panel);
@@ -32,7 +41,7 @@ inline std::vector<InspectorItem> envelopeInspectorControls(QWidget* host, Inspe
                   for(auto i=values.cbegin();i!=values.cend();++i) editor->queueProperty(owner,i.key(),i.value());
                   }
             };
-      QObject::connect(mode,QOverload<int>::of(&QComboBox::currentIndexChanged),panel,[apply](int){apply();});
+      QObject::connect(mode,QOverload<int>::of(&QComboBox::currentIndexChanged),panel,[apply,layout](int value){setEnvelopeRows(layout,value); apply();});
       QObject::connect(reset,&QToolButton::clicked,panel,apply);
       auto hint=new QLabel(QObject::tr("100%采用这个音的当前力度，80%会轻一些。“柔和”调整第一下和后续音；“渐强／渐弱”调整开始和结束。交替音减弱10表示每隔一下再减10个百分点。"),panel);
       hint->setWordWrap(true); layout->addWidget(hint,1,0,1,3);
@@ -51,6 +60,7 @@ inline void syncEnvelopeInspector(QWidget* host, Inspector* inspector)
       panel->setVisible(personalFeaturesEnabled() && eligible); if (!personalFeaturesEnabled() || !eligible) return;
       const int value=owner->getProperty(Pid::ENVELOPE_MODE).toInt();
       auto mode=panel->findChild<QComboBox*>("envelopeMode"); QSignalBlocker blocker(mode); mode->setCurrentIndex(value);
+      setEnvelopeRows(qobject_cast<QGridLayout*>(panel->layout()), value);
       const bool playable=owner->isTremolo() ? !toTremolo(owner)->isBuzzRoll() : owner->getProperty(Pid::PLAY).toBool();
       mode->setEnabled(playable); panel->findChild<QToolButton*>("envelopePresetReset")->setEnabled(playable);
       for(auto id:PlaybackEnvelope::properties()) if(id!=Pid::ENVELOPE_MODE)

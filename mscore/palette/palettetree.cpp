@@ -30,6 +30,7 @@
 
 #include "libmscore/articulation.h"
 #include "libmscore/fret.h"
+#include "libmscore/accidental.h"
 #include "libmscore/icon.h"
 #include "libmscore/image.h"
 #include "libmscore/imageStore.h"
@@ -1167,6 +1168,22 @@ void PaletteCellIconEngine::paintCell(QPainter& p, const QRect& r, bool selected
       Element* el = _cell->element.get();
       if (!el)
             return;
+
+      // NONE is an action (remove the accidental), with no printable glyph.
+      // Give that cell an eraser, without changing score rendering or its action.
+      if (el->isAccidental() && toAccidental(el)->accidentalType() == AccidentalType::NONE) {
+            p.save();
+            p.translate(r.center());
+            const qreal scale = qMin(r.width(), r.height()) / 32.0;
+            p.scale(scale, scale);
+            p.setPen(QPen(elementColor(el, selected), 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawPolygon(QPolygonF({QPointF(-8,2), QPointF(2,-8), QPointF(8,-2),
+                                     QPointF(-1,7), QPointF(-3,7)}));
+            p.drawLine(-4,-2,2,4);
+            p.drawLine(-2,7,9,7);
+            p.restore();
+            return;
+            }
 
       if (el->isIcon()) {
             paintIconElement(p, r, el);

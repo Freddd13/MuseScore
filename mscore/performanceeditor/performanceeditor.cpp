@@ -305,6 +305,7 @@ PerformanceEditor::PerformanceEditor(QWidget* parent) : QWidget(parent)
                            "QWidget#rollModes QToolButton:checked{background:#30557b;color:white;}"
                            "QWidget#rollModes QToolButton:hover:!checked{background:rgba(135,152,169,50);}");
       modeRow->insertWidget(0, group);
+    modeRow->insertSpacing(1, 8);
       auto modes = new QLabel(tr("卷帘"), _timingEditor);
       modes->setStyleSheet("QLabel { padding-left: 10px; padding-right: 2px; border-left: 1px solid rgba(145,150,158,105); }");
       modeRow->insertWidget(0, modes);
@@ -824,6 +825,13 @@ void PerformanceEditor::onElementDestruction(Element* element)
 
 void PerformanceEditor::status(const QString& message)
       {
+      if (message.isEmpty() && _timingEditor && _score && _parameter->currentIndex() == 0) {
+            const auto note = _timingEditor->selectedOrnament();
+            if (!note.isEmpty()) {
+                  _status->setText(note);
+                  return;
+                  }
+            }
       if (message.isEmpty() && _score && _parameter->currentIndex() == 2) {
             const int count = int(std::count_if(_pedals.cbegin(), _pedals.cend(), [this](const PedalInfo& p) { return pedalVisible(p); }));
             const QString operation = _pedalTool->currentIndex() == 2 ? tr("水平拖出抬起间隙") : _pedalTool->currentIndex() == 1 ? tr("水平拖动画踩下段")

@@ -5,6 +5,7 @@
 #include "../shortcut.h"
 #include "../performanceeditor/parameteredit.h"
 #include "featuregate.h"
+#include "libmscore/voicetransfer.h"
 #include "libmscore/chord.h"
 #include "libmscore/score.h"
 #include "libmscore/select.h"
@@ -17,7 +18,7 @@
 namespace Ms { namespace NotationKeys {
 inline bool personal(const QByteArray& key)
 {
-    return key.startsWith("kumo-slur-") || key.startsWith("kumo-pedal-");
+    return key.startsWith("kumo-voice-") || key.startsWith("kumo-slur-") || key.startsWith("kumo-pedal-");
 }
 inline bool handled(QAction* a)
 {
@@ -26,6 +27,16 @@ inline bool handled(QAction* a)
 }
 inline void addMenu(QMenu* popup, Element* obj)
 {
+    if (obj->isNote() || obj->isChord() || obj->isTuplet() || obj->score()->selection().isRange()) {
+        for (bool copy : {false, true}) {
+            auto group = popup->addMenu(copy ? QObject::tr("复制到声部") : QObject::tr("移到声部"));
+            const QByteArray prefix = copy ? "kumo-voice-copy-" : "kumo-voice-move-";
+            for (int i = 1; i <= VOICES; ++i) {
+                const auto id = prefix + QByteArray::number(i);
+                group->addAction(getAction(id.constData()));
+            }
+        }
+    }
     if (obj->isNote() || obj->isRest() || obj->isChord() || obj->isMeasure()) {
         auto section = popup->addMenu(QObject::tr("踏板与圆滑线"));
         for (auto key : {"kumo-pedal-down","kumo-pedal-up","add-slur","kumo-slur-free"})
@@ -89,11 +100,25 @@ inline void freeSlur(Slur* slur, const QByteArray& key)
             key.endsWith("-up") ? -1 : key.endsWith("-down") ? 1 : 0);
     }
 }
+inline bool transfer(Score* score, int voice, bool copy)
+{
+    const QString problem = transferVoice(score, voice, copy);
+    if (!problem.isEmpty()) {
+        mscore->statusBar()->showMessage(problem, 6500);
+        return false;
+    }
+    mscore->statusBar()->clearMessage();
+    return true;
+}
 inline bool dispatch(ScoreView* view, const QByteArray& key, Element* edited)
 {
     if (!personal(key)) return false;
     if (!personalFeaturesEnabled() || !view->score() || view->textEditMode()) return true;
     auto score = view->score();
+    if (key.startsWith("kumo-voice-")) {
+        transfer(score, key.right(1).toInt()-1, key.startsWith("kumo-voice-copy-"));
+        return true;
+    }
     auto tip = [](QString text){mscore->statusBar()->showMessage(text,2600);};
     const auto& selection=score->selection();
     if (key=="kumo-pedal-down" || key=="kumo-pedal-up") {

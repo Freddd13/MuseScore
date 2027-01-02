@@ -65,6 +65,8 @@ TimingEditor::TimingEditor(PerformanceEditor* editor, QWidget* parent)
     restoreHits->setObjectName("restoreOrnamentEvents");
     connect(restoreHits,&QAction::triggered,this,&TimingEditor::resetEvents);
     _expand->setMenu(more);
+    _expand->setStyleSheet("QToolButton#expandOrnaments { padding-right: 17px; }"
+                           "QToolButton#expandOrnaments::menu-button { width: 16px; }");
     layout->addWidget(_expand);
     _velocityStop.setSingleShot(true);
     connect(&_velocityStop,&QTimer::timeout,this,[this]{applyHits(true);});
@@ -386,6 +388,7 @@ void TimingEditor::readNext()
         if (_editor->_notes[row.noteIndex].selected && _chosen.contains(row.key()))
             selectedKeys.insert(row.key());
     _chosen.swap(selectedKeys);
+    if (!_chosen.isEmpty()) _editor->status();
     _signature = signature();
     ++_builds;
     readyMessage();
