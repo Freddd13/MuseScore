@@ -42,7 +42,8 @@ class TimingEditor final : public QWidget
     double _partialStep = 0;
     bool _pencil = false, _velocityDrag = false;
     bool available() const;
-    bool wantsRows() const;
+    bool _hasGraces = false;
+    QSet<Key> selectedEvents() const;
     bool velocityMode() const;
     void resetEvents();
     void applyHits(bool);
@@ -92,7 +93,9 @@ class TimingEditor final : public QWidget
     void completeGesture() { applyHits(true); finish(true); }
     bool expanded(int index, bool velocity = false) const;
     bool ornamentInput(QObject*, QEvent*, bool);
-    void boxStarted() { _beforeBox = _chosen; }
+    void setHasGraces(bool present) { _hasGraces = present; }
+    void scoreSelectionChanged();
+    void boxStarted() { _beforeBox = selectedEvents(); }
     void boxCancelled() { _chosen = _beforeBox; }
     void addBoxHits(QVector<int>&, const QRectF&, bool);
     QString selectedOrnament() const;

@@ -58,7 +58,7 @@ TimingEditor::TimingEditor(PerformanceEditor* editor, QWidget* parent)
     _expand->setCheckable(true);
     _expand->setChecked(QSettings().value("performance/expandOrnaments",true).toBool());
     _expand->setText(tr("展开装饰音"));
-    _expand->setToolTip(tr("按实际起音显示。拖柱顶改这一次的力度，调起止修改时间。右侧菜单可还原。"));
+    _expand->setToolTip(tr("展开颤音、震音等逐次发声。收起后倚音和主音仍可分别选中。拖柱顶调力度，右侧菜单可还原。"));
     _expand->setPopupMode(QToolButton::MenuButtonPopup);
     auto more = new QMenu(_expand);
     auto restoreHits = more->addAction(tr("恢复默认展开 · 所选音"));
@@ -134,10 +134,6 @@ bool TimingEditor::active() const
 {
     return _toggle->isChecked() && available();
 }
-bool TimingEditor::wantsRows() const
-{
-    return _toggle->isChecked() || _expand->isChecked();
-}
 bool TimingEditor::available() const
 {
     return _ready && _score && _score == _editor->_score &&
@@ -158,10 +154,29 @@ void TimingEditor::resetRead()
     _next = nullptr;
     _stale = 0;
 }
+void TimingEditor::scoreSelectionChanged()
+{
+    if (_chosen.isEmpty()) return;
+    if (!_score || _editor->_score != _score || _score->selection().isRange()) {
+        _chosen.clear();
+        return;
+    }
+    // Editing an event also refreshes the score selection. Retain the
+    // selected attacks until their written note leaves the selection.
+    QSet<quintptr> owners;
+    for (auto note : _score->selection().noteList()) owners.insert(quintptr(note));
+    for (auto it = _chosen.begin(); it != _chosen.end();) {
+        if (owners.contains(it->first)) ++it;
+        else it = _chosen.erase(it);
+    }
+}
+
 void TimingEditor::contextChanged()
 {
-    if (!wantsRows())
+    if (!_toggle->isChecked() && !_expand->isChecked() && !_hasGraces) {
+        if (_ready || _next || _read.isActive()) resetRead();
         return;
+    }
     if (!_editor->_score || !_editor->isVisible() || (!isVisible() && !_editor->_canvas->isVisible()) ||
         (_editor->_midiTracks && _editor->_midiTracks->active())) {
         resetRead();
@@ -267,7 +282,7 @@ static QString ornamentName(Note* owner)
 }
 void TimingEditor::readNext()
 {
-    if (!_score || !wantsRows() || (!isVisible() && !_editor->_canvas->isVisible()) || !_editor->isVisible()) {
+    if (!_score || (!isVisible() && !_editor->_canvas->isVisible()) || !_editor->isVisible()) {
         resetRead();
         return;
     }
@@ -292,7 +307,8 @@ void TimingEditor::readNext()
             bool needed=false;
             for (; it!=notes.cend() && it->tick<until; ++it) {
                 const auto c=it->note->chord();
-                if (c->arpeggio() || c->isGrace() || c->tremolo() || it->note->playEvents().size()>1) {
+                if (c->isGrace() || (_expand->isChecked() &&
+                        (c->arpeggio() || c->tremolo() || it->note->playEvents().size()>1))) {
                     needed=true;
                     break;
                 }
@@ -331,7 +347,13 @@ void TimingEditor::readNext()
             }
             const auto key = qMakePair(quintptr(owner), event.noteEventIndex());
             if (event.velo()) {
-                if (!names.contains(owner)) names.insert(owner,ornamentName(owner));
+                // Grace notes are written notes in their own right. Keep their
+                // sounding positions even when generated repetitions are folded.
+                if (!names.contains(owner)) {
+                    const bool graceGroup = owner->chord()->isGrace()
+                        || (!chord->graceNotes().isEmpty() && owner->playEvents().size() == 1);
+                    names.insert(owner, _expand->isChecked() || graceGroup ? ornamentName(owner) : QString());
+                }
                 if (!_toggle->isChecked() && names.value(owner).isEmpty()) continue;
                 Row row;
                 row.owner = owner;
@@ -448,7 +470,9 @@ void TimingEditor::paint(QPainter& painter, const QRectF& area)
     if (!available())
         return;
     const auto& colors = _editor->_appearance.colors;
-    for (int i : visibleRows()) {
+    auto rows = visibleRows();
+    std::stable_partition(rows.begin(),rows.end(),[this](int i){return !selected(i);});
+    for (int i : rows) {
         const auto& row = _rows[i];
         const auto& note = _editor->_notes[row.noteIndex];
         if (!note.inScope || (!note.enabled && !_editor->_ghostVoices) ||

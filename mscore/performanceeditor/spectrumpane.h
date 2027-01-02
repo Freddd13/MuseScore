@@ -107,6 +107,9 @@ class SpectrumPane : public QWidget {
     QScrollBar *_timeScroll = nullptr, *_pitchScroll = nullptr;
     QTabWidget *_displayPanel = nullptr;
     QImage _rawImage, _image;
+    QImage _browseImage;
+    double _browseFrom=0, _browseUntil=0, _browseTuning=0;
+    int _browseReady=0;
     QVariantMap _info, _request, _track, _clip;
     ReferenceAlignment _alignment;
     void setCurrentClip(const QVariantMap& clip) {

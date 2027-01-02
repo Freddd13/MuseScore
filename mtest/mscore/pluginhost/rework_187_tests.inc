@@ -10,6 +10,53 @@ if(qEnvironmentVariableIsSet("KUMO_EAR_CHECK")) {
     QTest::mouseClick(ear,Qt::LeftButton);
     auto chart=main->findChild<QWidget*>("transcriptionSpectrumCanvas");
     QTRY_VERIFY(chart && chart->isVisible());
+    if (qEnvironmentVariableIsSet("KUMO_BROWSE_CHECK")) {
+        auto s=main->findChild<QObject*>("transcriptionSpectrumSession");
+        auto scroll=main->findChild<QScrollBar*>("spectrumTimeScroll");
+        auto clips=main->findChild<QComboBox*>("transcriptionClips");
+        QVERIFY(s && scroll && clips);
+        clips->setCurrentIndex(0);
+        auto info=[&]{return s->property("info").toMap();};
+        QTRY_VERIFY_WITH_TIMEOUT(info()["preparedBlocks"].toInt()>=5,15000);
+        auto total=info()["totalBlocks"].toInt();
+        QTest::qWait(300);
+        main->grab().save(folder.filePath("loading.png"));
+        const int progress=info()["preparedBlocks"].toInt();
+        qInfo()<<"TRACK preparing"<<progress<<total<<scroll->maximum()<<chart->size();
+        QVERIFY(scroll->maximum()>10000);
+        scroll->setValue(scroll->maximum()*3/4);
+        QTest::qWait(230);
+        QVERIFY(info()["preparedBlocks"].toInt()>=progress);
+        QTRY_VERIFY_WITH_TIMEOUT(!s->property("backgroundBusy").toBool(),90000);
+        QTRY_VERIFY_WITH_TIMEOUT(!s->property("busy").toBool(),5000);
+        QCOMPARE(info()["preparedBlocks"].toInt(),total);
+        qInfo()<<"TRACK finished"<<info()["backgroundComputed"]<<s->property("cacheOptions");
+        QVector<double> frames;
+        for (int n=0;n<30;++n) {
+            const int pos=int(scroll->maximum()*((n*17)%31)/31.);
+            QElapsedTimer timing;timing.start();
+            scroll->setValue(pos);
+            auto image=chart->grab().toImage();
+            frames.append(timing.nsecsElapsed()/1.e6);
+            if (n==20) main->grab().save(folder.filePath("jump.png"));
+            // This grab precedes the 90 ms detail request. Inspect every column
+            // against a continuous test sweep in the 10-minute input.
+            int bright=0;
+            for (int x=100;x<image.width()-30;x+=10)
+                for(int y=35;y<image.height()-40;y+=2) {
+                    auto pixel=image.pixel(x,y);
+                    if(qGreen(pixel)>92 && qBlue(pixel)>70) { ++bright; break; }
+                }
+            qInfo()<<"JUMP"<<n<<pos<<frames.last()<<bright;
+            QVERIFY(bright>image.width()/28);
+        }
+        std::sort(frames.begin(),frames.end());
+        qInfo()<<"TRACK frame p95"<<frames[28]<<"max"<<frames[29];
+        QTest::qWait(320);
+        QCOMPARE(info()["computedBlocks"].toInt(),0);
+        main->grab().save(folder.filePath("detail.png"));
+        return;
+    }
     QTest::qWait(3800);
     main->grab().save(folder.filePath("studio.png"));
     const auto path=qEnvironmentVariable("KUMO_EAR_CHECK");

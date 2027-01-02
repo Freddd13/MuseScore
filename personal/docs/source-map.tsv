@@ -938,3 +938,9 @@ Studio 默认	mscore/workflow/workspaceviews.cpp	bool preferStudio()	101	全局�
 声部快捷键	mscore/workflow/notationkeys.h	inline bool transfer(	103	右键和声部按钮共用命令	mtest/mscore/pluginhost/voices_190_tests.inc
 展开音状态	mscore/performanceeditor/ornamentevents.cpp	QString TimingEditor::selectedOrnament	48	选择展开音后显示实际音高与力度	mtest/mscore/pluginhost/ornaments_189_tests.inc
 声部冲突提示	mscore/musescore.cpp	// QStatusBar reserves the space	1642	给临时提示留出可读的底栏宽度	mtest/mscore/pluginhost/voices_190_tests.inc
+倚音选区	mscore/performanceeditor/ornamentevents.cpp	bool TimingEditor::selected(	29	对应音符与逐次发声的选中状态	mtest/mscore/pluginhost/grace_191_tests.inc
+谱面选中同步	mscore/performanceeditor/timingeditor.cpp	void TimingEditor::scoreSelectionChanged	157	切换选音后保留有效起音	mtest/mscore/pluginhost/ornaments_189_tests.inc
+原曲连续输出	mscore/referenceaudio/mediaproject.cpp	class RingDevice final	28	整帧输出和切换过渡	mtest/mscore/pluginhost/actual_joint_157_tests.inc
+变速尾部	mscore/referenceaudio/audioreader.cpp	bool streamSequence(	301	变速末尾镜像预读与精确截取	mtest/mscore/spectrum/tst_spectrum.cpp
+整轨后台频谱	mscore/referenceaudio/spectrumsession.cpp	void ReferenceSpectrumSession::prepareTrack	248	分离整轨准备和当前显示请求	mtest/mscore/spectrum/tst_spectrum.cpp
+频谱跳转首帧	mscore/performanceeditor/spectrumpane.cpp	auto drawSpectrum =	2089	从整轨预览按当前时间映射即时取图	mtest/mscore/pluginhost/rework_187_tests.inc

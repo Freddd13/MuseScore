@@ -592,6 +592,9 @@ void PerformanceEditor::refresh()
       _notes.clear(); _segments.clear(); _tempos.clear(); _pedals.clear(); _noteIndex.clear(); _layoutIndex.clear(); _intervals.clear(); _linkedIndex.clear();
       for (auto& boundaries : _pedalBoundaries) boundaries.clear();
       QElapsedTimer snapshotTimer; snapshotTimer.start();
+#ifdef SCRIPT_INTERFACE
+      bool hasGraces = false;
+#endif
       if (!live) { _score->createPlayEvents(); _score->updateVelo(); if (PedalPlayback::enabled(_score)) _score->updateChannel(); }
       _snapshotDegraded = !stablePlayback; _pedalNeedsRestPrep = live;
       const int track = selectionTrack(_score, _contextTrack);
@@ -653,6 +656,9 @@ void PerformanceEditor::refresh()
                               }
                         };
                   Chord* chord = toChord(element);
+#ifdef SCRIPT_INTERFACE
+                  hasGraces |= !chord->graceNotes().isEmpty();
+#endif
                   for (Chord* grace : chord->graceNotesBefore()) addChord(grace);
                   addChord(chord);
                   for (Chord* grace : chord->graceNotesAfter()) addChord(grace);
@@ -679,6 +685,9 @@ void PerformanceEditor::refresh()
       _state = state; _dirty = false; _geometryDirty = false;
       if (hasPending() && _wheelIndex < 0 && !_dragging) _commitTimer.start(0);
       startPedalPreview(true);
+#ifdef SCRIPT_INTERFACE
+      if (_timingEditor) _timingEditor->setHasGraces(hasGraces);
+#endif
       rebuildScoreNoteRows(); rebuildFilter(); invalidateVisual();
       if (_fitOnRefresh) { fit(); centerPitch(!_selectedIndices.isEmpty()); _fitOnRefresh = false; _following = true; _followButton->setChecked(true); _followButton->setText(tr("跟随播放")); }
       else surfaceResized(PerformanceSurface::Notes);
@@ -783,6 +792,9 @@ void PerformanceEditor::setOverlaySystem(System* system)
 void PerformanceEditor::selectionChanged()
       {
       if (_dragging || _selecting) return;
+#ifdef SCRIPT_INTERFACE
+      if (_timingEditor && !_marquee) _timingEditor->scoreSelectionChanged();
+#endif
       if (!surfacesActive()) { _selectionRefreshNeeded = true; return; }
       const int track = _score ? selectionTrack(_score, _contextTrack) : _contextTrack;
       if (!_selectionRefreshNeeded && track == _contextTrack) { updateSelection(); return; }

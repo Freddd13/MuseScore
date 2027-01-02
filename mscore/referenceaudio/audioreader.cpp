@@ -309,8 +309,37 @@ bool streamSequence(const QString& path,const std::vector<Segment>& segments,int
  auto drain=[&](){while(!cancel){int count=stretch.receiveSamples(out.data(),4096);if(!count)break;int accepted=int(qMin<qint64>(count,target-produced));if(accepted<=0)break;
   if(segments.front().fade)for(int f=0;f<accepted;++f){double gain=qMin(1.,qMin(double(produced+f)/qMax(1,outputRate/200),double(target-produced-f)/qMax(1,outputRate/200)));out[f*2]*=float(gain);out[f*2+1]*=float(gain);}
   if(!sink(out.data(),accepted))return false;produced+=accepted;}return !cancel;};
- for(auto seg:segments){stretch.setTempo(seg.speed);qint64 remaining=std::llround(seg.end*rate/1000)-std::llround(seg.start*rate/1000);
-  while(remaining>0&&!cancel){qint64 count=reader.read(input.data(),qMin<qint64>(256,remaining));if(count<=0)return false;remaining-=count;for(int f=0;f<count;++f)for(int c=0;c<2;++c)stereo[f*2+c]=input[f*channels+qMin(c,channels-1)];stretch.putSamples(stereo.data(),unsigned(count));if(!drain())return false;}
+ // SoundTouch flushes with silence. At non-unity tempos its overlap
+ // window can pull that silence into the last audible 10-30 ms. Supply
+ // lookahead reflected inside the cut, never the next phrase. drain()
+ // still limits output to the exact planned number of frames.
+ const int lookahead = rate / 5;
+ std::vector<float> tail;
+ for (const auto& seg : segments) {
+  stretch.setTempo(seg.speed);
+  qint64 remaining=std::llround(seg.end*rate/1000)-std::llround(seg.start*rate/1000);
+  const bool pad = &seg == &segments.back() && std::abs(seg.speed-1.)>1.e-6;
+  if (pad) tail.reserve(2*lookahead);
+  while (remaining>0 && !cancel) {
+   const int count=int(reader.read(input.data(),qMin<qint64>(256,remaining)));
+   if(count<=0)return false;
+   for(int f=0;f<count;++f)for(int c=0;c<2;++c)
+    stereo[f*2+c]=input[f*channels+qMin(c,channels-1)];
+   if (pad && remaining-count<lookahead) {
+    const int start = int(qMax<qint64>(0,remaining-lookahead));
+    tail.insert(tail.end(),stereo.begin()+start*2,stereo.begin()+count*2);
+   }
+   stretch.putSamples(stereo.data(),unsigned(count));
+   if(!drain())return false;
+   remaining-=count;
+  }
+ }
+ if (!tail.empty() && !cancel && produced<target) {
+  for (size_t i=0,j=tail.size()-2;i<j;i+=2,j-=2) {
+   std::swap(tail[i],tail[j]); std::swap(tail[i+1],tail[j+1]);
+  }
+  stretch.putSamples(tail.data(),unsigned(tail.size()/2));
+  if(!drain())return false;
  }
  stretch.flush();return drain()&&!cancel;
 }

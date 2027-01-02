@@ -716,7 +716,8 @@ SpectrumPane::SpectrumPane(PerformanceEditor *editor) : QWidget(editor), _editor
             selectGridPoints(false);
             _followSuspended = false;
             _editingMark.clear();
-            _image = QImage();
+            _browseImage = {};
+        _image = QImage();
             _rawImage = QImage();
             _info.clear();
             _request.clear();
@@ -885,6 +886,7 @@ void SpectrumPane::recolor() {
     for(const auto& key:QStringList{"palette","gain","contrast","opacity","middle","high"})colors.insert(key,values.value(key));
     const bool overlay=_display->currentIndex()==1;
     if(_coloredRaw!=_rawImage.cacheKey() || _coloredStyle!=colors || _coloredOverlay!=overlay) {
+        _browseImage = {};
         _image=colorSpectrum(_rawImage,values,overlay);_coloredRaw=_rawImage.cacheKey();_coloredStyle=colors;_coloredOverlay=overlay;
     }
     _canvas->update();
@@ -2011,8 +2013,13 @@ void SpectrumPane::spectrumChanged() {
     const auto next = qvariant_cast<QImage>(_session->property("image"));
     const bool changed = _rawImage.cacheKey() != next.cacheKey();
     _rawImage = next;
-    updateActions();
-    _info = _session->property("info").toMap();
+    const bool progress = _info.value("preparedBlocks") != info.value("preparedBlocks") ||
+                          _info.value("backgroundBusy") != info.value("backgroundBusy");
+    _info = info;
+    if (changed) updateActions();
+    if (progress) {
+        (_display->currentIndex()==1 ? static_cast<QWidget*>(_editor->_noteCanvas) : _canvas)->update();
+    }
     QString status = _session->property("status").toString();
     if (_hasPick && !_session->property("busy").toBool() && !_image.isNull())
         status = tr("已选 %1 · %2 秒 · %3 Hz · ")
@@ -2079,7 +2086,7 @@ void SpectrumPane::paint(QPainter &p, const QRectF &bounds, bool overlay) {
         p.drawText(bounds.adjusted(gutter + 12, 8, -24, -8), Qt::AlignCenter | Qt::TextWordWrap,
                    tr("当前视口在所选关联片段之外\n点击“匹配片段”回到这一段，或切换到“整条录音”。"));
     }
-    if (!_image.isNull()) {
+    auto drawSpectrum = [&](const QImage& image, double from, double until) {
         p.save();
         if (!_clip.isEmpty()) {
             const double left = _editor->xForTick(_clip.value("start").toInt(), false);
@@ -2088,51 +2095,73 @@ void SpectrumPane::paint(QPainter &p, const QRectF &bounds, bool overlay) {
         }
         // Draw each linear alignment interval as one image piece; reuse the
         // same pitch mapping as compressed keyboards in overlay mode.
-        QVector<double> cuts{_info.value("from").toDouble()};
+        QVector<double> cuts{from};
         if (!_clip.isEmpty())
             for (auto value : _clip.value("anchors").toList()) {
                 const double ms = value.toMap().value("ms").toDouble();
-                if (ms > cuts.front() && ms < _info.value("until").toDouble())
+                if (ms > cuts.front() && ms < until)
                     cuts.append(ms);
             }
         if(_clip.isEmpty() && overlay && _editor->score()) {
             auto tempo=_editor->score()->tempomap();
             for(const auto& entry:*tempo) {
                 const double ms=tempo->tick2time(entry.first)*1000.;
-                if(ms>cuts.front() && ms<_info.value("until").toDouble())cuts.append(ms);
+                if(ms>cuts.front() && ms<until)cuts.append(ms);
             }
         }
-        cuts.append(_info.value("until").toDouble());
+        cuts.append(until);
         std::sort(cuts.begin(), cuts.end());
         const double high = _info.value("highPitch").toDouble(), low = _info.value("lowPitch").toDouble();
-        auto sourceY = [&](double pitch) { return (high - pitch) / qMax(.01, high - low) * _image.height(); };
+        auto sourceY = [&](double pitch) { return (high - pitch) / qMax(.01, high - low) * image.height(); };
         p.setOpacity(1.);
         for (int i = 1; i < cuts.size(); ++i) {
             double x0 = xAtTime(cuts[i - 1]), x1 = xAtTime(cuts[i]);
             if (x1 <= gutter || x0 >= bounds.right() || x1 <= x0)
                 continue;
             const double sx = (cuts[i - 1] - cuts.front()) / qMax(.001, cuts.back() - cuts.front()) *
-                              _image.width(),
+                              image.width(),
                          sw = (cuts[i] - cuts[i - 1]) / qMax(.001, cuts.back() - cuts.front()) *
-                              _image.width();
+                              image.width();
             if (overlay && !_editor->_viewport.pitchRows.isEmpty())
                 for (int pitch : _editor->_viewport.pitchRows) {
                     double top = yAtPitch(pitch + .5 - _transpose->value(), true),
                            bottom = yAtPitch(pitch - .5 - _transpose->value(), true);
                     if (bottom < 0 || top > bounds.bottom())
                         continue;
-                    p.drawImage(QRectF(x0, top, x1 - x0, bottom - top), _image,
+                    p.drawImage(QRectF(x0, top, x1 - x0, bottom - top), image,
                                 QRectF(sx, sourceY(pitch + .5 - _transpose->value()), sw,
                                        sourceY(pitch - .5 - _transpose->value()) -
                                            sourceY(pitch + .5 - _transpose->value())));
                 }
             else {
                 const double top = yAtPitch(high, overlay), bottom = yAtPitch(low, overlay);
-                p.drawImage(QRectF(x0, top, x1 - x0, bottom - top), _image,
-                            QRectF(sx, 0, sw, _image.height()));
+                p.drawImage(QRectF(x0, top, x1 - x0, bottom - top), image,
+                            QRectF(sx, 0, sw, image.height()));
             }
         }
         p.restore();
+    };
+    const double detailFrom = _info.value("from").toDouble();
+    const double detailUntil = _info.value("until").toDouble();
+    if (!outsideClip && !_image.isNull()) {
+        // On a jump, paint already analysed audio on the very first frame.
+        // The more detailed projection still owns the exact anchors and EQ.
+        const double from = qMax(0.,timeAtX(gutter));
+        const double until = timeAtX(bounds.right()-PerformanceViewport::rightMargin);
+        const int ready = _info.value("preparedBlocks").toInt();
+        if (_session && ready && until>from && (from<detailFrom-.01 || until>detailUntil+.01)) {
+            const int columns = qBound(64,int(bounds.width()-gutter),1536);
+            if (_browseImage.isNull() || _browseFrom!=from || _browseUntil!=until ||
+                _browseTuning!=_tuning->value() || _browseReady!=ready || _browseImage.width()!=columns) {
+                _browseFrom=from; _browseUntil=until; _browseTuning=_tuning->value(); _browseReady=ready;
+                QImage raw;
+                QMetaObject::invokeMethod(_session,"overview",Q_RETURN_ARG(QImage,raw),
+                    Q_ARG(double,from), Q_ARG(double,until), Q_ARG(int,columns), Q_ARG(double,_browseTuning));
+                _browseImage=colorSpectrum(raw,_displayControls->values(),overlay);
+            }
+            if (!_browseImage.isNull()) drawSpectrum(_browseImage,from,until);
+        }
+        drawSpectrum(_image,detailFrom,detailUntil);
     }
     p.setOpacity(1);
     paintGrid(p, bounds);
@@ -2200,6 +2229,15 @@ void SpectrumPane::paint(QPainter &p, const QRectF &bounds, bool overlay) {
         }
     }
     if(_chordControls)_chordControls->paint(p,bounds,overlay);
+    if (_info.value("backgroundBusy").toBool() && bounds.width()>gutter+180 && bounds.height()>70) {
+        const int total=qMax(1,_info.value("totalBlocks").toInt());
+        const int percent=qBound(0,_info.value("preparedBlocks").toInt()*100/total,99);
+        const QString text=tr("频谱加载中 %1%").arg(percent);
+        const int w=p.fontMetrics().horizontalAdvance(text)+18;
+        const QRectF badge(bounds.right()-PerformanceViewport::rightMargin-w-8,bounds.bottom()-31,w,23);
+        p.setPen(Qt::NoPen);p.setBrush(QColor(29,30,33,220));p.drawRoundedRect(badge,4,4);
+        p.setPen(QColor("#E8E9EC"));p.drawText(badge,Qt::AlignCenter,text);
+    }
     paintHoverInfo(p,bounds,overlay);
     p.restore();
 }

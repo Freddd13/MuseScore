@@ -29,10 +29,10 @@ inline QString localFolder(const QString &configured, const QString &previous, c
     return fallback;
 }
 
-inline QString referenceCacheDirectory()
+inline QString referenceCacheDirectory(
+    const QString& requested = QSettings().value("spectrum/cacheDirectory").toString())
 {
-    const auto configured = qEnvironmentVariable("KUMO_CACHE_DIR",
-        QSettings().value("spectrum/cacheDirectory").toString());
+    const auto configured = qEnvironmentVariable("KUMO_CACHE_DIR",requested);
     return localFolder(configured, "E:/MuseScoreCache", QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
 }
 

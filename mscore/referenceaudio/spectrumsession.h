@@ -18,7 +18,16 @@ class ReferenceSpectrumSession : public QObject {
     Q_PROPERTY(QImage image READ image NOTIFY changed)
     Q_PROPERTY(QVariantMap info READ info NOTIFY changed)
     Q_PROPERTY(QVariantMap cacheOptions READ cacheOptions NOTIFY cacheOptionsChanged)
-    QThreadPool _pool,_tempoPool;
+    QThreadPool _pool,_tempoPool,_trackPool;
+    // View navigation can supersede a projection without cancelling the track.
+    std::shared_ptr<std::atomic_bool> _trackCancel;
+    QString _trackKey;
+    QVector<QImage> _overview;
+    int _limitKiB = 0, _overviewKiB = 0;
+    void releaseTrack();
+    void prepareTrack(const KumoAudio::SpectrumRequest &, int total, int first, int last, bool refresh);
+    KumoAudio::SpectrumTile fetch(const KumoAudio::SpectrumRequest &, const QString &, int,
+                                   bool force, bool &found, const std::atomic_bool &);
     std::shared_ptr<std::atomic_bool> _tempoCancel;
     quint64 _tempoGeneration=0;
     bool _tempoBusy=false;
@@ -49,6 +58,7 @@ class ReferenceSpectrumSession : public QObject {
     QVariantMap info() const;
     QVariantMap cacheOptions() const;
     Q_INVOKABLE void request(const QVariantMap &);
+    Q_INVOKABLE QImage overview(double from, double until, int columns, double tuning) const;
     Q_INVOKABLE void estimateTempo(const QVariantMap &);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void setCacheOptions(const QString &, int memoryMiB, int diskMiB);

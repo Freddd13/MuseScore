@@ -138,12 +138,48 @@ if (qEnvironmentVariableIsSet("KUMO_ORNAMENT_CHECK")) {
     qInfo()<<"ORNAMENT types"<<kinds<<starts;
     QCOMPARE(starts.size(),3);
     QCOMPARE(kinds.value(QString::fromUtf8("倚音")),1);
+    auto hits=[&]{int count=0;for(auto value:rows()) if(value.toMap()["selected"].toBool()&&!value.toMap()["ornament"].toString().isEmpty())++count;return count;};
+    auto checkHighlight=[&](MasterScore* subject,const QString& kind,const QString& slug) {
+        auto event=[&]() -> QVariantMap {
+            for (const auto& item:rows()) {
+                auto r=item.toMap();
+                if(r["ornament"].toString()==kind && r["track"].toInt()==0 &&
+                   notes->rect().contains(r["rect"].toRectF().center().toPoint()) &&
+                   bars->rect().contains(r["handle"].toPointF().toPoint())) return r;
+            }
+            return {};
+        };
+        QTRY_VERIFY(!event().isEmpty());
+        const auto first=event();
+        QTest::mouseClick(notes,Qt::LeftButton,Qt::NoModifier,first["rect"].toRectF().center().toPoint());
+        QTest::qWait(120);
+        auto selectedNotes=subject->selection().noteList();
+        QCOMPARE(int(selectedNotes.size()),1);
+        auto written=selectedNotes.front();
+        qInfo()<<"LINK"<<slug<<written->pitch()<<written->tick().ticks()<<first["pitch"]<<hits();
+        QVERIFY(event()["selected"].toBool());
+        QCOMPARE(hits(),1);
+        capture(slug+"-event");
+        expand->setChecked(false);
+        QTest::qWait(220);
+        QVERIFY(written->selected());
+        capture(slug+"-score");
+        subject->deselectAll();subject->update();main->endCmd();
+        expand->setChecked(true);QTest::qWait(200);
+        subject->select(written);subject->update();main->endCmd();
+        QTRY_VERIFY(event()["selected"].toBool());
+        capture(slug+"-all");
+        QTest::mouseClick(bars,Qt::LeftButton,Qt::NoModifier,event()["handle"].toPointF().toPoint());
+        QTest::qWait(120);
+        QVERIFY(written->selected());
+    };
+    checkHighlight(sheet,QString::fromUtf8("颤音"),"trill191");
+    checkHighlight(sheet,QString::fromUtf8("琶音"),"arp191");
     auto sampleRow=findRow(2);
     const auto rect=sampleRow["rect"].toRectF();
     auto point=sampleRow["handle"].toPointF().toPoint();
     QVERIFY(notes->rect().contains(rect.center().toPoint()));
     QVERIFY(bars->rect().contains(point));
-    auto hits=[&]{int count=0;for(auto value:rows()) if(value.toMap()["selected"].toBool()&&!value.toMap()["ornament"].toString().isEmpty())++count;return count;};
     auto drag=[&](QWidget* target,QPoint from,QPoint to,Qt::MouseButton button){
         QTest::mousePress(target,button,Qt::NoModifier,from);
         QMouseEvent move(QEvent::MouseMove,to,target->mapToGlobal(to),Qt::NoButton,button,Qt::NoModifier);
@@ -249,6 +285,8 @@ if (qEnvironmentVariableIsSet("KUMO_ORNAMENT_CHECK")) {
                 QCOMPARE(row["on"].toInt(),62);
         }
         qInfo()<<"ORNAMENT second score"<<counts;
+        checkHighlight(exercise,QString::fromUtf8("震音"),"trem191");
+        checkHighlight(exercise,QString::fromUtf8("刮奏"),"gliss191");
         QCOMPARE(counts.value(QString::fromUtf8("刮奏")),12);
         QCOMPARE(counts.value(QString::fromUtf8("震音")),4);
         QCOMPARE(counts.value(QString::fromUtf8("倚音")),1);

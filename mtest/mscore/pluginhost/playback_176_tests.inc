@@ -76,7 +76,8 @@ void TestPluginHost::panelsPlaybackRecovery176()
     auto palette=main->getPaletteWidget();QVERIFY(palette);
     main->resizeDocks({palette},{260},Qt::Horizontal);
     auto paletteView=const_cast<QQuickView*>(palette->view());QVERIFY(paletteView);
-    #include "voices_190_tests.inc"
+    #include "grace_191_tests.inc"
+#include "voices_190_tests.inc"
     #include "ornaments_189_tests.inc"
 #include "rework_187_tests.inc"
     #include "studio_copy_181_tests.inc"

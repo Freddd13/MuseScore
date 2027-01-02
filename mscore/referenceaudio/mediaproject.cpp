@@ -30,9 +30,15 @@ class RingDevice final : public QIODevice {
       std::shared_ptr<void> _context;
       const Pull _read;
       const bool _integer;
+      const int _rampFrames;
+      // Only the device pull thread touches the sample history and the byte tail.
+      std::weak_ptr<void> _previous;
+      float _last[2]{}, _tail[2]{};
+      int _remaining = 0, _partial = 0;
+      char _pending[8]{};
 public:
-      RingDevice(Pull read,QObject* parent,bool integer)
-            :QIODevice(parent),_read(read),_integer(integer) {
+      RingDevice(Pull read,QObject* parent,bool integer,int rate)
+            :QIODevice(parent),_read(read),_integer(integer),_rampFrames(qMax(1,rate*3/1000)) {
             open(QIODevice::ReadOnly | QIODevice::Unbuffered);
             }
       void bind(std::shared_ptr<void> next) {
@@ -40,27 +46,49 @@ public:
             }
       bool isSequential()const override{return true;}
       qint64 bytesAvailable()const override{return 131072*(_integer?4:8);}
-      qint64 readData(char* data,qint64 size)override{
-            const auto session=std::atomic_load(&_context);
-            if(!session) { std::memset(data,0,size_t(size));return size; }
-            if(!_integer){
-                  const unsigned count=unsigned(size/8);
-                  _read(session.get(),reinterpret_cast<float*>(data),count,false);
-                  return qint64(count)*8;
+      qint64 readData(char* data,qint64 size) override {
+            if (size <= 0) return 0;
+            const int stride = _integer ? 4 : 8;
+            qint64 written = 0;
+            // Qt may ask for an arbitrary number of bytes, including a fraction
+            // of a frame. Do not drop one channel or return a short buffer.
+            if (_partial) {
+                  const int n = int(qMin<qint64>(_partial,size));
+                  std::memcpy(data,_pending + stride - _partial,size_t(n));
+                  written += n;
+                  _partial -= n;
                   }
-            const unsigned count=unsigned(size/4);
             std::array<float,2048> samples;
-            unsigned written=0;
-            while(written<count) {
-                  const auto n=qMin(1024u,count-written);
-                  _read(session.get(),samples.data(),n,false);
-                  for(unsigned i=0;i<n*2;++i){
-                        const qint16 value=qint16(std::lround(qBound(-1.f,samples[i],1.f)*32767));
-                        std::memcpy(data+(written*2+i)*2,&value,2);
+            while (written < size) {
+                  const auto session = std::atomic_load(&_context);
+                  const unsigned frames = unsigned(qMin<qint64>(1024,(size-written+stride-1)/stride));
+                  const unsigned pulled = session ? _read(session.get(),samples.data(),frames,false) : 0;
+                  if (!pulled) std::fill_n(samples.data(),frames*2,0.f);
+                  const std::shared_ptr<void> playing = pulled ? session : nullptr;
+                  if (_previous.owner_before(playing) || playing.owner_before(_previous)) {
+                        _previous = playing;
+                        _remaining = _rampFrames;
+                        _tail[0] = _last[0]; _tail[1] = _last[1];
                         }
-                  written+=n;
+                  for (unsigned i=0; i<frames && _remaining; ++i) {
+                        const float weight = float(_remaining--)/_rampFrames;
+                        for (int c=0;c<2;++c) samples[2*i+c] += _tail[c]*weight;
+                        }
+                  _last[0]=samples[2*frames-2]; _last[1]=samples[2*frames-1];
+                  if (_integer) {
+                        for (unsigned i=0;i<frames*2;++i) {
+                              const qint16 v=qint16(std::lround(qBound(-1.f,samples[i],1.f)*32767));
+                              std::memcpy(reinterpret_cast<char*>(samples.data())+2*i,&v,2);
+                              }
+                        }
+                  const auto bytes = reinterpret_cast<const char*>(samples.data());
+                  const auto n = qMin<qint64>(size-written,frames*stride);
+                  std::memcpy(data+written,bytes,size_t(n));
+                  _partial = int(frames*stride-n);
+                  if (_partial) std::memcpy(_pending + stride - _partial,bytes+n,size_t(_partial));
+                  written += n;
                   }
-            return qint64(count)*4;
+            return written;
             }
       qint64 writeData(const char*,qint64) override{return -1;}
 };
@@ -95,7 +123,21 @@ struct ReferenceMediaProject::Session {
             for(size_t lane=0;lane<lanes.size();++lane){
                   float gain=currentGains[lane];const float target=gains[lane]->load(std::memory_order_relaxed);
                   for(unsigned offset=0;offset<count;){const unsigned n=qMin(1024u,count-offset);lanes[lane]->pop(samples.data(),n);
-                        for(unsigned frame=0;frame<n;++frame){gain+=qBound(-step,target-gain,step);for(unsigned channel=0;channel<2;++channel)destination[(offset+frame)*2+channel]+=samples[frame*2+channel]*gain*masterGain;}offset+=n;
+                        const int edge = qMax(1,rate*3/1000);
+                        qint64 pos = consumedFrames + offset;
+                        if (loop) pos %= total;
+                        for (unsigned frame=0; frame<n; ++frame) {
+                              gain+=qBound(-step,target-gain,step);
+                              // De-click the outer edges only. An internal sync
+                              // marker or an adjacent chunk is not a new attack.
+                              const qint64 distance = qMin(qMin(pos,total-1-pos),consumedFrames+offset+frame-this->offset);
+                              const float edgeGain = distance < edge ? float(distance)/edge : 1.f;
+                              const float level = gain * masterGain * edgeGain;
+                              for (unsigned channel=0;channel<2;++channel)
+                                    destination[(offset+frame)*2+channel] += samples[frame*2+channel]*level;
+                              if (++pos == total && loop) pos=0;
+                              }
+                        offset+=n;
                         }
                   currentGains[lane]=gain;
                   }
@@ -174,9 +216,12 @@ class ReferenceMediaProject::OutputThread {
                         }
                   if(next->canceled)return false;
                   device=new RingDevice([](void* context,float* samples,unsigned count,bool add){
-                        return static_cast<Session*>(context)->consume(samples,count,add);},owner,integer);
+                        return static_cast<Session*>(context)->consume(samples,count,add);},owner,integer,next->rate);
                   audio=new QAudioOutput(outputDevice,format,owner);
-                  audio->setBufferSize(format.bytesForDuration(32000));
+                  // Windows may divide a pull buffer into several periods. Give each
+                  // period whole stereo frames and room for scheduler/decoder jitter.
+                  const int frames = qMax(1, qRound(next->rate / 200.0)) * 20;
+                  audio->setBufferSize(format.bytesForFrames(frames));
                   clock=new QTimer(owner);clock->setInterval(10);clock->setTimerType(Qt::PreciseTimer);
                   QObject::connect(clock,&QTimer::timeout,owner,[this]{tick();});
                   return true;
@@ -214,7 +259,7 @@ public:
       OutputThread() {
             _thread.setObjectName("referenceIndependentOutput");_owner->moveToThread(&_thread);
             QObject::connect(&_thread,&QThread::finished,_owner,&QObject::deleteLater);
-            _thread.start();
+            _thread.start(QThread::HighPriority);
             }
       ~OutputThread() {
             const auto state=_state;
@@ -353,7 +398,14 @@ void ReferenceMediaProject::mix(void* context,float* buffer,unsigned count,int f
 void ReferenceMediaProject::poll() {
       auto s=_session;if(!s)return;
       if(s->canceled){QString error;{QMutexLocker lock(&s->errorsMutex);error=s->error;}const bool underrun=s->underruns.load()>0;stop();_status=underrun?tr("音频准备跟不上播放，已停止以免位置错开。请减少同时播放的音轨。"):error.isEmpty()?tr("播放已停止。"):tr("音频无法播放：%1").arg(error);emit changed();return;}
-      if(!s->ready){bool ready=true;for(const auto& lane:s->lanes)if(lane->available()<qMin<qint64>(s->joint ? 8192 : qMax(4096,s->rate/12),s->total-s->offset)&&!lane->done.load())ready=false;s->ready=ready;}
+      if (!s->ready) {
+            // A seek just before the loop seam must prefill across the wrap.
+            const int reserve = qBound(8192, s->rate / 4, 65536);
+            const auto wanted = s->loop ? reserve : qMin<qint64>(reserve,s->total - s->offset);
+            s->ready = std::all_of(s->lanes.begin(),s->lanes.end(),[wanted](const std::shared_ptr<PcmRing>& lane){
+                  return lane->available() >= wanted || lane->done.load();
+                  });
+            }
       if(!s->ready)return;
       if(s->discontinuous){stop();_status=tr("乐谱播放位置改变，联合播放已停止。请从新的位置重新开始。");emit changed();return;}
       if(s->ready&&!s->started&&!s->outputRequested&&!s->attached){

@@ -22,15 +22,33 @@ bool TimingEditor::velocityMode() const
 
 bool TimingEditor::expanded(int index, bool velocity) const
 {
-    return _expand->isChecked() && (!_write || !_write->isChecked()) && _expandedNotes.contains(index) && available()
+    return (!_write || !_write->isChecked()) && _expandedNotes.contains(index) && available()
         && (!velocity || velocityMode());
 }
 
 bool TimingEditor::selected(int i) const
 {
     const auto& row = _rows[i];
-    return _editor->_notes[row.noteIndex].selected &&
-           (!expanded(row.noteIndex) || _chosen.isEmpty() || _chosen.contains(row.key()));
+    if (!_editor->_notes[row.noteIndex].selected) return false;
+    if (_chosen.isEmpty() || _chosen.contains(row.key()) || !expanded(row.noteIndex)) return true;
+    // A selection of sub-events can only narrow its own written note.
+    // It must never hide a different grace, principal or chord tone.
+    auto siblings = _byNote.equal_range(row.noteIndex);
+    for (auto it=siblings.first; it!=siblings.second; ++it)
+        if (_chosen.contains(_rows[it.value()].key())) return false;
+    return true;
+}
+
+QSet<TimingEditor::Key> TimingEditor::selectedEvents() const
+{
+    QSet<Key> keys;
+    if (!available()) return keys;
+    for (int n : _editor->_selectedIndices) {
+        if (!expanded(n)) continue;
+        for (int i : _byNote.values(n))
+            if (selected(i)) keys.insert(_rows[i].key());
+    }
+    return keys;
 }
 
 int TimingEditor::eventValue(int i) const
@@ -47,7 +65,7 @@ QString TimingEditor::pitchName(int i) const
 
 QString TimingEditor::selectedOrnament() const
 {
-    if (_chosen.size() != 1 || !available() || !_expand->isChecked() || _editor->_selectedIndices.size() != 1)
+    if (_chosen.size() != 1 || !available() || _editor->_selectedIndices.size() != 1)
         return {};
     for (int i : _byNote.values(*_editor->_selectedIndices.constBegin())) {
         if (_chosen.contains(_rows[i].key()) && expanded(_rows[i].noteIndex))
@@ -74,11 +92,13 @@ QPointF TimingEditor::velocityPoint(int i) const
 
 void TimingEditor::paintOrnamentVelocity(QPainter& paint, const QRectF& bounds)
 {
-    if (!available() || !_expand->isChecked() || _expandedNotes.isEmpty() || (_write && _write->isChecked()) || !velocityMode()) return;
+    if (!available() || _expandedNotes.isEmpty() || (_write && _write->isChecked()) || !velocityMode()) return;
     paint.save();
     paint.setRenderHint(QPainter::Antialiasing);
     const auto clip = paint.clipBoundingRect().intersected(bounds).adjusted(-6,-6,6,6);
-    for (int i : visibleRows()) {
+    auto rows = visibleRows();
+    std::stable_partition(rows.begin(),rows.end(),[this](int i){ return !selected(i); });
+    for (int i : rows) {
         const auto& row = _rows[i];
         const auto& n = _editor->_notes[row.noteIndex];
         if (row.ornament.isEmpty() || !n.inScope || (!n.enabled && !_editor->_ghostVoices)) continue;
@@ -103,7 +123,13 @@ void TimingEditor::paintOrnamentVelocity(QPainter& paint, const QRectF& bounds)
         paint.drawLine(p,QPointF(p.x(),bottom));
         paint.setBrush(ink);
         paint.setPen(QPen(accent ? QColor(Qt::white) : ink.darker(120),accent ? 1.6 : .7));
-        if (roundHead || accent) paint.drawEllipse(p,3.5,3.5);
+        if (accent) {
+            paint.setPen(Qt::NoPen);
+            paint.drawEllipse(p,2.5,2.5);
+            paint.setBrush(Qt::NoBrush);
+            paint.setPen(QPen(Qt::white,1.7));
+            paint.drawEllipse(p,5.,5.);
+        } else if (roundHead) paint.drawEllipse(p,3.5,3.5);
         else {
             QPolygonF diamond;
             diamond << p+QPointF(-3,0) << p+QPointF(0,-3) << p+QPointF(3,0) << p+QPointF(0,3);
@@ -134,7 +160,7 @@ int TimingEditor::hitExpanded(QPointF point, bool parameter) const
             if (!rect.adjusted(-1,-1,1,1).contains(point)) continue;
             distance = QLineF(point,rect.center()).length();
         }
-        if (best>distance) { best=distance; result=i; }
+        if (best>distance || (best==distance && selected(i))) { best=distance; result=i; }
     }
     return result;
 }
@@ -142,8 +168,9 @@ int TimingEditor::hitExpanded(QPointF point, bool parameter) const
 void TimingEditor::choose(int i, Qt::KeyboardModifiers mods, bool preserve)
 {
     const auto& row = _rows[i];
-    if (preserve && selected(i) && _chosen.contains(row.key()) && _chosen.size()==1) return;
-    if (!(mods & (Qt::ShiftModifier|Qt::ControlModifier))) _chosen.clear();
+    if (preserve && selected(i) && _chosen.contains(row.key()) && _chosen.size()==1
+            && _editor->_selectedIndices.size()==1) return;
+    _chosen = (mods & (Qt::ShiftModifier|Qt::ControlModifier)) ? selectedEvents() : QSet<Key>();
     if ((mods & Qt::ControlModifier) && _chosen.contains(row.key())) _chosen.remove(row.key());
     else _chosen.insert(row.key());
     QVector<int> notes;
@@ -160,7 +187,7 @@ void TimingEditor::choose(int i, Qt::KeyboardModifiers mods, bool preserve)
 
 void TimingEditor::addBoxHits(QVector<int>& indices, const QRectF& box, bool parameter)
 {
-    if (!available() || !_expand->isChecked() || _expandedNotes.isEmpty() || (_write && _write->isChecked()) || (parameter && !velocityMode())) return;
+    if (!available() || _expandedNotes.isEmpty() || (_write && _write->isChecked()) || (parameter && !velocityMode())) return;
     indices.erase(std::remove_if(indices.begin(),indices.end(),[this](int n){return _expandedNotes.contains(n);}),indices.end());
     _chosen = (_editor->_selectionModifiers & (Qt::ShiftModifier|Qt::ControlModifier)) ? _beforeBox : QSet<Key>();
     for (int i : visibleRows()) {
@@ -272,7 +299,7 @@ void TimingEditor::resetEvents()
 
 bool TimingEditor::ornamentInput(QObject* object,QEvent* event,bool parameter)
 {
-    if (!_expand->isChecked() || _expandedNotes.isEmpty() || (_write && _write->isChecked())) return false;
+    if (_expandedNotes.isEmpty() || (_write && _write->isChecked())) return false;
     const auto type=event->type();
     if (type==QEvent::ShortcutOverride && _wheelRow>=0) {
         const auto key = static_cast<QKeyEvent*>(event);
@@ -313,7 +340,15 @@ bool TimingEditor::ornamentInput(QObject* object,QEvent* event,bool parameter)
         _partialStep+=wheel->angleDelta().y()?wheel->angleDelta().y()/120.:wheel->pixelDelta().y()/15.;
         const int steps=int(_partialStep);
         _partialStep-=steps;
-        if (steps) _edited[i]=qBound(1,eventValue(i)+steps*((mods&Qt::ShiftModifier)?8:1),127);
+        if (steps) {
+            const int delta=steps*((mods&Qt::ShiftModifier)?8:1);
+            auto adjust = [&](int j) { _edited[j]=qBound(1,eventValue(j)+delta,127); };
+            if (selected(i)) {
+                for (int n : _editor->_selectedIndices)
+                    for (int j : _byNote.values(n))
+                        if (!_rows[j].ornament.isEmpty() && selected(j)) adjust(j);
+            } else adjust(i);
+        }
         _velocityStop.start(260);
         _editor->status(label(i));
         _editor->_canvas->update();
@@ -331,6 +366,8 @@ bool TimingEditor::ornamentInput(QObject* object,QEvent* event,bool parameter)
         }
         if (_wheelRow>=0) { applyHits(true); if (!available()) return false; }
         static_cast<QWidget*>(object)->setFocus(Qt::MouseFocusReason);
+        if (parameter && selected(i) && m->modifiers()==Qt::NoModifier)
+            _chosen = selectedEvents();
         const bool group=selected(i) && _chosen.contains(_rows[i].key()) && _chosen.size()>1 &&
                          !(m->modifiers() & (Qt::ControlModifier|Qt::ShiftModifier));
         if (!group || (!parameter && !active()))
