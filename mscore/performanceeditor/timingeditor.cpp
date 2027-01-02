@@ -41,7 +41,7 @@ TimingEditor::TimingEditor(PerformanceEditor* editor, QWidget* parent)
     layout->setSpacing(4);
     _toggle = new QToolButton(this);
     _toggle->setObjectName("performanceTimingToggle");
-    _toggle->setText(tr("演奏调整"));
+    _toggle->setText(tr("调起止"));
     _toggle->setCheckable(true);
     _toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     setComponentToolIcon(_toggle, "range");

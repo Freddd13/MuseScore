@@ -1528,10 +1528,23 @@ void renderArpeggio(Chord *chord, QList<NoteEventList> & ell)
       {
       if (auto a = PlaybackTiming::arpeggio(chord)) {
             auto notes = PlaybackTiming::arpeggioNotes(a);
-            double interval = PlaybackTiming::intervalMs(a);
-            int tick = chord->tick().ticks();
+            // All participating staves use the same pitch order and time base.
+            // For the original stretch control, compute its step once using
+            // the shortest participating note, as in the single-staff path.
+            int nativeStep = 64;
+            if (!a->timingMode()) {
+                  for (const auto note : notes)
+                        while (nativeStep > 1 && nativeStep * notes.size() > note->playTicks())
+                              nativeStep = qMax(1, 2 * nativeStep / 3);
+                  }
+            const int tick = chord->tick().ticks();
             auto map = chord->score()->tempomap();
-            double origin = map->tick2time(tick);
+            const double origin = map->tick2time(tick);
+            const double interval = a->timingMode() ? PlaybackTiming::intervalMs(a)
+                   : 1000. * nativeStep * a->Stretch() / (DIVISION * Score::defaultTempo() * map->relTempo());
+            const double first = PlaybackTiming::arpeggioFirstMs(a, notes, interval);
+            const int duration = chord->actualTicks().ticks();
+            if (!duration) return;
             for (int i = 0; i < chord->notes().size(); ++i) {
                   auto note = chord->notes()[i];
                   int rank = notes.indexOf(note);
@@ -1542,12 +1555,10 @@ void renderArpeggio(Chord *chord, QList<NoteEventList> & ell)
                         if (note->tieBack()) ell[i].append(NoteEvent(0, 0, 1000));
                         continue;
                         }
-                  double ms = a->offsetMs() + interval * (a->timingMode() == 2 ? rank - notes.size() + 1 : rank);
-                  double seconds = origin + ms / 1000.0;
-                  // TempoMap's default negative-time extrapolation ignores tempo at zero.
-                  int onset = seconds < 0 ? qRound(seconds * DIVISION * map->tempo(0) * map->relTempo()) : map->time2tick(seconds);
-                  int offset = qRound(1000.0 * (onset - tick) / chord->actualTicks().ticks());
-                  offset = qMin(999, offset);
+                  const double seconds = origin + (first + interval * rank) / 1000.;
+                  const int delta = PlaybackTiming::tickAtTime(chord->score(),seconds) - tick;
+                  // collectNote converts back to ticks with integer division.
+                  const int offset = qMin(999, int((1000LL*delta + (delta<0 ? 1-duration : duration-1))/duration));
                   ell[i].clear(); ell[i].append(NoteEvent(0, offset, 1000 - offset));
                   }
             return;
@@ -2762,7 +2773,7 @@ bool MidiRenderer::canBreakChunk(const Measure* last)
                               auto nextChord = toChord(element);
                               if (nextChord->getProperty(Pid::GRACE_PLAY_MODE).toInt() == 1 && PlaybackTiming::graceStartTick(nextChord) < next->tick().ticks()) return false;
                               auto a = PlaybackTiming::arpeggio(nextChord);
-                              if (a) {
+                              if (a && a->timingMode()) {
                                     double earliest = a->offsetMs();
                                     if (a->timingMode() == 2) earliest -= PlaybackTiming::intervalMs(a) * (PlaybackTiming::arpeggioNotes(a).size() - 1);
                                     auto map = score->tempomap();

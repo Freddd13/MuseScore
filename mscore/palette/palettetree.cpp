@@ -1204,10 +1204,10 @@ void PaletteCellIconEngine::paint(QPainter* painter, const QRect& r, QIcon::Mode
       p.setRenderHint(QPainter::Antialiasing, true);
       const auto el = _cell ? _cell->element.get() : nullptr;
       // The score renderer also draws black ink internally. Tint the thumbnail only.
-      if (StudioTheme::active() && el && !el->isChord() && !el->isIcon()
+      if (StudioTheme::active() && el
           && el->type() != ElementType::IMAGE && !r.isEmpty()) {
             const auto dpr = p.device()->devicePixelRatioF();
-            QImage glyph(r.size() * dpr, QImage::Format_ARGB32_Premultiplied);
+            QImage glyph(r.size() * dpr, QImage::Format_ARGB32);
             glyph.setDevicePixelRatio(dpr);
             glyph.fill(Qt::transparent);
             QPainter ink(&glyph);
@@ -1216,9 +1216,21 @@ void PaletteCellIconEngine::paint(QPainter* painter, const QRect& r, QIcon::Mode
             const QRect cell(QPoint(), r.size());
             paintCell(ink, cell, false, false);
             ink.restore();
-            ink.setCompositionMode(QPainter::CompositionMode_SourceIn);
-            ink.fillRect(cell, StudioTheme::color("text"));
             ink.end();
+            // Preserve explicit voice colours and the original coverage of
+            // anti-aliased edges, including the child notes of a chord.
+            const QRgb text = StudioTheme::color("text").rgb() & 0x00ffffffu;
+            for (int y = 0; y < glyph.height(); ++y) {
+                  auto row = reinterpret_cast<QRgb*>(glyph.scanLine(y));
+                  for (int x = 0; x < glyph.width(); ++x) {
+                        const QRgb px = row[x];
+                        if (!qAlpha(px)) continue;
+                        const int low = std::min({qRed(px), qGreen(px), qBlue(px)});
+                        const int high = std::max({qRed(px), qGreen(px), qBlue(px)});
+                        if (high - low <= 12 && high < 176)
+                              row[x] = (px & 0xff000000u) | text;
+                        }
+                  }
             paintBackground(p, r, mode == QIcon::Selected, state == QIcon::On);
             p.drawImage(r.topLeft(), glyph);
             }

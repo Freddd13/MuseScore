@@ -98,8 +98,16 @@ class WorkspaceViews : public QObject {
     bar->setWorkspace(current);
     bar->show();
   }
+  bool preferStudio() const {
+    // Old scores only contain this key after an explicit layout change.
+    // Once chosen here the preference follows this computer across documents.
+    const QSettings local;
+    if (local.contains("kumo/studio/enabled"))
+      return local.value("kumo/studio/enabled").toBool();
+    return DocumentSettings().value("personalWorkspaceViews/studioEnabled", true).toBool();
+  }
   void restoreDocument() {
-    studio = DocumentSettings().value("personalWorkspaceViews/studioEnabled",false).toBool();
+    studio = preferStudio();
     syncWorkspaceActions();
     auto mode = DocumentSettings().value(key("current"),"arrange").toString();
     if (!studio && mode=="transcribe") mode="arrange";
@@ -382,7 +390,7 @@ public:
       }
       save();
       initialRestorePending=false;
-      DocumentSettings().setValue("personalWorkspaceViews/studioEnabled",on);
+      QSettings().setValue("kumo/studio/enabled", on);
       restoreDocument();
     });
     scoreComparison = menu->addAction(tr("显示乐谱对照"));
@@ -486,7 +494,7 @@ public:
           applyPersonalFeatureVisibility(window);
         return;
       }
-      if (saved != "arrange" || DocumentSettings().value("personalWorkspaceViews/studioEnabled",false).toBool())
+      if (window && window->currentScore() && (saved != "arrange" || preferStudio()))
         restoreDocument();
       else if (window)
         window->setProperty("kumoWorkspaceView", current);

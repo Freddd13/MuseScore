@@ -10,6 +10,7 @@
 //  the file LICENCE.GPL
 //=============================================================================
 
+#include "libmscore/chord.h"
 #include <limits>
 #include "fotomode.h"
 #include "musescore.h"
@@ -610,8 +611,15 @@ void ScoreView::mousePressEvent(QMouseEvent* ev)
                         if (auto el = elementAt(editData.pos)) {
                               if (!el->isStaffLines()) {
                                     _score->select(el);
-                                    if (el->isNote() || el->isRest())
-                                          _score->inputState().moveInputPos(el);
+                                    if (el->isNote() || el->isRest()) {
+                                          auto& input = _score->inputState();
+                                          input.moveInputPos(el);
+                                          // Mouse selection in keyboard-entry mode chooses an
+                                          // existing duration. Advancing by playing a note does not.
+                                          auto cr = el->isNote() ? toNote(el)->chord() : toChordRest(el);
+                                          if (!cr->isGrace() && !cr->durationType().isMeasure())
+                                                input.setDuration(cr->durationType());
+                                          }
                                     else changeState(ViewState::NORMAL);
                                     //adjustCanvasPosition(el, true);
                                     }

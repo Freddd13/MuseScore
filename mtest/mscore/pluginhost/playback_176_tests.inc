@@ -1,4 +1,9 @@
 // GPL-2.0-or-later. Playback, focus and restored piano failures from real use.
+#include "libmscore/pedal.h"
+#include "libmscore/spannermap.h"
+#include "mscore/workflow/notationkeys.h"
+#include "libmscore/arpeggio.h"
+#include "libmscore/playbacktiming.h"
 #include "mscore/workflow/documentsettings.h"
 #include "libmscore/performancetiming.h"
 #include "mscore/workflow/pianotouch.h"
@@ -62,6 +67,7 @@ void TestPluginHost::panelsPlaybackRecovery176()
     auto palette=main->getPaletteWidget();QVERIFY(palette);
     main->resizeDocks({palette},{260},Qt::Horizontal);
     auto paletteView=const_cast<QQuickView*>(palette->view());QVERIFY(paletteView);
+    #include "rework_187_tests.inc"
     #include "studio_copy_181_tests.inc"
     #include "lanes_186_tests.inc"
     #include "touch_185_tests.inc"

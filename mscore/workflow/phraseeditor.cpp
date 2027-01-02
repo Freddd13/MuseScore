@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <QDateTime>
 #include "libmscore/note.h"
 #include "pianotouch.h"
 #include "phrasevelocity.h"
@@ -78,6 +79,18 @@ public:
             g.drawLine(e->rect().left(),bottom(line),e->rect().right(),bottom(line));
         }
         int left=qMax(0,index({qMax(11,e->rect().left()),0})-1);
+        // Extend a partial repaint back to the first attack of a chord.
+        while (left>0 && data.notes[left-1].tick==data.notes[left].tick) --left;
+        for(int i=left;i<data.notes.size() && x(i)<e->rect().right()+24;) {
+            int last=i;
+            while(last+1<data.notes.size() && data.notes[last+1].tick==data.notes[i].tick) ++last;
+            if(last>i) {
+                g.setPen(QColor(144,154,170,dark?52:67));
+                g.setBrush(QColor(135,149,165,dark?21:22));
+                g.drawRoundedRect(QRect(x(i)-13,17,x(last)-x(i)+26,height()-21),4,4);
+            }
+            i=last+1;
+        }
         int cursor=-1;
         for (int i=left;i<data.notes.size();++i) {
             int c=x(i);
@@ -360,9 +373,28 @@ public:
             shape();
         });
         button(row,tr("钢琴响应…"),"Touch",[this]{PianoTouch::open(this);});
+        auto piano = new QLabel;
+        piano->setObjectName("phrasePianoName");
+        piano->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        auto caption=font();caption.setPixelSize(11);piano->setFont(caption);
+        piano->setForegroundRole(QPalette::WindowText);
+        row->addWidget(piano,1);
         settings->setRowStretch(8,1);refresh();
-        connect(&timer,&QTimer::timeout,this,[this]{
+        connect(&timer,&QTimer::timeout,this,[this,piano,nextName=qint64(0)]() mutable {
             if(!isVisible())return;
+            const auto now=QDateTime::currentMSecsSinceEpoch();
+            if (now>=nextName && !(seq && seq->isPlaying())) {
+                nextName=now+2000;
+                const auto name=PianoTouch::currentPianoName(mscore->currentScore());
+                piano->setToolTip(name);
+                const auto instrument=name.section(QChar(0x00b7),0,0).trimmed();
+                QString shortName=instrument;
+                if (piano->fontMetrics().horizontalAdvance(name)<=piano->width()) shortName=name;
+                else if (instrument.contains("CFX",Qt::CaseInsensitive)) shortName="CFX";
+                else if (instrument.contains("Pianoteq",Qt::CaseInsensitive)) shortName="Pianoteq";
+                else if (instrument.startsWith("FluidR3",Qt::CaseInsensitive)) shortName="FluidR3";
+                piano->setText(piano->fontMetrics().elidedText(shortName,Qt::ElideRight,piano->width()));
+            }
             syncSelection();
             if(score!=mscore->currentScore() || (!plan.notes.isEmpty()&&!valid())) {
                 endListen();plan={};score=mscore->currentScore();grid->rebuild();refresh();

@@ -286,12 +286,25 @@ PerformanceEditor::PerformanceEditor(QWidget* parent) : QWidget(parent)
       auto pick = new QToolButton(_timingEditor);
       pick->setObjectName("rollSelectionMode");
       pick->setCheckable(true);
-      pick->setText(tr("选择"));
+      pick->setText(tr("选音"));
       pick->setToolTip(tr("点击选音，拖动框选。退出演奏调整和写谱。"));
       auto timing = _timingEditor->findChild<QToolButton*>("performanceTimingToggle");
       auto write = writeToggle->defaultAction();
-      modeRow->insertWidget(0, pick);
-      modeRow->insertWidget(2, writeToggle);
+      auto group = new QWidget(_timingEditor);
+      group->setObjectName("rollModes");
+      auto segment = new QHBoxLayout(group);
+      segment->setContentsMargins(2,2,2,2);
+      segment->setSpacing(1);
+      for (auto option : {pick,timing,writeToggle}) {
+            segment->addWidget(option);
+            option->setToolButtonStyle(Qt::ToolButtonTextOnly);
+            option->setAutoRaise(true);
+            }
+      group->setStyleSheet("QWidget#rollModes{background:rgba(18,20,23,60);border-radius:4px;}"
+                           "QWidget#rollModes QToolButton{padding:2px 8px;border:0;border-radius:3px;}"
+                           "QWidget#rollModes QToolButton:checked{background:#30557b;color:white;}"
+                           "QWidget#rollModes QToolButton:hover:!checked{background:rgba(135,152,169,50);}");
+      modeRow->insertWidget(0, group);
       auto modes = new QLabel(tr("卷帘"), _timingEditor);
       modes->setStyleSheet("QLabel { padding-left: 10px; padding-right: 2px; border-left: 1px solid rgba(145,150,158,105); }");
       modeRow->insertWidget(0, modes);

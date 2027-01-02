@@ -72,6 +72,13 @@ void InspectorArpeggio::postInit()
       auto interval = findChild<QDoubleSpinBox*>("arpIntervalMs");
       interval->setEnabled(a->timingMode() != 0);
       findChild<QDoubleSpinBox*>("arpOffsetMs")->setEnabled(a->timingMode() != 0);
-      _actualTiming->setText(a->timingMode() ? tr("实际每音间隔：%1 ms（短和弦自动压缩）").arg(PlaybackTiming::intervalMs(a), 0, 'f', 2) : tr("旧谱使用原伸缩比播放。"));
+      const auto step = PlaybackTiming::intervalMs(a);
+      const auto notes = PlaybackTiming::arpeggioNotes(a);
+      const double first = PlaybackTiming::arpeggioFirstMs(a,notes,step);
+      const double anchor = first + (a->timingMode()==2 ? qMax(0,notes.size()-1)*step : 0.);
+      QString detail = tr("实际每音间隔 %1 ms").arg(step,0,'f',1);
+      if (step < a->intervalMs()) detail += tr("（已按和弦时长收紧）");
+      if (anchor < a->offsetMs() - .1) detail += tr("。为保留每个起音，实际整体偏移 %1 ms").arg(anchor,0,'f',1);
+      _actualTiming->setText(a->timingMode() ? detail : tr("按原伸缩比逐音奏响。"));
       }
 }

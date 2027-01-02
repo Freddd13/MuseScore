@@ -21,7 +21,7 @@ Arpeggio* arpeggio(const Chord* chord)
       // An explicit local sign wins over one spanning down from another staff.
       if (chord->arpeggio()) {
             auto a = chord->arpeggio();
-            return a->playArpeggio() && a->timingMode() ? a : nullptr;
+            return a->playArpeggio() && (a->timingMode() || a->span()>1) ? a : nullptr;
             }
       for (int track = chord->track() - VOICES; track >= 0; track -= VOICES) {
             auto element = chord->segment()->element(track);
@@ -29,7 +29,7 @@ Arpeggio* arpeggio(const Chord* chord)
             auto owner = toChord(element);
             if (owner->part() != chord->part()) break;
             auto a = owner->arpeggio();
-            if (a && a->playArpeggio() && a->timingMode() && track + a->span() * VOICES > chord->track()) return a;
+            if (a && a->playArpeggio() && track + a->span() * VOICES > chord->track()) return a;
             }
       return nullptr;
       }
@@ -69,6 +69,24 @@ double intervalMs(const Arpeggio* a)
             duration = std::min(duration, ms);
             }
       return std::min(a->intervalMs(), duration * 0.5 / (notes.size() - 1));
+      }
+
+double arpeggioFirstMs(const Arpeggio* a, const QList<Note*>& notes, double step)
+      {
+      const double span = step * qMax(0, notes.size() - 1);
+      double first = (a->timingMode() ? a->offsetMs() : 0.) - (a->timingMode()==2 ? span : 0.);
+      // Fit the group before its earliest release. Clamping each note at
+      // 999/1000 separately used to fold all delayed attacks onto one tick.
+      for (const auto* note : notes) {
+            const auto* chord = note->chord();
+            const auto map = chord->score()->tempomap();
+            const int tick = chord->tick().ticks();
+            const int length = chord->actualTicks().ticks();
+            const int last = tick + qMax(0, length - qMax(2,(length+999)/1000));
+            const double latest = (map->tick2time(last) - map->tick2time(tick)) * 1000.;
+            first = std::min(first, latest - span);
+            }
+      return first;
       }
 
 QList<Chord*> graceNotes(const Chord* chord)

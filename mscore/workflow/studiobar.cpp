@@ -224,7 +224,7 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
     top->addWidget(title,1);
     for (const auto& entry : QList<QPair<const char*,QString>>{
             {"harmony-assistant",tr("和弦")},{"reference-player",tr("原曲参考")},
-            {"kumo-vst",tr("音源")},{"arrangement-suggestions",tr("编配建议")},
+            {"kumo-vst",tr("音源")},
             {"kumo-ai-work",tr("AI 协作")}}) {
         QAction* action = main->findChild<QAction*>(entry.first);
 #ifdef SCRIPT_INTERFACE
@@ -232,10 +232,19 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
 #endif
         if (action) {
             auto entryButton = item(top,entry.first,entry.second,entry.first,action);
-            if (entry.first==QStringLiteral("arrangement-suggestions"))
-                entryButton->setToolTip(tr("编配建议 · 在本机分析指法、分手和声部连接"));
-            if (entry.first==QStringLiteral("kumo-ai-work"))
-                entryButton->setToolTip(tr("AI 协作 · 把选段交给 Codex，比较并修改多版写法"));
+            if (entry.first==QStringLiteral("kumo-ai-work")) {
+                auto menu = new QMenu(entryButton);
+                menu->addAction(action);
+                menu->addSeparator();
+                auto local = main->findChild<QAction*>("arrangement-suggestions");
+#ifdef SCRIPT_INTERFACE
+                if (!local) local = getAction("arrangement-suggestions");
+#endif
+                if (local) menu->addAction(local);
+                entryButton->setPopupMode(QToolButton::MenuButtonPopup);
+                entryButton->setMenu(menu);
+                entryButton->setToolTip(tr("AI 协作 · 点击比较 Codex 方案。下拉打开本机编配建议。"));
+            }
         }
     }
     auto back = item(top,"classic",tr("经典布局"));
@@ -317,6 +326,8 @@ StudioBar::StudioBar(MuseScore* owner, QActionGroup* choices, QAction* studio, Q
         #studioStrip QToolButton#studio-play:checked {background:#104c7a;}
         #studioStrip QToolButton:disabled {color:@disabled@;}
         #studioStrip QToolButton::menu-indicator {image:none;}
+        #studioStrip QToolButton#studio-kumo-ai-work {padding-right:18px;}
+        #studioStrip QToolButton#studio-kumo-ai-work::menu-button {width:16px;border:0;}
     )"));
         };
         applyTone();

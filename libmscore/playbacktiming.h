@@ -12,6 +12,7 @@ class NPlayEvent;
 namespace PlaybackTiming {
 Arpeggio* arpeggio(const Chord*);
 QList<Note*> arpeggioNotes(const Arpeggio*);
+double arpeggioFirstMs(const Arpeggio*, const QList<Note*>&, double);
 double intervalMs(const Arpeggio*);
 QList<Chord*> graceNotes(const Chord*);
 double graceSpanMs(const Chord*);

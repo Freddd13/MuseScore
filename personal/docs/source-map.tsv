@@ -920,3 +920,9 @@ AI 补充要求	mscore/workflow/aicollaboration.cpp	void updatePin	146	约束与
 起止偏移	mscore/performanceeditor/timingeditor.cpp	bool TimingEditor::nudgeEvent	426	主卷帘与偏移复用时值边界和撤销	mtest/mscore/pluginhost/lanes_186_tests.inc
 卷帘角色	mscore/workflow/phraseeditor.cpp	void drawRollMark	385	乐句选音与锁定	mtest/mscore/pluginhost/lanes_186_tests.inc
 触键预设	mscore/workflow/pianotouch.cpp	void rememberPreset	168	本机记忆触键响应预设文件名	mtest/mscore/pluginhost/touch_185_tests.inc
+Studio 默认	mscore/workflow/workspaceviews.cpp	bool preferStudio()	101	全局记住布局	mtest/mscore/pluginhost/rework_187_tests.inc
+暗色符号	mscore/palette/palettetree.cpp	void PaletteCellIconEngine::paint(	1200	符号缩略图墨色	mtest/mscore/pluginhost/rework_187_tests.inc
+快捷键	mscore/workflow/notationkeys.h	inline bool dispatch	92	踏板与圆滑线	mtest/mscore/pluginhost/rework_187_tests.inc
+三连音	mscore/events.cpp	input.moveInputPos(el);	616	鼠标重选输入时值	mtest/mscore/pluginhost/rework_187_tests.inc
+琶音	libmscore/playbacktiming.cpp	double arpeggioFirstMs	74	整组最晚起音	mtest/mscore/pluginhost/rework_187_tests.inc
+钢琴名称	mscore/workflow/pianotouch.cpp	QString currentPianoName	168	触键响应与当前乐器	mtest/mscore/pluginhost/rework_187_tests.inc

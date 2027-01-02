@@ -6,6 +6,7 @@ namespace Ms {
 class Score;
 class Note;
 namespace PianoTouch {
+QString currentPianoName(Score*);
 void rememberPreset(Score*, int channel, const QString& path);
 void open(QWidget*,int channel=-1);
 void prepare(Score*);

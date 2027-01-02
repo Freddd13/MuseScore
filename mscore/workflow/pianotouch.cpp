@@ -73,7 +73,7 @@ Source identify(Score* score,int requested) {
         state["effects"]=effects;
         const auto id=QString::fromLatin1(QCryptographicHash::hash(QJsonDocument::fromVariant(state).toJson(QJsonDocument::Compact),QCryptographicHash::Sha256).toHex());
         if(name.isEmpty())name=c->synti();
-        return {name+"  ·  "+QObject::tr("预设 %1").arg(id.left(6)),QString(group)+id,c->channel()};
+        return {name,QString(group)+id,c->channel()};
     }
     return {};
 }
@@ -164,6 +164,25 @@ struct Application {
 };
 // Seq::start builds this immutable lookup before handing off to the driver.
 Application live;
+}
+QString currentPianoName(Score* score)
+{
+    if (!score || !synti) return {};
+    for (const auto& m : score->masterScore()->midiMapping()) {
+        auto c = m.articulation();
+        if (!c || !isPianoChannel(score,c)) continue;
+        const auto shared = activeCommonPianoName(score,c);
+        if (!shared.isEmpty()) return shared;
+        if (c->synti() == "KumoVST") {
+            const auto plugin = commonPianoFromCurrent(score,c)["source"].toMap()["plugin"].toMap();
+            if (!plugin["name"].toString().isEmpty()) return plugin["name"].toString();
+        } else if (auto fluid = synti->synthesizer("Fluid")) {
+            for (const auto& font : fluid->soundFontsInfo())
+                return QFileInfo(font.fileName).completeBaseName();
+        }
+        return c->synti();
+    }
+    return {};
 }
 void rememberPreset(Score* score, int channel, const QString& path)
 {
@@ -266,11 +285,16 @@ class Window final:public QDialog {
         QSettings settings;
         return settings.value(source.key+"/alias",settings.value(source.key+"/importedName")).toString();
     }
+    void refreshHeading() {
+        const auto preset = labelForPreset();
+        const auto text = preset.isEmpty() ? source.label : source.label + "  ·  " + preset;
+        heading->setText(text);
+        heading->setToolTip(text);
+        presetTitle->setText(preset);
+    }
     void load() {
-        presetTitle->setText(labelForPreset());
+        refreshHeading();
         presetTitle->setEnabled(!source.key.isEmpty());
-        heading->setText(source.label);
-        heading->setToolTip(source.label);
         auto saved=profile(source.key);
         chart->rows=saved["rows"].toList();chart->update();
         const bool ready=chart->rows.size()==9;
@@ -352,7 +376,7 @@ public:
             const auto value=presetTitle->text().trimmed();
             if(value.isEmpty())QSettings().remove(source.key+"/alias");
             else QSettings().setValue(source.key+"/alias",value);
-            presetTitle->setText(labelForPreset());
+            refreshHeading();
         });
         auto row=new QHBoxLayout;v->addLayout(row);
         run=new QPushButton(tr("测量当前钢琴响应"));run->setObjectName("touchMeasure");row->addWidget(run);
@@ -366,7 +390,13 @@ public:
         auto bottom=new QHBoxLayout;v->addLayout(bottom);
         auto standard=new QPushButton(tr("导出通用 MIDI"));bottom->addWidget(standard);
         adapted=new QPushButton(tr("导出当前音源适配 MIDI"));bottom->addWidget(adapted);
+        for(auto action : {standard,adapted}) {
+            action->setAutoDefault(false);
+            action->setDefault(false);
+            action->setMinimumWidth(adapted->sizeHint().width());
+        }
         bottom->addStretch();auto close=new QPushButton(tr("关闭"));bottom->addWidget(close);
+        for(auto button : {run,cancel,close}) button->setAutoDefault(false);
         connect(run,&QPushButton::clicked,this,[this]{start();});
         connect(cancel,&QPushButton::clicked,this,[this]{canceled=true;worker.kill();});
         connect(standard,&QPushButton::clicked,this,[this]{save(false);});
@@ -396,7 +426,7 @@ public:
             if(worker.state()!=QProcess::NotRunning||!isVisible())return;
             auto now=identify(owner,source.channel);
             if(now.key==source.key && !presetTitle->hasFocus() && presetTitle->text()!=labelForPreset())
-                presetTitle->setText(labelForPreset());
+                refreshHeading();
             if(now.key!=source.key) {source=now;load();message->setText(tr("预设或效果链已变。可重新测量，其他钢琴的曲线会保留。"));}
         });
         watcher->start(1800);

@@ -30,6 +30,7 @@
 #endif
 #include "taptempo/tapmark.h"
 #include "performanceeditor/performanceeditor.h"
+#include "workflow/notationkeys.h"
 #include "workflow/featuregate.h"
 #include "workflow/workspaceviews.h"
 #include "workflow/engravingtools.h"
@@ -336,6 +337,7 @@ void ScoreView::objectPopup(const QPoint& pos, Element* obj)
 #ifdef SCRIPT_INTERFACE
       if (personalFeaturesEnabled()) popup->addAction(getAction("kumo-ai-pin"));
 #endif
+      if (personalFeaturesEnabled()) NotationKeys::addMenu(popup,obj);
       createElementPropertyMenu(obj, popup);
       if (personalFeaturesEnabled() && (obj->isTempoText() || (obj->isTextLine() && static_cast<TextLine*>(obj)->ritEnabled())
           || (obj->isTextLineSegment() && static_cast<TextLine*>(obj->propertyDelegate(Pid::RIT_PLAY))->ritEnabled())))
@@ -354,7 +356,7 @@ void ScoreView::objectPopup(const QPoint& pos, Element* obj)
 #ifdef SCRIPT_INTERFACE
       if (a && a->data().toString() == "kumo-ai-pin") return;
 #endif
-      if (a == 0)
+      if (!a || NotationKeys::handled(a))
             return;
       const QByteArray& cmd(a->data().toByteArray());
       if (cmd == "tap-mark") { showTapMarkDialog(obj); return; }
@@ -469,6 +471,8 @@ void ScoreView::measurePopup(QContextMenuEvent* ev, Measure* obj)
 #ifdef SCRIPT_INTERFACE
       if (personalFeaturesEnabled()) popup->addAction(getAction("kumo-ai-pin"));
 #endif
+      if (personalFeaturesEnabled() && score()->selection().isRange())
+            NotationKeys::addMenu(popup,obj);
       a = popup->addAction(tr("Measure Properties…"));
       a->setData("props");
       a->setEnabled(!obj->isMMRest());
@@ -480,7 +484,7 @@ void ScoreView::measurePopup(QContextMenuEvent* ev, Measure* obj)
 #ifdef SCRIPT_INTERFACE
       if (a && a->data().toString() == "kumo-ai-pin") return;
 #endif
-      if (a == 0)
+      if (!a || NotationKeys::handled(a))
             return;
       QString cmd(a->data().toString());
       if (cmd == "cut" || cmd =="copy" || cmd == "paste" || cmd == "swap"
@@ -2293,8 +2297,8 @@ void ScoreView::ticksTab(const Fraction& ticks)
 
 void ScoreView::cmd(const QAction* a)
       {
-      const char* s = a ? a->data().toByteArray().constData() : "";
-      cmd(s);
+      const QByteArray id = a ? a->data().toByteArray() : QByteArray();
+      cmd(id.constData());
       updateEditElement();
       }
 
@@ -2305,6 +2309,7 @@ void ScoreView::cmd(const char* s)
             std::function<void(ScoreView*, const QByteArray& cmd)> exec;
             };
 
+      if (NotationKeys::dispatch(this,s,editMode() ? editData.element : nullptr)) return;
       const QByteArray cmd(s);
 
       shadowNote->setVisible(false);
